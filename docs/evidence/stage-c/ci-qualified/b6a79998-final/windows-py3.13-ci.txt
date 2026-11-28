@@ -1,0 +1,25 @@
+Original successful CI log excerpt: windows-py3.13
+Job: https://github.com/levencode-labs/deploom-mcp/actions/runs/46176537082/job/141076419485
+Source HEAD: b6a79998a372ba4dc9715e340861789f1eae53cd
+Tested PR merge: 85fd181e64841ddbfd7d303f957c0d23608abf3c
+Timestamped lines are verbatim except CRLF normalized to LF.
+
+2026-11-28T18:33:59.7157869Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +85fd181e64841ddbfd7d303f957c0d23608abf3c:refs/remotes/pull/51/merge
+2026-11-28T18:34:00.8339077Z  * [new ref]         85fd181e64841ddbfd7d303f957c0d23608abf3c -> pull/51/merge
+2026-11-28T18:34:01.0913053Z HEAD is now at 85fd181 Merge b6a79998a372ba4dc9715e340861789f1eae53cd into 0c990137e3b713f944cd7a053f04d0e8470af337
+2026-11-28T18:34:03.2892107Z Submodule path 'upstream/deploom': checked out '8c65fc7311062169d1b1e058c5463a39efaed3d9'
+2026-11-28T18:34:06.7764532Z 85fd181e64841ddbfd7d303f957c0d23608abf3c
+2026-11-28T18:35:12.6250290Z release manifest: matched
+2026-11-28T18:40:14.6172778Z Ran 1263 tests in 326.108s
+2026-11-28T18:40:14.6173364Z OK (skipped=17)
+2026-11-28T18:40:16.8000443Z Public sanitization OK: no known private identifiers/secrets; reviewed binaries unchanged.
+2026-11-28T18:40:16.8706537Z skill: canonical content matches contract.json (client-loaded content is not attested)
+2026-11-28T18:40:17.1300805Z release manifest: matched
+2026-11-28T18:40:40.5316014Z installed wheel: bundled Core, schema, Skill and read-only empty-project planning PASS
+2026-11-28T18:40:40.7474692Z verify: ok (14 files byte-identical)
+2026-11-28T18:40:46.5079468Z SHA256 digest of uploaded artifact zip is 955a60892f45562862414d3d950bff250cc8da1b898a7b9a20c9416caaace9e6
+2026-11-28T18:40:46.8372635Z Artifact stage-c-installed-user-path-windows-latest-py3.13.zip successfully finalized. Artifact ID 15275662687
+2026-11-28T18:40:46.8373887Z Artifact stage-c-installed-user-path-windows-latest-py3.13 has been successfully uploaded! Final size is 11740 bytes. Artifact ID is 15275662687
+2026-11-28T18:40:47.3655384Z verify: ok (14 files byte-identical)
+2026-11-28T18:40:47.5948951Z verify: ok (14 files byte-identical)
+

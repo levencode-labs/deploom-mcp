@@ -1,0 +1,26 @@
+{
+  "artifactId": 15274752091,
+  "artifactName": "stage-c-installed-user-path-ubuntu-latest-py3.12",
+  "bytes": 52938,
+  "file": "ubuntu-py3.12.json",
+  "fixtureChildNetwork": "FORBIDDEN",
+  "fullSuite": {
+    "skipped": 105,
+    "status": "OK",
+    "tests": 1260
+  },
+  "inputSha256": "d35e709779ad7600621ffd17126c7b46e00beed0a26c3c2f25dd498e12227645",
+  "jobId": 141067468562,
+  "localStateUnchanged": true,
+  "productionReleaseAcceptance": false,
+  "productionSignatureAcceptance": false,
+  "runId": 46173671029,
+  "sha256": "d736d80f0c8bbe4481f85c4c4501ba799781256867258a24911b569b054fbf75",
+  "sourceHead": "d34c0ffa3735bf37688b0ecbe1ddde1a160b4b97",
+  "status": "PASS",
+  "testedMerge": "c370ccfad166e96dc7464808b400e328e9afd937",
+  "tree": "4a1c2c86e727478d6699e36795318ed4ff54a8f8",
+  "zipBytes": 11527,
+  "zipFile": "ubuntu-py3.12.zip",
+  "zipSha256": "936c526a2fd24c320e19322bfc36cbbdf6a2d3575bc4f43e0caefd1e75f2e195"
+}

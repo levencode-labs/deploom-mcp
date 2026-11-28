@@ -1,0 +1,2 @@
+# Retain exact CI report/log bytes and their published SHA-256 on every platform.
+* -text

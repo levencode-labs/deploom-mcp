@@ -1,0 +1,65 @@
+Original installed-user-path failure, not a rerun.
+PR: https://github.com/levencode-labs/deploom-mcp/pull/51
+Source HEAD: d34c0ffa3735bf37688b0ecbe1ddde1a160b4b97
+Tested PR merge: c370ccfad166e96dc7464808b400e328e9afd937
+HEAD and tested merge tree: 4a1c2c86e727478d6699e36795318ed4ff54a8f8
+Job: https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067469076
+Matrix: windows-latest, Python 3.12
+All existing unit/resource checks passed before the new installed MCP SDK/user-path step failed.
+No installed-user-path report/artifact was produced for this Windows leg.
+Timestamped lines below are verbatim except CRLF normalized to LF.
+
+2026-11-28T18:03:37.4878842Z release manifest: matched
+2026-11-28T18:06:58.7612216Z Ran 1260 tests in 221.905s
+2026-11-28T18:06:58.7612439Z OK (skipped=17)
+2026-11-28T18:07:00.0959308Z Public sanitization OK: no known private identifiers/secrets; reviewed binaries unchanged.
+2026-11-28T18:07:00.1381423Z skill: canonical content matches contract.json (client-loaded content is not attested)
+2026-11-28T18:07:00.2828085Z release manifest: matched
+
+2026-11-28T18:07:18.5911921Z Traceback (most recent call last):
+2026-11-28T18:07:18.5912336Z   File "D:\a\deploom-mcp\deploom-mcp\scripts\check_knowledge_user_path.py", line 222, in <module>
+2026-11-28T18:07:18.5912699Z     main()
+2026-11-28T18:07:18.5913072Z   File "D:\a\deploom-mcp\deploom-mcp\scripts\check_knowledge_user_path.py", line 201, in main
+2026-11-28T18:07:18.5914205Z     path = asyncio.run(exercise(records, settings, record_root / "ephemeral-test-public.hex"))
+2026-11-28T18:07:18.5914589Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:07:18.5914975Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\runners.py", line 195, in run
+2026-11-28T18:07:18.5915738Z     return runner.run(main)
+2026-11-28T18:07:18.5915960Z            ^^^^^^^^^^^^^^^^
+2026-11-28T18:07:18.5916266Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\runners.py", line 118, in run
+2026-11-28T18:07:18.5916642Z     return self._loop.run_until_complete(task)
+2026-11-28T18:07:18.5916933Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:07:18.5917296Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\base_events.py", line 691, in run_until_complete
+2026-11-28T18:07:18.5918490Z     return future.result()
+2026-11-28T18:07:18.5918674Z            ^^^^^^^^^^^^^^^
+2026-11-28T18:07:18.5919063Z   File "D:\a\deploom-mcp\deploom-mcp\scripts\check_knowledge_user_path.py", line 104, in exercise
+2026-11-28T18:07:18.5919551Z     from mcp import ClientSession, StdioServerParameters
+2026-11-28T18:07:18.5919953Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\__init__.py", line 64, in <module>
+2026-11-28T18:07:18.5921436Z     from .client._input_required import InputRequiredRoundsExceededError
+2026-11-28T18:07:18.5921803Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\client\__init__.py", line 13, in <module>
+2026-11-28T18:07:18.5922270Z     from mcp.client.client import Client
+2026-11-28T18:07:18.5922585Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\client\client.py", line 48, in <module>
+2026-11-28T18:07:18.5922986Z     from mcp.client._memory import InMemoryTransport
+2026-11-28T18:07:18.5923347Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\client\_memory.py", line 13, in <module>
+2026-11-28T18:07:18.5923732Z     from mcp.server import Server
+2026-11-28T18:07:18.5924047Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\server\__init__.py", line 4, in <module>
+2026-11-28T18:07:18.5924453Z     from .mcpserver import MCPServer
+2026-11-28T18:07:18.5924800Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\server\mcpserver\__init__.py", line 28, in <module>
+2026-11-28T18:07:18.5925499Z     from .server import MCPServer, require_client_extension
+2026-11-28T18:07:18.5925951Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\server\mcpserver\server.py", line 94, in <module>
+2026-11-28T18:07:18.5926318Z     from mcp.server.stdio import stdio_server
+2026-11-28T18:07:18.5926711Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\server\stdio.py", line 27, in <module>
+2026-11-28T18:07:18.5927191Z     from mcp.os.win32.utilities import rebind_std_handle_to_fd
+2026-11-28T18:07:18.5927700Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\os\win32\utilities.py", line 22, in <module>
+2026-11-28T18:07:18.5928015Z     import pywintypes
+2026-11-28T18:07:18.5928451Z ModuleNotFoundError: No module named 'pywintypes'
+2026-11-28T18:07:18.8918106Z Traceback (most recent call last):
+2026-11-28T18:07:18.8918553Z   File "D:\a\deploom-mcp\deploom-mcp\scripts\smoke_wheel.py", line 131, in <module>
+2026-11-28T18:07:18.8919982Z     raise SystemExit(main())
+2026-11-28T18:07:18.8920422Z                      ^^^^^^
+2026-11-28T18:07:18.8920708Z   File "D:\a\deploom-mcp\deploom-mcp\scripts\smoke_wheel.py", line 122, in main
+2026-11-28T18:07:18.8921621Z     subprocess.run([
+2026-11-28T18:07:18.8921949Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\subprocess.py", line 571, in run
+2026-11-28T18:07:18.8999518Z     raise CalledProcessError(retcode, process.args,
+2026-11-28T18:07:18.9000659Z subprocess.CalledProcessError: Command '['C:\\Users\\runneradmin\\AppData\\Local\\Temp\\deploom-wheel-6mw4cxrb\\venv\\Scripts\\python.exe', '-I', '-B', 'D:\\a\\deploom-mcp\\deploom-mcp\\scripts\\check_knowledge_user_path.py', '--records', 'D:\\a\\deploom-mcp\\deploom-mcp\\tests\\fixtures\\stage_b_knowledge.json', '--output', 'D:\\a\\deploom-mcp\\deploom-mcp\\dist\\stage-c-installed-user-path.json']' returned non-zero exit status 1.
+2026-11-28T18:07:18.9665093Z ##[error]Process completed with exit code 1.
+

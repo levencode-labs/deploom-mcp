@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "repository": "levencode-labs/deploom-mcp",
+  "pullRequest": 51,
+  "sourceHead": "d34c0ffa3735bf37688b0ecbe1ddde1a160b4b97",
+  "testedMerge": "c370ccfad166e96dc7464808b400e328e9afd937",
+  "sourceTree": "4a1c2c86e727478d6699e36795318ed4ff54a8f8",
+  "testedTree": "4a1c2c86e727478d6699e36795318ed4ff54a8f8",
+  "mergeParents": [
+    "0c990137e3b713f944cd7a053f04d0e8470af337",
+    "d34c0ffa3735bf37688b0ecbe1ddde1a160b4b97"
+  ],
+  "treeEqualityVerified": true,
+  "checkoutObservedInJob": 141067468565,
+  "status": "PARTIAL_CI_FAILURE",
+  "expectedInstalledReceiptCount": 4,
+  "availableInstalledReceiptCount": 2,
+  "productionReleaseAcceptance": false,
+  "productionSignatureAcceptance": false,
+  "scope": "CI-built installed C candidate, ephemeral TEST signer; no release-A or registry-install qualification",
+  "workflows": [
+    {
+      "id": 46173670824,
+      "name": "proxy-osv-live",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670824"
+    },
+    {
+      "id": 46173670791,
+      "name": "audit-native",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670791"
+    },
+    {
+      "id": 46173670771,
+      "name": "d1-pilot-no-agent-preflight",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670771"
+    },
+    {
+      "id": 46173671029,
+      "name": "ci",
+      "status": "completed",
+      "conclusion": "failure",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029"
+    }
+  ],
+  "checks": [
+    {
+      "id": 141067469076,
+      "name": "test (windows-latest, 3.12)",
+      "status": "completed",
+      "conclusion": "failure",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067469076"
+    },
+    {
+      "id": 141067468589,
+      "name": "test (ubuntu-latest, 3.13)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067468589"
+    },
+    {
+      "id": 141067468565,
+      "name": "Pinned public migration evidence and offline replay",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067468565"
+    },
+    {
+      "id": 141067468562,
+      "name": "test (ubuntu-latest, 3.12)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067468562"
+    },
+    {
+      "id": 141067468550,
+      "name": "test (windows-latest, 3.13)",
+      "status": "completed",
+      "conclusion": "failure",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067468550"
+    },
+    {
+      "id": 141067468548,
+      "name": "React workspace wheel smoke (windows-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067468548"
+    },
+    {
+      "id": 141067468525,
+      "name": "React workspace wheel smoke (ubuntu-22.04)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067468525"
+    },
+    {
+      "id": 141067468421,
+      "name": "Linux amd64 container smoke",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173671029/job/141067468421"
+    },
+    {
+      "id": 141067467856,
+      "name": "native-audit (windows-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670791/job/141067467856"
+    },
+    {
+      "id": 141067467671,
+      "name": "real MCP → Core → OSV via HTTP CONNECT proxy",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670824/job/141067467671"
+    },
+    {
+      "id": 141067467654,
+      "name": "native-audit (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670791/job/141067467654"
+    },
+    {
+      "id": 141067467421,
+      "name": "no-paid-models",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670771/job/141067467421"
+    },
+    {
+      "id": 141067467192,
+      "name": "Full Yellow/P2/installed-wheel stdio/real runtime (Windows PS 5.1)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46173670771/job/141067467192"
+    }
+  ],
+  "installedReceipts": [
+    {
+      "platform": "ubuntu-latest",
+      "python": "3.12",
+      "file": "ubuntu-py3.12.json",
+      "metaFile": "ubuntu-py3.12.meta.json",
+      "artifactId": 15274752091,
+      "zipSha256": "936c526a2fd24c320e19322bfc36cbbdf6a2d3575bc4f43e0caefd1e75f2e195",
+      "sha256": "d736d80f0c8bbe4481f85c4c4501ba799781256867258a24911b569b054fbf75",
+      "bytes": 52938,
+      "jobId": 141067468562,
+      "status": "PASS"
+    },
+    {
+      "platform": "ubuntu-latest",
+      "python": "3.13",
+      "file": "ubuntu-py3.13.json",
+      "metaFile": "ubuntu-py3.13.meta.json",
+      "artifactId": 15274164735,
+      "zipSha256": "93818c3d8b62fbab3bd2a1fab91a75ba27b8978e7202ca23c57a5ed7d243056c",
+      "sha256": "a1ab6cb3f61e7fad53e8745e61b0c39f70c8d86327ff23bdb4fc65531df644bd",
+      "bytes": 52938,
+      "jobId": 141067468589,
+      "status": "PASS"
+    }
+  ],
+  "missingReceipts": [
+    {
+      "platform": "windows-latest",
+      "python": "3.12",
+      "jobId": 141067469076,
+      "status": "NOT_PRODUCED",
+      "reason": "MCP SDK import failed: ModuleNotFoundError pywintypes in isolated smoke venv",
+      "originalLogExcerpt": "windows-py3.12-failure.txt"
+    },
+    {
+      "platform": "windows-latest",
+      "python": "3.13",
+      "jobId": 141067468550,
+      "status": "NOT_PRODUCED",
+      "reason": "MCP SDK import failed: ModuleNotFoundError pywintypes in isolated smoke venv",
+      "originalLogExcerpt": "windows-py3.13-failure.txt"
+    }
+  ],
+  "unitSuite": {
+    "testsPerLeg": 1260,
+    "ubuntuSkipped": 105,
+    "windowsSkipped": 17,
+    "allFourLegs": "PASS",
+    "overallCI": "FAILURE_IN_INSTALLED_USER_PATH_WINDOWS"
+  }
+}
+
