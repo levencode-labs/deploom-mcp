@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "a37ad4011c195d0e1606d7962e536e04b8a76e3628e5a42e9c9d60087d0036af",
+    "contentSha256": "8674cc6254d000c64c1b63cea62698328b8ba88cbc1fc9b223d007ce8cdee782",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -49,7 +49,7 @@
       "dependency_audit_branch.py": "c556a4ce33f105eb10763e0d874e4f2a03043bb94744ab68336a063a5d779f15",
       "dependency_compatibility_evidence.py": "6233e7d8bedca194fd030fa883aac57d9c3d51e79a342cec21420b04f757d192",
       "dependency_interaction.py": "af9f4e3b2458f2d58e557b3e241aaf4bab4596c6fbf59a0b355d46bb7215196c",
-      "dependency_live_roadmap_generator.py": "bb2c25831cd6ab2a8a7b249d9000d019b2f62740cec1f2f669693c80c8ee147f",
+      "dependency_live_roadmap_generator.py": "7aa5cea3b14ea4148a1f7f1a74dd0ddb97170ab36f223a6c39157eaf58ed59b6",
       "dependency_live_roadmap_worker.py": "1b76e6403c2964a45fd0fbca46031a0baa40bb5c3e4c6afdc943940973359aac",
       "dependency_release_branch.py": "072cec1182cf8d801fb9c727cd1266f0711f5eff49cb8799a304647ff17c87fe",
       "deploom_failure.py": "0f3d75cb02e3440379b736ab709cd916634a60e9f14d03b4be3cd14c162e8687",
@@ -163,7 +163,7 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "82df3d21ab88736194c0a57b7e130d6c3f930282",
+    "revision": "8c65fc7311062169d1b1e058c5463a39efaed3d9",
     "version": "0.1.22"
   },
   "mcpVersion": "0.2.34",
