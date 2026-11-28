@@ -77,6 +77,38 @@ class SignedKnowledgeV3Tests(unittest.TestCase):
         self.assertIsNone(self.v3.lookup(self.fixture.root, "react-dom", "18.2.0", "18.3.1"))
         self.assertEqual("found", v2.lookup(self.fixture.root, "react-dom", "18.2.0", "18.3.1")["status"])
 
+    def test_scoped_edition_rejects_a_signed_record_without_evidence_scope(self):
+        self.assertTrue(self.v3.refresh(self.fixture.root, self.fetch))
+        del self.record["evidenceScope"]
+        self._edition(31)
+        self.assertFalse(self.v3.refresh(self.fixture.root, self.fetch))
+        result = batch.lookup_batch(self.fixture.root, [batch_fixtures.query()])
+        self.assertEqual(30, result["snapshotRevision"])
+        self.assertEqual("source-pinned-metadata", result["results"][0]["knowledge"][0]["evidenceScope"]["level"])
+        self.assertEqual("UNKNOWN", v2.lookup(
+            self.fixture.root, "react-dom", "18.2.0", "18.3.1")["knowledge"][0]["evidenceScope"]["level"])
+
+    def test_older_unscoped_v3_database_is_rejected_by_all_readers(self):
+        from deploom_mcp import cache_status
+        del self.record["evidenceScope"]
+        self._edition(30)
+        with sqlite3.connect(self.fixture.root / self.v3.DB) as db:
+            v2._tables(db)
+            db.execute("INSERT INTO edition VALUES(1,?,?,0)", (
+                self.resources[self.v3.BASE + "index.json"], self.resources[self.v3.BASE + "index.sig"]))
+            db.execute("INSERT INTO shard VALUES(?,?)", (self.path, self.resources[self.v3.BASE + self.path]))
+        self.assertIsNone(self.v3.lookup(self.fixture.root, "react-dom", "18.2.0", "18.3.1"))
+        self.assertEqual("UNKNOWN", cache_status.knowledge_status(self.fixture.root, scoped=True)["status"])
+        self.assertEqual(2, batch.lookup_batch(self.fixture.root, [batch_fixtures.query()])["snapshotSchema"])
+
+    def test_scoped_publisher_cannot_sign_unknown_as_an_evidence_level(self):
+        self.record["evidenceScope"]["level"] = "UNKNOWN"
+        self._edition(30)
+        self.assertFalse(self.v3.refresh(self.fixture.root, self.fetch))
+        result = batch.lookup_batch(self.fixture.root, [batch_fixtures.query()])
+        self.assertEqual(2, result["snapshotSchema"])
+        self.assertEqual("UNKNOWN", result["results"][0]["knowledge"][0]["evidenceScope"]["level"])
+
     def test_knowledge_disabled_stops_both_public_updaters_and_background_start(self):
         with (patch.dict("os.environ", {"DEPLOOM_MCP_KNOWLEDGE_DISABLED": "1"}),
               patch.object(shared_records.threading, "Thread") as thread):

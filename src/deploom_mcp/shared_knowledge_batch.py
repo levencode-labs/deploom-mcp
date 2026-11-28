@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from deploom_mcp.host_evidence_policy import cached_knowledge_disabled
+from deploom_mcp.host_evidence_policy import cached_knowledge_disabled, private_package as _private_package
 
 from . import private_knowledge_snapshot as private
 from . import shared_records_v2 as signed
@@ -56,20 +55,6 @@ def _validate(requests):
                 or start == target or not isinstance(manager, str) or manager not in MANAGERS):
             raise ValueError("Invalid npm identity, exact version, or package manager")
     return requests
-
-
-def _private_package(package):
-    """Corporate/private scope wins over public-name similarity."""
-    declared = os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES", "")
-    for item in declared.split(","):
-        scope = item.strip().lower()
-        if not scope:
-            continue
-        if not scope.startswith("@"):
-            scope = "@" + scope
-        if package == scope or package.startswith(scope.rstrip("/") + "/"):
-            return True
-    return False
 
 
 def _status_only(requests, status, source="none"):
