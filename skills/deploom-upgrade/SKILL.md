@@ -275,9 +275,13 @@ excerpts as source references with independent applicability checks. If the resu
 `no-matching-record` or `duplicate-query`, do not retry without new
 authorized evidence or treat it as an upstream failure.
 
-For each matching entry, distinguish `verified-exact-transition` from
-`major-line-candidate`. The former proves only a **public fixture's**
-observed transition; the latter is a hypothesis for the recipient's versions.
+For each matching entry, `verified-exact-transition` means the query exactly
+matches a reviewed transition listed in the record; `major-line-candidate`
+means only a related version line. Neither match label establishes fixture
+behavior or applicability to the recipient's project. Read `evidenceScope`
+and its limitations to determine what was actually established; metadata
+evidence alone does not establish observed behavior. Preserve an `UNKNOWN`
+evidence level when the verified edition does not provide a classification.
 Check the record's `conditions` and `negativeControls` against held
 dependencies, actual peer/API usages, config mode, package manager, registry
 origin, runtime and workspace graph. Record whether each candidate was

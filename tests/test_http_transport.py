@@ -19,8 +19,15 @@ from deploom_mcp import server as module
 
 class TransportTests(unittest.TestCase):
     def test_default_stdio(self):
-        with patch.object(sys, "argv", ["deploom-mcp"]), patch.object(module.server, "run") as run:
+        # run() returns immediately here, so its perpetual refresh worker must
+        # not outlive this argument/wiring test and enter later tests' mocks.
+        with (patch.object(sys, "argv", ["deploom-mcp"]),
+              patch.object(module.server, "run") as run,
+              patch("deploom_mcp.shared_records.start_refresh") as refresh,
+              patch("deploom_mcp.shared_records.threading.Thread",
+                    side_effect=AssertionError("Transport argument test must not start background jobs"))):
             self.assertEqual(module.main(), 0)
+            refresh.assert_called_once_with()
             run.assert_called_once_with(transport="stdio")
 
     def test_http_security(self):

@@ -1,4 +1,32 @@
-# C1/C2 local qualification
+# Stage C qualification history
+
+## Final combined installed candidate
+
+The final source-built, unreleased C wheel passed the actual stdio user path
+from a fresh installed environment outside the checkout. Source checkpoint:
+`ece1561c1d82627af291081713be8118b714e724`. See
+[the final installed-candidate explanation](INSTALLED_C_USER_PATH.md),
+[qualification and hashes](final-installed-c-qualification.json), and
+[complete MCP responses](final-installed-c-user-path.json). This verifies the
+C behavior with an ephemeral test signature envelope and a separate default
+production-anchor empty-cache startup. It does not establish release A,
+production-signed publication or npm registry installation.
+
+The same final candidate also has a separate
+[installed CLI diagnostic receipt](final-cli/README.md) and
+[full-corpus parity result](final-full-corpus-parity.jsonl): all 1,530 records
+and 45 B queries across installed legacy v2 / current v2 / current v3,
+including signature-domain, equal-revision and mandatory-v3-scope negatives.
+The parity output's `installedRuntime: null` is preserved: the official
+release-A installed-wheel gate was not invoked for this unreleased C wheel.
+The CLI receipt states its process-trace limitation explicitly.
+
+The first combined installed candidate remains available in the unchanged
+`installed-c-qualification.json` and `installed-c-user-path.json`; the final
+receipt supersedes it for the final candidate. The earlier source receipts
+below likewise retain their original scope.
+
+## Initial C1/C2 source qualification
 
 Source commit: `deeb1fcddbc5106ea5e0a96701f68a2702455800`, based on A MCP
 `0c990137e3b713f944cd7a053f04d0e8470af337`. The source-validation JSON retains

@@ -2,7 +2,10 @@
 import copy
 import hashlib
 import json
+import os
 import sqlite3
+import subprocess
+import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -317,6 +320,44 @@ class KnowledgeQualityTests(unittest.TestCase):
         self.assertEqual(2, private["evidenceRequest"]["snapshot_schema"])
         self.assertIsNone(private["snapshotRevision"])
         self.assertEqual(settings["DEPLOOM_MCP_PRIVATE_KNOWLEDGE_SHA256"], private["snapshotSha256"])
+
+    def test_reference_catalog_keeps_reviewed_bytes_under_git_autocrlf(self):
+        from deploom_mcp import knowledge_references as refs
+        path = "src/deploom_mcp/knowledge-reference-catalog.json"
+        rule = b"/" + path.encode() + b" text eol=lf\n"
+        attributes = (Path(__file__).resolve().parents[1] / ".gitattributes").read_bytes()
+        self.assertIn(rule, attributes)
+        original = refs.CATALOG.read_bytes()
+        self.assertEqual(refs.CATALOG_SHA256, hashlib.sha256(original).hexdigest())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / path
+            target.parent.mkdir(parents=True)
+            target.write_bytes(original)
+            (root / ".gitattributes").write_bytes(attributes)
+
+            def git(*args):
+                return subprocess.run(["git", "-C", str(root), "-c", "core.autocrlf=true",
+                    "-c", "core.safecrlf=false", "-c", f"core.attributesFile={os.devnull}", *args],
+                    check=True, capture_output=True)
+
+            git("init")
+            git("add", ".gitattributes", path)
+            target.unlink()
+            git("checkout-index", "--force", "--", path)
+            self.assertEqual(original, target.read_bytes())
+            self.assertEqual(5, len(refs._parse(target.read_bytes())["records"]))
+
+            # Reproduce the original Windows failure without changing user Git
+            # configuration or accepting normalized bytes at the trust check.
+            (root / ".gitattributes").write_bytes(attributes.replace(rule, b""))
+            target.unlink()
+            git("checkout-index", "--force", "--", path)
+            changed = target.read_bytes()
+            self.assertIn(b"\r\n", changed)
+            self.assertNotEqual(original, changed)
+            with self.assertRaisesRegex(ValueError, "differ from reviewed source"):
+                refs._parse(changed)
 
     def test_reference_catalog_cannot_attach_to_modified_records_or_scope(self):
         from deploom_mcp import knowledge_references as refs

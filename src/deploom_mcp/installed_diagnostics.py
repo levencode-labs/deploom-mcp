@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import sys
 from urllib.parse import unquote, urlsplit
+from urllib.request import url2pathname
 
 from . import __version__, cache_status, distribution, refresh_history, shared_records
 from .host_evidence_policy import cached_knowledge_disabled, mirror_knowledge_only
@@ -34,6 +35,34 @@ def _json(path, limit=262_144):
 
 def _version(value):
     return value if isinstance(value, str) and _VERSION.fullmatch(value) else None
+
+
+def _local_editable_path(value):
+    """Decode a local absolute file URI without probing its filesystem target."""
+    if not isinstance(value, str) or len(value) > 8192 or any(ord(c) < 32 for c in value):
+        return None
+    try:
+        origin = urlsplit(value)
+        if (origin.scheme != "file" or origin.netloc not in ("", "localhost")
+                or origin.query or origin.fragment):
+            return None
+        decoded = unquote(origin.path)
+        # An empty authority does not make UNC, device or encoded network paths
+        # local. Reject those before resolving anything or touching a filesystem.
+        if (not decoded.startswith("/") or decoded.startswith("//") or "\\" in decoded
+                or any(ord(c) < 32 for c in decoded)):
+            return None
+        native = Path(url2pathname(origin.path))
+        if not native.is_absolute():
+            return None
+        if os.name == "nt":
+            if not re.fullmatch(r"[a-zA-Z]:", native.drive):
+                return None
+        elif re.match(r"/[a-zA-Z][:|]", decoded):
+            return None  # A foreign Windows drive URI is not a POSIX checkout.
+        return native
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def _install_origin(direct):
@@ -92,8 +121,8 @@ def _runtime():
         direct = json.loads(direct_raw) if direct_raw and len(direct_raw) < 16384 else {}
         editable = isinstance(direct, dict) and isinstance(direct.get("dir_info"), dict) and direct["dir_info"].get("editable") is True
         if editable and source == "SOURCE_CHECKOUT":
-            origin = urlsplit(direct.get("url", ""))
-            if origin.scheme == "file" and origin.netloc in ("", "localhost") and package.is_relative_to(Path(unquote(origin.path)).resolve()):
+            origin = _local_editable_path(direct.get("url"))
+            if origin is not None and package.is_relative_to(origin.resolve()):
                 report["loadingSource"] = "EDITABLE_CHECKOUT"
                 report["installOrigin"] = _install_origin(direct)
         elif installed_file == package / "__init__.py" and bundled.is_file():

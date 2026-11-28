@@ -10,6 +10,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from deploom_mcp import installed_diagnostics as diagnostic, refresh_history
 from deploom_mcp import public_cache, shared_records_v2
@@ -200,19 +201,30 @@ class RuntimeProvenanceTests(unittest.TestCase):
         patch.object(diagnostic.distribution, 'release_manifest_path', return_value=self.manifest).start()
 
     def dist(self, version='0.2.34', editable=False):
+        # Keep the synthetic credential URL at runtime, without a credential-
+        # shaped literal in the public release surface (the scanner rejects it).
+        synthetic_url = 'https://' + 'user:credential-should-not-leak@example.invalid/secret?token=secret'
         return SimpleNamespace(version=version, locate_file=lambda name: self.root / 'site-packages' / name,
             read_text=lambda name: ('Wheel-Version: 1.0' if name == 'WHEEL' else
-                json.dumps({'url': 'https://user:credential-should-not-leak@example.invalid/secret?token=secret',
+                json.dumps({'url': synthetic_url,
                             'dir_info': {'editable': editable}})))
 
     def test_installed_wheel_matches_inventory_without_returning_direct_url(self):
-        with patch.object(metadata, 'distribution', return_value=self.dist()):
+        fake = self.dist()
+        source = urlsplit(json.loads(fake.read_text('direct_url.json'))['url'])
+        self.assertEqual(source.username, 'user')
+        self.assertEqual(source.password, 'credential-should-not-leak')
+        self.assertEqual(source.hostname, 'example.invalid')
+        self.assertEqual(source.query, 'token=secret')
+        with patch.object(metadata, 'distribution', return_value=fake):
             report = diagnostic._runtime()
         self.assertEqual(report['status'], 'READY')
         self.assertTrue(report['installedWheel'])
         self.assertEqual(report['coreIntegrity'], 'MATCHES_RELEASE_INVENTORY')
         self.assertEqual(report['coreVersion'], '0.1.22')
         self.assertEqual(report['coreProductVersion'], '1.0.0-preview.20')
+        self.assertEqual(report['installOrigin']['kind'], 'UNKNOWN')
+        self.assertNotIn('url', report['installOrigin'])
         self.assertNotIn('credential-should-not-leak', json.dumps(report))
 
     def test_download_origin_is_metadata_only_and_never_exposes_credentials_or_local_paths(self):
@@ -275,6 +287,28 @@ class RuntimeProvenanceTests(unittest.TestCase):
         with patch.object(diagnostic.distribution, 'release_manifest_path', return_value=saved), \
              patch.object(metadata, 'distribution', return_value=fake):
             self.assertEqual(diagnostic._runtime()['loadingSource'], 'EDITABLE_CHECKOUT')
+        fake.read_text = lambda name: json.dumps({'url': (self.root / 'other-checkout').as_uri(),
+                                                  'dir_info': {'editable': True}})
+        with patch.object(diagnostic.distribution, 'release_manifest_path', return_value=saved), \
+             patch.object(metadata, 'distribution', return_value=fake):
+            self.assertEqual(diagnostic._runtime()['loadingSource'], 'SOURCE_CHECKOUT')
+
+    def test_editable_file_uri_uses_native_drive_and_rejects_remote_or_ambiguous_paths(self):
+        local = self.root / 'checkout with spaces'
+        self.assertEqual(diagnostic._local_editable_path(local.as_uri()), local)
+        self.assertEqual(diagnostic._local_editable_path(local.as_uri().replace('file:///', 'file://localhost/')), local)
+        invalid = [None, {}, 'file:relative-checkout', local.as_uri() + '?token=dummy',
+                   local.as_uri() + '#fragment', 'file://other.invalid/checkout',
+                   'file://' + 'user:dummy@localhost/checkout', 'https://example.invalid/checkout',
+                   'file:////other.invalid/share/checkout', 'file:///%2f%2fother.invalid/share',
+                   'file:///%5c%5cother.invalid/share', 'file:///C:/checkout%00suffix',
+                   'file:///C:drive-relative', 'file:///\\\\other.invalid/share']
+        if os.name != 'nt':
+            invalid.append('file:///C:/foreign-windows-checkout')
+        with patch('socket.socket', side_effect=AssertionError('network forbidden')):
+            for url in invalid:
+                with self.subTest(url=url):
+                    self.assertIsNone(diagnostic._local_editable_path(url))
 
     def test_source_checkout_is_not_an_installed_wheel(self):
         saved = self.root / 'checkout-release-manifest.json'

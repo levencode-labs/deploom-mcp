@@ -1,0 +1,25 @@
+{
+  "backgroundExceptions": [],
+  "environment": "Source-test PYTHONPATH is absolute; process-local HTTP(S)/ALL proxy variables removed for loopback transport tests.",
+  "errors": 0,
+  "failures": 0,
+  "log": {
+    "path": "docs/evidence/stage-c/transport-thread-regression.txt",
+    "sha256": "f0395f94dfeca1452d2506b38339658ffac564134c916f1e878d58b09d658c0f"
+  },
+  "networkGuards": "Existing diagnostics socket/build_opener/refresh/process denial checks retained unchanged.",
+  "pythonVersion": "3.13.5",
+  "remainingDeploomRecordsThreads": [],
+  "schema": 1,
+  "skipped": 0,
+  "status": "PASS",
+  "suiteOrder": [
+    "test_http_transport",
+    "test_installed_diagnostics"
+  ],
+  "testSourceSha256": {
+    "tests/test_http_transport.py": "27a98368305575dad5e7ae32778dfbcbf820c8d0f91ff7dd0a2d042e498be365",
+    "tests/test_installed_diagnostics.py": "9e02a71345f52566efc7cc223eb06d362bb0f69b8974daff6d8f625925f50afe"
+  },
+  "testsRun": 20
+}

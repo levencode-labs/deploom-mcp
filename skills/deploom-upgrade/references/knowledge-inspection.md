@@ -26,3 +26,21 @@ Batch responses are limited to 32 queries, eight representative cards each and
 65,536 canonical JSON bytes. Evidence pages hold one to eight source records
 within the same byte cap. Inline related IDs are bounded; source paging keeps
 all records inspectable. These bounds never imply exhaustive project coverage.
+
+## Coverage map
+
+Use available verified coverage JSON and its metric definitions to explain
+records, distinct recommendations, packages and exact transitions separately.
+Keep prepared, published and locally installed states separate; v2 and v3 are
+two views of one corpus. Counts of records, CI runs or metadata checks never
+express a percentage of proven project compatibility. Claim platform/browser
+coverage only where the map records supporting evidence. Preserve the map's
+revision, pinned input hashes and corpus digests; missing publication/local
+observations remain unknown. With an authorized local publisher checkout,
+`python cache/coverage_map.py --check` detects stale generated documentation.
+
+Pinned metric definitions and reproduction instructions:
+[English](https://github.com/levencode-labs/deploom-npm/blob/45229f8e0ca5fd528fcc3cbbfdc9abdaacdd2f52/docs/COVERAGE.md),
+[Russian](https://github.com/levencode-labs/deploom-npm/blob/45229f8e0ca5fd528fcc3cbbfdc9abdaacdd2f52/docs/COVERAGE.ru.md).
+Use local verified copies by default. Inspecting evidence does not authorize
+automatic link fetching, map regeneration, dependency installation or refresh.
