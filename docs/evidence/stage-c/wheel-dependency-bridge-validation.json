@@ -1,0 +1,67 @@
+{
+  "dependencyVersionsChanged": false,
+  "evidenceSha256": {
+    "wheel-dependency-bridge-original-ci.txt": "f766adec076cd8dfffb67754b711140ba133ad74f6a8eea430b8fafb195e6614",
+    "wheel-dependency-bridge-smoke.txt": "7a68349f8607f6ac6b036a43010194ea26ade26838fe57f8acb023836b53eedb",
+    "wheel-dependency-bridge-tests.txt": "b08b9c38c255cdcdf80383851bd57965fe77785989faec558a19418a08703332"
+  },
+  "inputSha256": {
+    "scripts/runtime_guard.py": "6b3241fba7fe5a0bd0a96c18cfbcdf5a46b42edae9c3592e19007d84b49fb6a5",
+    "scripts/smoke_wheel.py": "31918fe5bc04379c31367fe311170cb8b271a13109e9b3dd77b730e429e7741e",
+    "tests/test_smoke_wheel_dependencies.py": "495636194b19fbe5e94a4d0fa7761dd7deb35dc79d3efe31dfcf0a367cb4a788"
+  },
+  "inspectedMemberSha256": {
+    "mcp/os/win32/utilities.py": "98e87c776a14cf326e63f8da007119156d3ad643ae7fbf27e9b6e6ef1dc534bf",
+    "pywin32.pth": "e7cd73df98b91c407dfd96d1f4dd18b7f9a60f29902b92cf5ece79b6eb637b81",
+    "win32/lib/pywin32_bootstrap.py": "fd31f27bc85a6b9c974670838b6eefafb32991be4a9f840f96a4f5524df3b3c3",
+    "win32/lib/pywintypes.py": "7d75c04bc69db49bcf69f58bf27fcdcd0942b326f8a21ed937530e31c2be4a41"
+  },
+  "installedWheelOriginGuardChanged": false,
+  "officialMetadata": [
+    "https://pypi.org/pypi/pywin32/312/json",
+    "https://pypi.org/pypi/mcp/2.3.0/json"
+  ],
+  "officialWheelInspection": [
+    {
+      "bytes": 6914841,
+      "filename": "pywin32-312-cp312-cp312-win_amd64.whl",
+      "sha256": "b457f6d628a47e8a7346ce22acb7e1a46a4a78b52e1d17e1af56871bd19a93bc"
+    },
+    {
+      "bytes": 6914298,
+      "filename": "pywin32-312-cp313-cp313-win_amd64.whl",
+      "sha256": "c53e878d15a1c44788082bfe712a905433473aa38f86375b7cf8b45e3acbaaf9"
+    },
+    {
+      "bytes": 368664,
+      "filename": "mcp-2.3.0-py3-none-any.whl",
+      "sha256": "dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377"
+    }
+  ],
+  "originalCi": {
+    "failure": "ModuleNotFoundError: No module named 'pywintypes'",
+    "jobs": [
+      141067469076,
+      141067468550
+    ],
+    "mcpSdkVersion": "2.3.0",
+    "pywin32Version": "312",
+    "run": 46173671029,
+    "unitTests": 1260,
+    "unitTestsStatus": "PASS"
+  },
+  "parentPthExecuted": false,
+  "productionCodeChanged": false,
+  "pywin32BootstrapExecuted": false,
+  "schemaVersion": 1,
+  "sourceHeadBeforeRepair": "d34c0ffa3735bf37688b0ecbe1ddde1a160b4b97",
+  "validation": {
+    "focusedTests": 8,
+    "focusedTestsStatus": "PASS",
+    "hostedWindowsMatrix": "PENDING_NEW_HEAD",
+    "independentReview": "PASS",
+    "localFullSmoke": "BLOCKED_ENVIRONMENT_ENSUREPIP",
+    "runtime": "CPython 3.13.5/Linux"
+  },
+  "wheelSha256Unchanged": "ba7bbc9d49e3ebb42994915ec9ae328ba7000c0b9a258704121c2f1dda96b2bd"
+}

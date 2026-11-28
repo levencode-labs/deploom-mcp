@@ -28,6 +28,7 @@ EXPECTED_REFERENCES = {
     "evidence-report.md",
     "goal-and-migration-evidence.md",
     "npm-workspaces.md",
+    "knowledge-inspection.md",
 }
 EXPECTED_EXAMPLES = {
     "plan-only.md",

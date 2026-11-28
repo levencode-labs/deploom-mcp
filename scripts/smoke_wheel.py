@@ -18,6 +18,50 @@ from pathlib import Path
 from runtime_guard import verify_runtime
 
 
+def dependency_directories(library_paths, import_paths):
+    """Retain installed dependency paths without replaying parent .pth code.
+
+    Packages such as pywin32 activate subdirectories of site-packages at startup.
+    Those paths are already present in the invoking interpreter. Copy only real
+    directories contained in its installed-library roots; editable/source paths,
+    path hooks, archives, missing paths and links escaping those roots stay out.
+    """
+    roots = []
+    for value in library_paths:
+        if not isinstance(value, str) or value != value.strip() or any(ord(c) < 32 for c in value):
+            continue
+        path = Path(value)
+        if path.is_absolute():
+            path = path.resolve(strict=True)
+            if path.is_dir() and path not in roots:
+                roots.append(path)
+    if not roots:
+        raise RuntimeError("No installed dependency directories available")
+    result = list(roots)
+    for value in import_paths:
+        if not isinstance(value, str) or value != value.strip() or any(ord(c) < 32 for c in value):
+            continue
+        path = Path(value)
+        if not path.is_absolute() or not any(path.is_relative_to(root) for root in roots):
+            continue
+        try:
+            path = path.resolve(strict=True)
+        except (OSError, ValueError):
+            continue
+        if any(path.is_relative_to(root) for root in roots) and path.is_dir() and path not in result:
+            result.append(path)
+    return result
+
+
+def write_dependency_bridge(site, library_paths, import_paths):
+    paths = dependency_directories(library_paths, import_paths)
+    # Path-only entries are deliberate: never use site.addsitedir on a parent
+    # root, copy its .pth files, or execute editable/bootstrap import hooks.
+    (Path(site) / "smoke_runtime_dependencies.pth").write_text(
+        "\n".join(map(str, paths)) + "\n", encoding="utf-8")
+    return paths
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path, nargs="?", help="wheel file; defaults to the single wheel in dist/")
@@ -30,6 +74,7 @@ def main() -> int:
     wheel = args.wheel.resolve()
     if not wheel.is_file():
         parser.error("wheel does not exist")
+    checkout = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="deploom-wheel-") as tmp:
         root = Path(tmp).resolve()
         env_path = root / "venv"
@@ -42,8 +87,7 @@ def main() -> int:
         # Add only explicit installed-library directories, never source paths.
         site = subprocess.check_output([str(python), "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
                                        cwd=root, env=env, text=True).strip()
-        dependency_paths = sorted({sysconfig.get_path("purelib"), sysconfig.get_path("platlib")})
-        (Path(site) / "smoke_runtime_dependencies.pth").write_text("\n".join(dependency_paths) + "\n", encoding="utf-8")
+        write_dependency_bridge(site, [sysconfig.get_path("purelib"), sysconfig.get_path("platlib")], sys.path)
         subprocess.run([str(python), "-m", "pip", "install", "--no-deps", "--no-index", "--ignore-installed", str(wheel)],
                        cwd=root, env=env, check=True)
         verify_runtime(python, wheel, Path(site), cwd=root, env=env)
@@ -113,6 +157,16 @@ print("installed wheel: bundled Core, schema, Skill and read-only empty-project 
         install_code = "from deploom_mcp.distribution import install_skill_main; raise SystemExit(install_skill_main())"
         subprocess.run([str(python), "-I", "-c", install_code, "--target", str(root / "installed-skill"), "--verify"],
                        cwd=root, env=env, check=True)
+        # Exercise the real MCP user path from this same installed wheel. The
+        # absolute script/fixture paths are test inputs, never import paths;
+        # -I and the cleaned environment exclude the source/editable package.
+        # The retained receipt explicitly identifies its ephemeral TEST signer
+        # and does not claim release-A or production-signature acceptance.
+        subprocess.run([
+            str(python), "-I", "-B", str(checkout / "scripts" / "check_knowledge_user_path.py"),
+            "--records", str(checkout / "tests" / "fixtures" / "stage_b_knowledge.json"),
+            "--output", str(checkout / "dist" / "stage-c-installed-user-path.json"),
+        ], cwd=root, env=env, check=True)
     return 0
 
 

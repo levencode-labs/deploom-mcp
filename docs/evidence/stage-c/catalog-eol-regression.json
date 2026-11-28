@@ -1,0 +1,25 @@
+{
+  "baseCommit": "39c85f6245b64761b0353b80d5bef0a7657540ac",
+  "catalogDigestChanged": false,
+  "configurationScope": "Per-command git -c options in a temporary test repository only.",
+  "controls": {
+    "autocrlfWithExactLfAttribute": "BYTE_IDENTICAL_AND_FIVE_RECORDS_VALID",
+    "autocrlfWithoutExactLfAttribute": "CRLF_BYTES_REJECTED_BY_UNCHANGED_HASH_VERIFIER"
+  },
+  "errors": 0,
+  "failures": 0,
+  "fileSha256": {
+    ".gitattributes": "0aba4aa4fbf953cb2adec60a25066efa8f3163dd4f9bb48f216bbf5347315261",
+    "docs/evidence/stage-c/catalog-eol-regression.txt": "dffb202ee36ff51799180df020e1c601e5879302e41c04df52d53aaf32e752b6",
+    "docs/evidence/stage-c/catalog-windows-original-ci.txt": "7d2b937636e504b6843db892dfe19bf9bb4feba800249d74001190f55a9ea219",
+    "src/deploom_mcp/knowledge-reference-catalog.json": "c3f122c0d5e2dd0bd430e49f680652ad657bc0853bdf40ea049635e715433948",
+    "src/deploom_mcp/knowledge_references.py": "3309a55e6c2c38430239e524b06a29a489ad441edf6759a9d35dc1d938b6d40e",
+    "tests/test_knowledge_quality.py": "beae9fd8ef363ea1f0b2c7c66db6fcd1e2dcd3cb4dbfe5df6bdd95dd0ecb8c67"
+  },
+  "pythonVersion": "3.13.5",
+  "runtimeParserChanged": false,
+  "schema": 1,
+  "skipped": 0,
+  "status": "PASS",
+  "testsRun": 16
+}

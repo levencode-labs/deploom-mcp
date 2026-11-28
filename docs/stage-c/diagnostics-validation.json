@@ -1,0 +1,22 @@
+{
+  "baseCommit": "0c990137e3b713f944cd7a053f04d0e8470af337",
+  "command": "PYTHONPATH=src:tests python -B -m unittest test_installed_diagnostics test_cache_status test_cache_refresh_cli test_project_capabilities test_audit_stdio.AuditStdioTests.test_extended_server_exposes_both_tools_and_rejects_invalid_audit",
+  "installedWheelAcceptance": "NOT_CLAIMED_BY_THIS_REPORT",
+  "mode": "source-development-tests",
+  "publication": "NOT_PERFORMED",
+  "result": "PASS",
+  "reviewFixes": [
+    "bind refresh history to exact cache-root pair",
+    "reject mutable SQLite WAL/rollback-journal snapshots without sidecar writes",
+    "reject installed distribution fallback to external Core checkout",
+    "distinguish Core headless package version from product VERSION",
+    "cache-only blocks outbound evidence but preserves verified local knowledge; explicit host disable is retained",
+    "distinguish sanitized installer origin from remote publication; compare observed and packaged archive digest when both exist"
+  ],
+  "runtime": "CPython 3.13.5",
+  "schemaVersion": 1,
+  "stage": "C3",
+  "stdout": "docs/stage-c/diagnostics-python.txt",
+  "stdoutSha256": "66ede68cbc7d96749a239bb1900313ac49488eacca1048f0f04346126a8041c9",
+  "tests": 34
+}

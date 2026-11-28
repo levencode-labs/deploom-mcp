@@ -1191,28 +1191,58 @@ async def explain_conflict_tool(
         "Private scopes require a host-configured signed local snapshot. "
         "Returns source-backed breaking changes, codemod guidance, incompatibilities, "
         "playbooks and failure modes, with negative controls and exact-vs-candidate "
-        "strength. No network, execution, solver changes, user-data upload or cache refresh. "
+        "strength, distinct recommendation counts, ranking reasons and snapshot-bound evidence pages. "
+        "Optional project_path observes local package-manager conditions only. "
+        "No network, execution, solver changes, user-data upload or cache refresh. "
         "Provide each item with package, from_version, to_version and package_manager."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
 )
 async def get_shared_migration_knowledge_batch_tool(
     transitions: list[dict[str, str]],
+    project_path: Optional[str] = None,
 ) -> CallToolResult:
     from deploom_mcp.shared_records import directory
     from deploom_mcp.shared_knowledge_batch import lookup_batch
-    return _result(await asyncio.to_thread(lookup_batch, directory(), transitions))
+    return _result(await asyncio.to_thread(lookup_batch, directory(), transitions, project_path=project_path))
 
 
 @server.tool(
     name="get_shared_migration_evidence",
     title="Read source-backed collective migration knowledge",
-    description="Read locally signed v2 breaking changes, incompatibilities, codemods and playbooks. Source-exact hits and major-line candidates are advisory only.",
+    description=("Inspect locally verified migration records with their signed evidence and missing-data limits. "
+                 "Copy evidenceRequest from the batch; select record_id or recommendation_id, or page with offset. "
+                 "The schema/revision/SHA pin rejects a changed snapshot instead of silently switching editions. "
+                 "No URL fetching, fixture execution, installation or refresh. All guidance remains ADVISORY_ONLY."),
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
 )
-async def get_shared_migration_evidence_tool(package: str, from_version: str, to_version: str) -> CallToolResult:
-    from deploom_mcp.shared_records import directory, lookup
-    return _result(await asyncio.to_thread(lookup, directory(), package, from_version, to_version))
+async def get_shared_migration_evidence_tool(
+    package: str, from_version: str, to_version: str, package_manager: str = "npm",
+    record_id: Optional[str] = None, recommendation_id: Optional[str] = None,
+    snapshot_schema: Optional[int] = None, snapshot_revision: Optional[int] = None,
+    snapshot_sha256: Optional[str] = None, offset: int = 0, limit: int = 4,
+    project_path: Optional[str] = None,
+) -> CallToolResult:
+    from deploom_mcp.shared_records import directory
+    from deploom_mcp.shared_knowledge_evidence import lookup_evidence
+    return _result(await asyncio.to_thread(
+        lookup_evidence, directory(), package, from_version, to_version,
+        package_manager=package_manager, record_id=record_id, recommendation_id=recommendation_id,
+        snapshot_schema=snapshot_schema, snapshot_revision=snapshot_revision,
+        snapshot_sha256=snapshot_sha256, offset=offset, limit=limit, project_path=project_path))
+
+
+@server.tool(
+    name="get_installed_state",
+    title="Inspect installed runtime and local data readiness",
+    description=("Read actual MCP/Core provenance and reverify local OSV and signed knowledge v1/v2/v3. "
+                 "Separate usable local snapshots, the last refresh attempt, and unobserved publisher state. "
+                 "No project input, network, installation, cache refresh or configuration changes."),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+)
+async def get_installed_state_tool() -> CallToolResult:
+    from deploom_mcp.installed_diagnostics import get_installed_state
+    return _result(await asyncio.to_thread(get_installed_state))
 
 
 @server.tool(
@@ -1228,6 +1258,7 @@ async def get_project_capabilities_tool(project_path: str) -> CallToolResult:
     from deploom_mcp.project_capabilities import get_project_capabilities
     result = await asyncio.to_thread(get_project_capabilities, project_path)
     if server.pilot_project is not None and result.get("ok"):
+        result.pop("installedState", None)
         result["routes"] = [route for route in result["routes"] if route["tool"] == TOOL_NAME]
         result["supportedGoalKinds"] = ["DEPENDENCY_HEALTH_PLAN"]
     return _result(result)

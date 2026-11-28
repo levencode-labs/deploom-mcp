@@ -2,6 +2,7 @@
 *.py text eol=lf
 /skills/deploom-upgrade/** text eol=lf
 /contracts/*.json text eol=lf
+/src/deploom_mcp/knowledge-reference-catalog.json text eol=lf
 /release-manifest.json text eol=lf
 /pyproject.toml text eol=lf
 /.gitattributes text eol=lf

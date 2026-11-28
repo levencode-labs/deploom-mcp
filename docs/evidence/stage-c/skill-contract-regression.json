@@ -1,0 +1,37 @@
+{
+  "cause": "The Stage C knowledge-inspection.md reference was deliberately added to the canonical Skill and its content manifest, but the exact EXPECTED_REFERENCES test inventory still listed only the previous references.",
+  "excerpt": {
+    "bytes": 1498,
+    "path": "docs/evidence/stage-c/skill-contract-original-failure.txt",
+    "sha256": "4d9c33fc4488e8878a26521d02b7c94e4d4bd0a2ab13bceb5e5ec013a1a43a02"
+  },
+  "fix": "Add knowledge-inspection.md to the canonical expected reference set. Keep exact equality, no-stray-files, frontmatter and client-neutrality assertions unchanged.",
+  "kind": "original-full-suite-failure-and-cause",
+  "originalLog": {
+    "bytes": 269079,
+    "reportedErrors": 22,
+    "reportedFailures": 6,
+    "reportedSkipped": 105,
+    "reportedTests": 1258,
+    "sha256": "7fe0f913cf91f3206d4b2c24b8dc97e20621a0fb43fb25493ec870fa784ec9f8"
+  },
+  "otherFailures": "Handled separately by root; this repair does not claim the original complete suite passed.",
+  "ownedFailureCount": 2,
+  "repairValidation": {
+    "canonicalSkillHashGate": "PASS",
+    "command": "PYTHONPATH=<absolute src>:<absolute tests> python -m unittest test_skill_contract -v",
+    "log": {
+      "bytes": 1381,
+      "path": "docs/evidence/stage-c/skill-contract-regression.txt",
+      "sha256": "303f0ab67cd7b2596501851109b6ad3d4ca421e814ec65c6ee7d7b38c55c290d"
+    },
+    "python": "3.13.5",
+    "releaseManifestGate": "PASS",
+    "status": "PASS",
+    "strictExactSetAssertionsPreserved": true,
+    "testFileSha256": "2068c9e384567b64ac471d76228ee80cdc58941c198bf471cbb38ad24fa21a6d",
+    "tests": 9
+  },
+  "schema": 1,
+  "sourceCheckpoint": "6ec9ec3181556597e100cd9fd7e5b9595a1457d1"
+}

@@ -18,13 +18,12 @@ from . import private_knowledge_snapshot as private
 from . import shared_records_v2 as signed
 from . import shared_records_v3 as scoped
 from .knowledge_contract_v2 import MANAGERS, PKG, SOURCE, VERSION, projection, query_match
+from .knowledge_recommendations import EVIDENCE_ORDER, MATCH_ORDER, applicability, project_observation, rank, recommendation_id
 
 MAX_QUERIES = 32
 MAX_INPUT_BYTES = 12_288
 MAX_OUTPUT_BYTES = 65_536
 MAX_CARDS_PER_QUERY = 8
-_EVIDENCE_ORDER = {level: index for index, level in enumerate((
-    "fixture-behavior", "typecheck", "module-load", "source-inspection", "source-pinned-metadata", "UNKNOWN"))}
 REQUIRED = frozenset({"package", "from_version", "to_version", "package_manager"})
 
 
@@ -63,7 +62,8 @@ def _status_only(requests, status, source="none"):
     for i, query in enumerate(requests):
         identity = tuple(query[k] for k in ("package", "from_version", "to_version", "package_manager"))
         row = {"index": i, **query, "status": status, "matchingCount": 0,
-               "knowledge": [], "omittedCount": 0}
+               "knowledge": [], "omittedCount": 0, "matchingRecordCount": 0,
+               "deduplicatedCount": 0, "displayedRecommendationCount": 0, "omittedSourceRecordCount": 0}
         if identity in seen:
             row["status"] = "duplicate-query"
             row["duplicateOf"] = seen[identity]
@@ -78,77 +78,85 @@ def _status_only(requests, status, source="none"):
         "results": rows,
         "truncation": {"truncated": False, "omittedRecords": 0, "maxBytes": MAX_OUTPUT_BYTES},
         "requiresProjectVerification": True,
+        "groupingIdentity": "recommendation-identity.v1",
+        "rankingPolicy": {"queryMatchOrder": list(MATCH_ORDER), "evidenceLevelOrder": list(EVIDENCE_ORDER),
+                          "tieBreak": ["tested-target", "tested-transition", "kind", "recommendation-id", "record-id"]},
     }
 
 
 def _bounded(response):
-    omitted = sum(r["omittedCount"] for r in response["results"])
-    response["truncation"]["omittedRecords"] = omitted
-    response["truncation"]["truncated"] = omitted != 0
-    while _wire_size(response) > MAX_OUTPUT_BYTES:
+    # Reserve the final byte counter before trimming so a full response never
+    # turns into an opaque error merely because the accounting field is added.
+    response["truncation"]["bytes"] = MAX_OUTPUT_BYTES
+    while True:
+        for row in response["results"]:
+            row["displayedRecommendationCount"] = len(row["knowledge"])
+            row["omittedCount"] = row["matchingCount"] - len(row["knowledge"])
+            row["omittedSourceRecordCount"] = max(0, row["matchingRecordCount"] - sum(
+                1 + card["relatedRecordCount"] for card in row["knowledge"]))
+        omitted = sum(row["omittedCount"] for row in response["results"])
+        response["truncation"].update(omittedRecords=omitted, omittedRecommendations=omitted,
+                                     truncated=bool(omitted))
+        if _wire_size(response) <= MAX_OUTPUT_BYTES:
+            break
         for row in reversed(response["results"]):
             if row["knowledge"]:
                 row["knowledge"].pop()
-                row["omittedCount"] += 1
                 break
         else:
-            return {
-                "ok": False, "authority": "ADVISORY_ONLY",
-                "status": "response-too-large",
-                "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"},
-            }
-        omitted += 1
-        response["truncation"]["omittedRecords"] = omitted
-        response["truncation"]["truncated"] = True
-    response["truncation"]["bytes"] = _wire_size(response)
-    # Adding the byte field must never break the cap.
-    if response["truncation"]["bytes"] > MAX_OUTPUT_BYTES or _wire_size(response) > MAX_OUTPUT_BYTES:
-        return {
-            "ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
-            "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"},
-        }
-    response["truncation"]["bytes"] = _wire_size(response)
+            return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
+                    "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
+    # The field is self-describing; converge its digit count without removing
+    # another card or underreporting the serialized bytes.
+    for _ in range(3):
+        response["truncation"]["bytes"] = _wire_size(response)
     return response
 
 
-def _set_findings(row, records, source_pattern):
+def _findings(row, records, source_pattern):
     findings = []
     for record in records:
         strength = query_match(record, row["package"], row["from_version"],
                                row["to_version"], row["package_manager"])
         if strength:
             card = projection(record, strength)
-            card["recordId"] = card["id"]
-            card["sourceCommit"] = source_pattern.fullmatch(card["evidence"]["source"]).group(1)
+            card.update(recordId=record["id"], recommendationId=recommendation_id(record),
+                        packageManagers=sorted(record["packageManagers"]),
+                        sourceCommit=source_pattern.fullmatch(card["evidence"]["source"]).group(1))
             findings.append(card)
-    findings.sort(key=lambda card: (
-        0 if card["matchStrength"] == "verified-exact-transition" else 1,
-        _EVIDENCE_ORDER[card["evidenceScope"]["level"]],
-        tuple(int(part) for part in card["testedTransition"]["to"].split("-", 1)[0].split(".")),
-        card["kind"], card["recordId"]))
-    # Group only identical recommendations/conditions, retaining the strongest
-    # exact receipt first and disclosing the other source-record identities.
+    return sorted(findings, key=rank)
+
+
+def _set_findings(row, records, source_pattern, snapshot=None, observation=None):
+    findings = _findings(row, records, source_pattern)
     groups = {}
     for card in findings:
-        identity = json.dumps({key: card[key] for key in
-                               ("kind", "title", "summary", "conditions", "actions", "verification")},
-                              sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        groups.setdefault(identity, []).append(card)
+        groups.setdefault(card["recommendationId"], []).append(card)
     distinct = []
     for cards in groups.values():
         card = cards[0]
         card["relatedRecordCount"] = len(cards) - 1
         card["relatedRecordIds"] = [other["recordId"] for other in cards[1:9]]
+        card["relatedRecordIdsOmitted"] = max(0, len(cards) - 9)
+        card["sourceCount"] = len({(other["evidence"]["source"], other["evidence"]["fixtureSha256"])
+                                   for other in cards})
+        card["applicability"] = applicability(card, row, observation or {"status": "NOT_REQUESTED"})
+        card["evidenceRef"] = {"record_id": card["recordId"], "recommendation_id": card["recommendationId"]}
         distinct.append(card)
-    row["status"] = "found" if findings else "no-matching-record"
-    row["matchingRecordCount"] = len(findings)
-    row["matchingCount"] = len(distinct)
-    row["deduplicatedCount"] = len(findings) - len(distinct)
-    row["knowledge"] = distinct[:MAX_CARDS_PER_QUERY]
-    row["omittedCount"] = len(distinct) - len(row["knowledge"])
+    row.update(status="found" if findings else "no-matching-record", matchingRecordCount=len(findings),
+               matchingCount=len(distinct), deduplicatedCount=len(findings) - len(distinct),
+               knowledge=distinct[:MAX_CARDS_PER_QUERY], omittedCount=max(0, len(distinct) - MAX_CARDS_PER_QUERY))
+    if snapshot:
+        row["evidenceRequest"] = {
+            "package": row["package"], "from_version": row["from_version"], "to_version": row["to_version"],
+            "package_manager": row["package_manager"], "snapshot_schema": snapshot["schema"],
+            "snapshot_revision": snapshot["revision"], "snapshot_sha256": snapshot["sha256"],
+        }
+        row["evidencePagination"] = {"tool": "get_shared_migration_evidence", "offset": 0,
+                                     "limit": 4, "unit": "source-records"}
 
 
-def _attach_private(response):
+def _attach_private(response, observation):
     rows = [row for row in response["results"] if row["status"] == "skipped-private-scope"]
     if not rows:
         return
@@ -164,11 +172,12 @@ def _attach_private(response):
     if response["status"] == "snapshot-unavailable":
         response.update(status="ready", snapshotSource=private.SOURCE, snapshotSchema=2)
     for row in rows:
-        row.update(snapshotSource=private.SOURCE, snapshotSha256=digest)
-        _set_findings(row, records.get(row["package"], ()), source_pattern)
+        row.update(snapshotSource=private.SOURCE, snapshotSchema=2, snapshotSha256=digest)
+        _set_findings(row, records.get(row["package"], ()), source_pattern,
+                      {"schema": 2, "revision": None, "sha256": digest}, observation)
 
 
-def lookup_batch(root, requests):
+def lookup_batch(root, requests, *, project_path=None):
     """Read the configured signed editions once per batch."""
     try:
         requests = _validate(requests)
@@ -180,55 +189,84 @@ def lookup_batch(root, requests):
 
     # Offline/local-only mode does NOT disable trusted already-downloaded data.
     # It only prohibits refresh; this reader performs no network calls.
-    response = (_lookup_public(Path(root), requests) if root is not None
+    observation = project_observation(project_path)
+    response = (_lookup_public(Path(root), requests, observation) if root is not None
                 else _status_only(requests, "snapshot-unavailable"))
-    _attach_private(response)
+    _attach_private(response, observation)
+    response["projectObservation"] = observation
     return _bounded(response)
 
 
-def _lookup_public(root, requests):
+def _lookup_public(root, requests, observation=None):
     for reader in (scoped, signed):
-        result = _lookup_edition(root, requests, reader)
+        result = _lookup_edition(root, requests, reader, observation)
         if result["status"] == "ready":
             return result
     return _status_only(requests, "snapshot-unavailable")
 
 
-def _lookup_edition(root, requests, signed):
-    if not (root / signed.DB).is_file():
+def _stable_file(path):
+    # Plain mode=ro can still create WAL shared-memory files. Refuse an active
+    # writer/recovery state and use immutable SQLite reads with continuity.
+    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-journal")):
+        raise ValueError("Local snapshot has active writer/recovery state")
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def read_edition(root, packages, reader):
+    """Read verified index and complete requested buckets in one SQLite snapshot.
+
+    Immutable mode never creates SQLite sidecars. Existing journal/WAL state
+    or file identity changes reject the tentative read. The signature and each
+    shard hash are verified before any result is released.
+    """
+    path = Path(root) / reader.DB
+    before = _stable_file(path)
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.execute("BEGIN")
+        trusted = reader._read(db)
+        if trusted is None:
+            raise ValueError("Unverified edition")
+        index = trusted[0]
+        snapshot = {"schema": reader.SCHEMA, "revision": index["revision"],
+                    "sha256": hashlib.sha256(trusted[1][0]).hexdigest(),
+                    "sourceSha256": index["sourceSha256"]}
+        buckets = {hashlib.sha256(package.encode("ascii")).hexdigest()[:2] for package in packages}
+        records, seen = [], set()
+        for bucket in sorted(buckets):
+            for descriptor in index["buckets"].get(bucket, []):
+                fragment = db.execute("SELECT data FROM shard WHERE path=?", (descriptor["path"],)).fetchone()
+                if fragment is None:
+                    raise ValueError("Local signed shard missing")
+                for record in reader.verified_shard(fragment[0], descriptor, bucket):
+                    if record["id"] in seen:
+                        raise ValueError("Duplicate IDs in local shard")
+                    seen.add(record["id"])
+                    records.append(record)
+        if _stable_file(path) != before:
+            raise ValueError("Local snapshot changed during read")
+        return snapshot, records
+
+
+def _lookup_edition(root, requests, reader, observation=None):
+    if not (root / reader.DB).is_file():
         return _status_only(requests, "snapshot-unavailable")
     response = _status_only(requests, "ready", source="verified-pages")
-    response["snapshotSchema"] = signed.SCHEMA
+    response["snapshotSchema"] = reader.SCHEMA
     try:
-        with closing(sqlite3.connect((root / signed.DB).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            trusted = signed._read(db)
-            if trusted is None:
-                raise ValueError("Unverified edition")
-            index = trusted[0]
-            response["snapshotRevision"] = index["revision"]
-            bucket_cache = {}
-            for i, query in enumerate(requests):
-                row = response["results"][i]
-                if row["status"] in {"skipped-private-scope", "duplicate-query"}:
-                    continue
-                bucket = hashlib.sha256(query["package"].encode("ascii")).hexdigest()[:2]
-                if bucket not in bucket_cache:
-                    records, record_ids = [], set()
-                    for descriptor in index["buckets"].get(bucket, []):
-                        fragment = db.execute(
-                            "SELECT data FROM shard WHERE path=?", (descriptor["path"],)).fetchone()
-                        if fragment is None:
-                            raise ValueError("Local signed shard missing")
-                        for record in signed.verified_shard(fragment[0], descriptor, bucket):
-                            if record["id"] in record_ids:
-                                raise ValueError("Duplicate IDs in local shard")
-                            record_ids.add(record["id"])
-                            records.append(record)
-                    bucket_cache[bucket] = records
-                _set_findings(row, bucket_cache[bucket], SOURCE)
+        packages = {row["package"] for row in response["results"]
+                    if row["status"] not in {"skipped-private-scope", "duplicate-query"}}
+        snapshot, records = read_edition(root, packages, reader)
+        response.update(snapshotRevision=snapshot["revision"], snapshotSha256=snapshot["sha256"],
+                        sourceSha256=snapshot["sourceSha256"])
+        by_package = {}
+        for record in records:
+            by_package.setdefault(record["package"], []).append(record)
+        for row in response["results"]:
+            if row["status"] in {"skipped-private-scope", "duplicate-query"}:
+                continue
+            _set_findings(row, by_package.get(row["package"], ()), SOURCE, snapshot, observation)
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, UnicodeError, IndexError):
-        # All-or-nothing: a bad shard anywhere in the requested buckets means
-        # do not expose *any* tentative knowledge from this edition.
         return _status_only(requests, "snapshot-unavailable")
     return response
-

@@ -1,0 +1,58 @@
+{
+  "acceptedABase": {
+    "core": "8c65fc7311062169d1b1e058c5463a39efaed3d9",
+    "mcp": "0c990137e3b713f944cd7a053f04d0e8470af337"
+  },
+  "build": {
+    "build": "1.4.0",
+    "dependencyLockSha256": "86fa3ef847aa5b3e4c9843f159f074447da9957d605d13959a24344319c6663b",
+    "hostNode": "24.22.3 (Python build/bundle path does not invoke Node)",
+    "localSourceCheckpoint": "ece1561c1d82627af291081713be8118b714e724",
+    "python": "3.13.5",
+    "setuptools": "84.2.1",
+    "wheel": "0.48.0",
+    "wheelSha256": "ba7bbc9d49e3ebb42994915ec9ae328ba7000c0b9a258704121c2f1dda96b2bd",
+    "wheelVersionMetadata": "0.2.34"
+  },
+  "checks": {
+    "actualCliJsonAndHuman": "PASS_WITH_OBSERVATION_LIMIT",
+    "actualCliNode": "24.18.0",
+    "cliRuntimeEntriesUnchanged": 2835,
+    "coverageMapCheck": "PASS",
+    "fullCorpusParity": {
+      "crossDomainSignature": "REJECTED",
+      "readers": [
+        "published installed legacy v2",
+        "unreleased installed C v2",
+        "unreleased installed C v3"
+      ],
+      "records": 1530,
+      "sameRevisionReplacement": "REJECTED",
+      "stageBQueries": 45,
+      "status": "PASS",
+      "v3MissingScopes": "REJECTED"
+    },
+    "installedPackageMembersMatchWheel": 293,
+    "installedStdioUserPath": "PASS"
+  },
+  "companion": {
+    "legacyWheelSha256": "6b500635388342d959b4013947dec99a4fbfaaea53e75aa27f9bbf6ef1404167",
+    "legacyWheelVersion": "0.2.33",
+    "npmCommit": "45229f8e0ca5fd528fcc3cbbfdc9abdaacdd2f52",
+    "npmPr": 155,
+    "preparedCorpusPackages": 695,
+    "preparedCorpusRecords": 1530
+  },
+  "limitations": [
+    "Production A wheel acceptance remains blocked; installedRuntime:null in the unchanged corpus-parity harness denotes that its strict published-A guard was not requested.",
+    "Test B snapshots use an ephemeral test signing key in child memory; the installed production trust key is unchanged. A separate default-production-anchor startup with empty cache passed.",
+    "CLI syscall tracing is NOT_OBSERVED because ptrace is denied. Runtime and isolated-state byte/metadata snapshots are unchanged; fail-on-network diagnostic tests and the stdio fixture guard are separate evidence.",
+    "Final hosted CI results, exact source HEADs and tested PR merge commits are recorded in the PR conversation after completion.",
+    "Build-time local source checkpoint is not a published tag. The complete source tree, per-file qualification hashes and final PR commit identify reproducible GitHub inputs."
+  ],
+  "ordinaryRegistryInstallation": false,
+  "productionPublicationVerified": false,
+  "releaseAAccepted": false,
+  "schemaVersion": 1,
+  "scope": "UNRELEASED_STAGE_C_INTEGRATION"
+}

@@ -119,6 +119,11 @@ class CacheRefreshCliTests(unittest.TestCase):
         self.assertEqual(sources["knowledgeV2"]["reason"], "KNOWLEDGE_REFRESH_FAILED")
         self.assertEqual(sources["knowledgeV1"]["status"], "READY")
         self.assertEqual(signed.lookup(self.records_dir, "react-dom", "18.2.0", "18.3.1")["status"], "found")
+        from deploom_mcp.refresh_history import read
+        history = read(self.osv_dir, self.records_dir)
+        self.assertEqual(history["status"], "RECORDED")
+        self.assertEqual(history["sources"]["knowledgeV2"]["status"], "UNKNOWN")
+        self.assertEqual(history["sources"]["osv"]["status"], "READY")
 
     def test_all_sources_ready_exit_zero(self):
         sources = self._result(self._invoke(), 0, "READY")

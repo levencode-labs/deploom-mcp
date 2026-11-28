@@ -1,0 +1,40 @@
+Original CI excerpt (not a rerun or reconstructed traceback).
+PR: https://github.com/levencode-labs/deploom-mcp/pull/51
+Run: https://github.com/levencode-labs/deploom-mcp/actions/runs/46172235309
+Job: https://github.com/levencode-labs/deploom-mcp/actions/runs/46172235309/job/141062998819
+Job name: test (windows-latest, 3.12)
+Workflow head: 717a7e3ffe3b6b8536e1bfc9f100ce2e7196ecbb
+Actual checkout: eaf140d598cc3081e891fb58886169e2ea54345f (PR merge into 0c990137e3b713f944cd7a053f04d0e8470af337)
+Captured via GitHub workflow-job logs after the original failure; all timestamped lines below are verbatim except CRLF normalized to LF.
+Suite reported three failures; the separate installed-state editable file-URL failure is not included in this catalog-specific excerpt.
+
+2026-11-28T17:46:15.8061389Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +eaf140d598cc3081e891fb58886169e2ea54345f:refs/remotes/pull/51/merge
+2026-11-28T17:46:16.9996307Z HEAD is now at eaf140d Merge 717a7e3ffe3b6b8536e1bfc9f100ce2e7196ecbb into 0c990137e3b713f944cd7a053f04d0e8470af337
+2026-11-28T17:46:22.3094409Z eaf140d598cc3081e891fb58886169e2ea54345f
+
+2026-11-28T17:52:39.3257782Z 
+2026-11-28T17:52:39.3257956Z ======================================================================
+2026-11-28T17:52:39.3258835Z FAIL: test_real_stage_b_user_path_separates_joint_repairs_and_unknown_archives (test_knowledge_quality.KnowledgeQualityTests.test_real_stage_b_user_path_separates_joint_repairs_and_unknown_archives)
+2026-11-28T17:52:39.3259656Z ----------------------------------------------------------------------
+2026-11-28T17:52:39.3260164Z Traceback (most recent call last):
+2026-11-28T17:52:39.3260825Z   File "D:\a\deploom-mcp\deploom-mcp\tests\test_knowledge_quality.py", line 362, in test_real_stage_b_user_path_separates_joint_repairs_and_unknown_archives
+2026-11-28T17:52:39.3261605Z     self.assertEqual("REFERENCE_ONLY", full["evidenceAvailability"]["reports"]["status"])
+2026-11-28T17:52:39.3262114Z AssertionError: 'REFERENCE_ONLY' != 'NOT_IN_SIGNED_RECORD'
+2026-11-28T17:52:39.3262427Z - REFERENCE_ONLY
+2026-11-28T17:52:39.3262665Z + NOT_IN_SIGNED_RECORD
+2026-11-28T17:52:39.3262791Z 
+2026-11-28T17:52:39.3262797Z 
+2026-11-28T17:52:39.3262964Z ======================================================================
+2026-11-28T17:52:39.3263785Z FAIL: test_reference_catalog_cannot_attach_to_modified_records_or_scope (test_knowledge_quality.KnowledgeQualityTests.test_reference_catalog_cannot_attach_to_modified_records_or_scope)
+2026-11-28T17:52:39.3264646Z ----------------------------------------------------------------------
+2026-11-28T17:52:39.3265046Z Traceback (most recent call last):
+2026-11-28T17:52:39.3265687Z   File "D:\a\deploom-mcp\deploom-mcp\tests\test_knowledge_quality.py", line 326, in test_reference_catalog_cannot_attach_to_modified_records_or_scope
+2026-11-28T17:52:39.3266288Z     self.assertIsNotNone(first)
+2026-11-28T17:52:39.3266566Z AssertionError: unexpectedly None
+2026-11-28T17:52:39.3266739Z 
+2026-11-28T17:52:39.3266928Z ----------------------------------------------------------------------
+2026-11-28T17:52:39.3267246Z Ran 1258 tests in 334.335s
+2026-11-28T17:52:39.3267394Z 
+2026-11-28T17:52:39.3267510Z FAILED (failures=3, skipped=17)
+2026-11-28T17:52:39.7444306Z ##[error]Process completed with exit code 1.
+

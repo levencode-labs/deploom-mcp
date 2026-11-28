@@ -1,0 +1,48 @@
+Original GitHub Actions log excerpt (timestamps preserved).
+Run: https://github.com/levencode-labs/deploom-mcp/actions/runs/46172235309
+Job: https://github.com/levencode-labs/deploom-mcp/actions/runs/46172235309/job/141062998759
+PR head: 717a7e3ffe3b6b8536e1bfc9f100ce2e7196ecbb
+Tested merge: eaf140d598cc3081e891fb58886169e2ea54345f
+
+Earlier test that started the daemon:
+2026-11-28T17:47:21.6383235Z test_default_stdio (test_http_transport.TransportTests.test_default_stdio) ... ok
+
+Background failure during later read-only test:
+2026-11-28T17:47:23.5322855Z test_active_sqlite_journals_are_not_opened_or_modified (test_installed_diagnostics.InstalledStateTests.test_active_sqlite_journals_are_not_opened_or_modified) ... ok
+2026-11-28T17:47:23.5458431Z test_cache_only_retains_verified_knowledge_without_outbound_requests (test_installed_diagnostics.InstalledStateTests.test_cache_only_retains_verified_knowledge_without_outbound_requests) ... Exception in thread deploom-records:
+2026-11-28T17:47:23.5458995Z Traceback (most recent call last):
+2026-11-28T17:47:23.5459344Z   File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+2026-11-28T17:47:23.5524583Z     self.run()
+2026-11-28T17:47:23.5526987Z   File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+2026-11-28T17:47:23.5527741Z     self._target(*self._args, **self._kwargs)
+2026-11-28T17:47:23.5528418Z   File "/home/runner/work/deploom-mcp/deploom-mcp/src/deploom_mcp/shared_records.py", line 104, in update
+2026-11-28T17:47:23.5530020Z     refresh_preferred(directory(), if_due=True)
+2026-11-28T17:47:23.5530557Z   File "/home/runner/work/deploom-mcp/deploom-mcp/src/deploom_mcp/shared_records_v3.py", line 37, in refresh_preferred
+2026-11-28T17:47:23.5531556Z     return refresh(root, fetch, if_due=if_due) or v2.refresh(root, fetch, if_due=if_due)
+2026-11-28T17:47:23.5531968Z                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T17:47:23.5532477Z   File "/home/runner/work/deploom-mcp/deploom-mcp/src/deploom_mcp/shared_records_v2.py", line 124, in refresh
+2026-11-28T17:47:23.5533047Z     return _refresh(root, lambda path, limit: fetch(base + path, limit)[0], if_due=if_due,
+2026-11-28T17:47:23.5533464Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T17:47:23.5533974Z   File "/home/runner/work/deploom-mcp/deploom-mcp/src/deploom_mcp/shared_records_v2.py", line 167, in _refresh
+2026-11-28T17:47:23.5534420Z     payload = read(desc["path"], desc["bytes"])
+2026-11-28T17:47:23.5534698Z               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T17:47:23.5535163Z   File "/home/runner/work/deploom-mcp/deploom-mcp/src/deploom_mcp/shared_records_v2.py", line 124, in <lambda>
+2026-11-28T17:47:23.5535715Z     return _refresh(root, lambda path, limit: fetch(base + path, limit)[0], if_due=if_due,
+2026-11-28T17:47:23.5536117Z                                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T17:47:23.5536575Z   File "/home/runner/work/deploom-mcp/deploom-mcp/src/deploom_mcp/public_cache.py", line 46, in get
+2026-11-28T17:47:23.5537073Z     response = build_opener(ReleaseRedirects()).open(request, timeout=45)
+2026-11-28T17:47:23.5537415Z                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T17:47:23.5537861Z   File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/unittest/mock.py", line 1139, in __call__
+2026-11-28T17:47:23.5538290Z     return self._mock_call(*args, **kwargs)
+2026-11-28T17:47:23.5538745Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T17:47:23.5539181Z   File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/unittest/mock.py", line 1143, in _mock_call
+2026-11-28T17:47:23.5540323Z     return self._execute_mock_call(*args, **kwargs)
+2026-11-28T17:47:23.5540604Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T17:47:23.5541078Z   File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/unittest/mock.py", line 1198, in _execute_mock_call
+2026-11-28T17:47:23.5542110Z     raise effect
+2026-11-28T17:47:23.5542334Z AssertionError: network forbidden
+2026-11-28T17:47:23.5550763Z ok
+
+Suite summary (background thread errors did not fail unittest):
+2026-11-28T17:48:18.7253485Z Ran 1258 tests in 107.672s
+2026-11-28T17:48:18.7253857Z OK (skipped=105)

@@ -189,3 +189,13 @@ DEPLOOM_MCP_CORPORATE_ADVISORY_SOURCE=https://nexus.example.invalid/repository/n
 - **План построен:** для Yellow/Green всё ещё нужны реальные npm/project проверки на конечном кандидате.
 
 [Индекс документации](docs/INDEX.ru.md) · [Релизы](https://github.com/levencode-labs/deploom-mcp/releases/latest)
+
+## От рекомендации к её подтверждениям
+
+Вызовите `get_shared_migration_knowledge_batch` с точными пакетами, версиями до/после и менеджером. Читайте вместе `matchingRecordCount`, `matchingCount`, `deduplicatedCount` и `omittedCount`. Различные действия и проверенные переходы сохраняются отдельно; совпадение слов не означает эквивалентность. Передайте `evidenceRequest` строки в `get_shared_migration_evidence` и добавьте `record_id` для карточки либо `recommendation_id` для всех её источников. Без селектора можно пройти весь запрос через `pagination.nextOffset`, включая отсечённые рекомендации. При смене локальной редакции возвращается `snapshot-changed`, без незаметной подмены доказательства.
+
+Необязательный `project_path` в обоих инструментах включает читающую проверку возможностей проекта. Подтверждённый или противоречащий менеджер связан с хешем входов; смысловые условия остаются неизвестными. Точное совпадение и `fixture-behavior` сохраняют рекомендательный статус. Выполните `nextProjectCheck` и остальные шаги `verification` перед приёмкой проекта. Хеш сохранённых входов не означает наличие у клиента архивов, исходного дерева или полного манифеста. [Контракт и ограничения](docs/stage-c-knowledge.md); для состояния runtime и баз используйте `get_installed_state`.
+
+## Читающая диагностика runtime и кэша (этап C)
+
+Вызовите MCP `get_installed_state` без параметров либо выполните `python -I -B -m deploom_mcp.installed_diagnostics --json` установленным интерпретатором. Для npm-установки: `deploom diagnose --client codex --json` (доступны также `claude` и `opencode`). Эти дополнения требуют runtime с этапом C; старый runtime получает явный статус отсутствующей поддержки. Сначала проверьте версии/Core pin и происхождение `INSTALLED_WHEEL`, затем выбранную редакцию и подпись знаний, отдельно свежесть OSV. Не приравнивайте `lastRefresh: UNKNOWN` к непригодности проверенного локального снимка. `published: NOT_CHECKED` не подтверждает актуальную публикацию. После чтения рекомендации и подтверждений проверьте её условия и обычные тесты своего проекта. [Полный контракт](docs/STAGE_C_INSTALLED_STATE.md).

@@ -77,3 +77,11 @@ The last command starts the stdio protocol server. For reproducible installed-wh
 DepLoom MCP, its first-party schemas and the deploom-upgrade Skill are licensed under the [Apache License 2.0](LICENSE).
 
 Download MCP and the matching checksums from [GitHub Releases](https://github.com/levencode-labs/deploom-mcp/releases/latest). For supported npm upgrades, [request a snapshot-bound patch and migration card](docs/WORKSPACE_GOAL_REQUEST.md#manifest-edits-and-migration-cards), then verify the resulting project.
+
+## Distinct migration advice and evidence (Stage C source)
+
+The local knowledge tools expose deterministic recommendation groups, source counts, explicit truncation, and snapshot-bound evidence pages. Exact transition matching, reviewed evidence level and recipient applicability stay separate. An optional explicit project path observes the local package manager; semantic conditions still require project verification. Use `get_installed_state` for read-only runtime/data diagnostics. See [the knowledge guide](docs/stage-c-knowledge.md). These changes belong to the separate Stage C source PR; they do not imply a new published package.
+
+## Installed-state diagnostics (Stage C)
+
+Use MCP `get_installed_state` or CLI `deploom diagnose --json` with a Stage C runtime. The diagnostic reports the actual runtime and Core pin, verifies local OSV/v1/v2/v3 separately, and distinguishes a failed refresh from a still-usable verified cache. If active versions differ, select a profile with `--client codex|claude|opencode`. It does not refresh data or change the environment. [Contract and limits](docs/STAGE_C_INSTALLED_STATE.md).

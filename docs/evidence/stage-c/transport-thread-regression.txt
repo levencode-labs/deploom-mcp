@@ -1,0 +1,25 @@
+test_default_stdio (test_http_transport.TransportTests.test_default_stdio) ... ok
+test_http_security (test_http_transport.TransportTests.test_http_security) ... ok
+test_pilot_is_bound_to_a_single_project_and_flat_tools (test_http_transport.TransportTests.test_pilot_is_bound_to_a_single_project_and_flat_tools) ... ok
+test_real_http_protocol (test_http_transport.TransportTests.test_real_http_protocol) ... ok
+test_active_sqlite_journals_are_not_opened_or_modified (test_installed_diagnostics.InstalledStateTests.test_active_sqlite_journals_are_not_opened_or_modified) ... ok
+test_cache_only_retains_verified_knowledge_without_outbound_requests (test_installed_diagnostics.InstalledStateTests.test_cache_only_retains_verified_knowledge_without_outbound_requests) ... ok
+test_cli_mismatch_and_bad_history_never_echo_secrets (test_installed_diagnostics.InstalledStateTests.test_cli_mismatch_and_bad_history_never_echo_secrets) ... ok
+test_default_read_is_offline_and_preserves_files_and_environment (test_installed_diagnostics.InstalledStateTests.test_default_read_is_offline_and_preserves_files_and_environment) ... ok
+test_expiry_boundary_does_not_invalidate_knowledge (test_installed_diagnostics.InstalledStateTests.test_expiry_boundary_does_not_invalidate_knowledge) ... ok
+test_failed_refresh_does_not_replace_verified_local_usability (test_installed_diagnostics.InstalledStateTests.test_failed_refresh_does_not_replace_verified_local_usability) ... ok
+test_history_is_bound_to_the_selected_cache_pair (test_installed_diagnostics.InstalledStateTests.test_history_is_bound_to_the_selected_cache_pair) ... ok
+test_missing_roots_do_not_get_created (test_installed_diagnostics.InstalledStateTests.test_missing_roots_do_not_get_created) ... ok
+test_policy_disabled_cache_is_visible_but_not_selected (test_installed_diagnostics.InstalledStateTests.test_policy_disabled_cache_is_visible_but_not_selected) ... ok
+test_signature_failure_is_explicit_and_never_selects_snapshot (test_installed_diagnostics.InstalledStateTests.test_signature_failure_is_explicit_and_never_selects_snapshot) ... ok
+test_distribution_version_and_core_hash_mismatch_fail_closed (test_installed_diagnostics.RuntimeProvenanceTests.test_distribution_version_and_core_hash_mismatch_fail_closed) ... ok
+test_download_origin_is_metadata_only_and_never_exposes_credentials_or_local_paths (test_installed_diagnostics.RuntimeProvenanceTests.test_download_origin_is_metadata_only_and_never_exposes_credentials_or_local_paths) ... ok
+test_editable_metadata_must_point_to_the_imported_checkout (test_installed_diagnostics.RuntimeProvenanceTests.test_editable_metadata_must_point_to_the_imported_checkout) ... ok
+test_installed_distribution_cannot_fall_back_to_a_matching_checkout_core (test_installed_diagnostics.RuntimeProvenanceTests.test_installed_distribution_cannot_fall_back_to_a_matching_checkout_core) ... ok
+test_installed_wheel_matches_inventory_without_returning_direct_url (test_installed_diagnostics.RuntimeProvenanceTests.test_installed_wheel_matches_inventory_without_returning_direct_url) ... ok
+test_source_checkout_is_not_an_installed_wheel (test_installed_diagnostics.RuntimeProvenanceTests.test_source_checkout_is_not_an_installed_wheel) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 3.137s
+
+OK
