@@ -189,3 +189,13 @@ For proxy and registry problems, see [System proxy](docs/SYSTEM_PROXY.md) and th
 - **Planner returns a proposal:** verify the actual candidate with fresh package-manager and project checks before accepting Yellow/Green.
 
 [Documentation index](docs/INDEX.md) · [Current release](https://github.com/levencode-labs/deploom-mcp/releases/latest)
+
+## Follow a recommendation to its evidence
+
+Call `get_shared_migration_knowledge_batch` with exact package/from/to/manager tuples. Read `matchingRecordCount`, `matchingCount`, `deduplicatedCount` and `omittedCount` together. Different actions or tested transitions stay distinct; matching words do not establish equivalence. Copy a result row's `evidenceRequest` into `get_shared_migration_evidence`, then add either `record_id` or `recommendation_id`. With neither selector, page the whole query using `pagination.nextOffset`, including omitted recommendations. A changed local edition returns `snapshot-changed` instead of silently switching the evidence.
+
+`project_path` is optional on both tools and reuses local capability discovery. Confirmed or contradicted manager observations carry their input digest; unverified semantic conditions remain unknown. `fixture-behavior` and exact matches remain advisory. Follow `nextProjectCheck` and the full `verification` list before accepting a project. A retained-input digest is not a locally available archive, source tree or full manifest. Read [the complete contract and limits](docs/stage-c-knowledge.md), and use `get_installed_state` when runtime or data readiness is unclear.
+
+## Read-only runtime and cache diagnostics (Stage C)
+
+Call MCP `get_installed_state` with no arguments, or run `python -I -B -m deploom_mcp.installed_diagnostics --json` with the installed interpreter. For npm installations use `deploom diagnose --client codex --json` (`claude` and `opencode` are also supported). These additions require a Stage C runtime; older runtimes report unsupported diagnostics explicitly. Check versions/Core pin and `INSTALLED_WHEEL` origin, then selected knowledge revision/signature, and OSV freshness separately. A failed `lastRefresh` does not invalidate a reverified local snapshot. `published: NOT_CHECKED` does not establish live publication. After reading recommendations and evidence, check their conditions and run the recipient project's normal checks. [Full contract](docs/STAGE_C_INSTALLED_STATE.md).

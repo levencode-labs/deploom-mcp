@@ -63,8 +63,10 @@ class KnowledgeSelectionTests(unittest.TestCase):
         self.assertIn("Migrate jsdom VirtualConsole forwarding", titles)
         self.assertIn("Replace jsdom ResourceLoader instances", titles)
         self.assertIn("Adopt the new optional jsdom canvas backend", titles)
-        self.assertEqual(len(titles), len(row["knowledge"]))
-        self.assertGreater(row["matchingRecordCount"], row["matchingCount"])
+        # Equal wording at different exact transitions is not equivalent evidence.
+        self.assertEqual(7, len(row["knowledge"]))
+        self.assertEqual(7, len({r["recommendationId"] for r in row["knowledge"]}))
+        self.assertEqual(row["matchingRecordCount"], row["matchingCount"])
         self.assertEqual(row["deduplicatedCount"], row["matchingRecordCount"] - row["matchingCount"])
         for card in row["knowledge"]:
             self.assertEqual("ADVISORY_ONLY", card["authority"])
@@ -108,7 +110,8 @@ class KnowledgeSelectionTests(unittest.TestCase):
         metadata = self.fixture._record()
         metadata.update(id="aaaa-metadata", title="Metadata comparison", evidenceScope=scope())
         behavior = copy.deepcopy(metadata)
-        behavior.update(id="zzzz-behavior", title="Observed fixture behavior", evidenceScope=scope("fixture-behavior"))
+        behavior.update(id="zzzz-behavior", title="Observed fixture behavior", evidenceScope=scope("fixture-behavior"),
+                        actions=["Apply the independently observed behavior repair."])
         self.fixture.records = [metadata, behavior]
         self.fixture._publish()
         selected = self.lookup("react-dom", "18.2.0", "18.3.1")["knowledge"]

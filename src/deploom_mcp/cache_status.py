@@ -1,11 +1,13 @@
 """Inspect local OSV and signed knowledge independently without network or writes."""
 import argparse
+import hashlib
 import json
 import sqlite3
 import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from cryptography.exceptions import InvalidSignature
 
 from . import public_cache, shared_records, shared_records_v2, shared_records_v3
 
@@ -26,7 +28,11 @@ def osv_status(root):
         if not public_cache.usable(root, manifest):
             return unknown("SNAPSHOT_INTEGRITY_INVALID")
         details = {"edition": manifest["tag"], "sha256": manifest["sha256"],
-                   "expiresAt": datetime.fromtimestamp(manifest["expires"], timezone.utc).isoformat()}
+                   "databaseSha256": manifest["databaseSha256"],
+                   "publishedAt": datetime.fromtimestamp(manifest["published"], timezone.utc).isoformat(),
+                   "expiresAt": datetime.fromtimestamp(manifest["expires"], timezone.utc).isoformat(),
+                   "integrity": "VERIFIED_LOCAL_DIGEST", "signatureVerified": None,
+                   "signatureStatus": "NOT_PROVIDED_BY_OSV_FORMAT"}
         try:
             public_cache.manifest_fields(manifest, manifest["tag"], {})
         except public_cache.CacheRefreshError as exc:
@@ -40,10 +46,23 @@ def osv_status(root):
 
 
 def _connect(path):
-    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    # immutable avoids SQLite creating WAL/shared-memory sidecars during a read.
+    # A snapshot being replaced is retried instead of reading an uncommitted DB.
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True, timeout=5)
     db.execute("PRAGMA trusted_schema=OFF")
     db.execute("PRAGMA query_only=ON")
     return db
+
+
+class _SnapshotBusy(ValueError):
+    pass
+
+
+def _stable_file(path):
+    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-journal")):
+        raise _SnapshotBusy("Snapshot update in progress")
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 def knowledge_status(root, *, legacy=False, scoped=False):
@@ -52,6 +71,7 @@ def knowledge_status(root, *, legacy=False, scoped=False):
     if not path.is_file():
         return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
     try:
+        before = _stable_file(path)
         with closing(_connect(path)) as db:
             if legacy:
                 row = db.execute("SELECT data,sig,checked FROM signed WHERE id=1 AND active=1").fetchone()
@@ -79,10 +99,20 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                     raise ValueError("Incomplete signed edition")
             details = {"status": "READY", "revision": edition["revision"], "records": count,
                        "checkedAt": datetime.fromtimestamp(row[2], timezone.utc).isoformat(),
-                       "signatureVerified": True, "authority": "ADVISORY_ONLY"}
+                       "signatureVerified": True, "authority": "ADVISORY_ONLY",
+                       "sha256": hashlib.sha256(row[0]).hexdigest(),
+                       "signatureDomain": module.DOMAIN.decode("ascii").rstrip("\x00"),
+                       "freshness": "NOT_TIME_BOUNDED",
+                       "publicationFreshness": "NOT_CHECKED"}
             if not legacy:
                 details["sourceSha256"] = edition["sourceSha256"]
+            if _stable_file(path) != before:
+                raise _SnapshotBusy("Snapshot changed during verification")
             return details
+    except _SnapshotBusy:
+        return unknown("KNOWLEDGE_SNAPSHOT_BUSY")
+    except InvalidSignature:
+        return {**unknown("KNOWLEDGE_SIGNATURE_INVALID"), "signatureVerified": False}
     except (*module.ERRORS, TypeError, KeyError, OverflowError):
         return unknown("KNOWLEDGE_INTEGRITY_INVALID")
 

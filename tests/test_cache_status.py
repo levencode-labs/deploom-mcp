@@ -1,4 +1,5 @@
 """Status checks inspect actual signed data and never contact the publisher."""
+from contextlib import closing
 import json
 import sqlite3
 import unittest
@@ -61,7 +62,7 @@ class IndependentCacheStatusTests(unittest.TestCase):
 
     def test_bad_local_shard_fails_knowledge_integrity_only(self):
         self.prepare()
-        with sqlite3.connect(self.records_dir / shared_records_v2.DB) as db:
+        with closing(sqlite3.connect(self.records_dir / shared_records_v2.DB)) as db, db:
             db.execute("UPDATE shard SET data=?", (b"{}",))
         report = cache_status.status_all(self.osv_dir, self.records_dir)
         self.assertEqual(report["sources"]["osv"]["status"], "READY")
@@ -78,7 +79,7 @@ class IndependentCacheStatusTests(unittest.TestCase):
         self.assertEqual(report["status"], "READY")
         self.assertEqual(report["preferredKnowledgeSchema"], 3)
         self.assertEqual(report["sources"]["knowledgeV3"]["revision"], 30)
-        with sqlite3.connect(fixture.fixture.root / fixture.v3.DB) as db:
+        with closing(sqlite3.connect(fixture.fixture.root / fixture.v3.DB)) as db, db:
             db.execute("UPDATE shard SET data=?", (b"{}",))
         report = cache_status.status_all(self.osv_dir, fixture.fixture.root)
         self.assertEqual(report["preferredKnowledgeSchema"], 2)

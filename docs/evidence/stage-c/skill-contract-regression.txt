@@ -1,0 +1,14 @@
+test_canonical_workflow_has_no_client_specific_commands (test_skill_contract.CanonicalSkillContractTests.test_canonical_workflow_has_no_client_specific_commands) ... ok
+test_examples_are_non_empty_and_self_contained (test_skill_contract.CanonicalSkillContractTests.test_examples_are_non_empty_and_self_contained) ... ok
+test_expected_references_and_examples_present (test_skill_contract.CanonicalSkillContractTests.test_expected_references_and_examples_present) ... ok
+test_frontmatter_parses_and_name_description_present (test_skill_contract.CanonicalSkillContractTests.test_frontmatter_parses_and_name_description_present) ... ok
+test_name_matches_folder (test_skill_contract.CanonicalSkillContractTests.test_name_matches_folder) ... ok
+test_no_client_specific_fields_in_frontmatter (test_skill_contract.CanonicalSkillContractTests.test_no_client_specific_fields_in_frontmatter) ... ok
+test_no_stray_files_in_skill_tree (test_skill_contract.CanonicalSkillContractTests.test_no_stray_files_in_skill_tree) ... ok
+test_skil_md_references_and_examples_resolve (test_skill_contract.CanonicalSkillContractTests.test_skil_md_references_and_examples_resolve) ... ok
+test_skill_dir_and_skil_md_exist (test_skill_contract.CanonicalSkillContractTests.test_skill_dir_and_skil_md_exist) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.006s
+
+OK

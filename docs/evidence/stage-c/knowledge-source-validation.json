@@ -1,0 +1,69 @@
+{
+  "baseCommit": "0c990137e3b713f944cd7a053f04d0e8470af337",
+  "dependencyLock": "deploom-npm bin/posix-requirements.txt (all dependency archives SHA-256 verified; MCP intentionally not installed in test venv)",
+  "gates": {
+    "catalogRegeneration": "PASS",
+    "publicSanitization": "PASS",
+    "releaseManifest": "PASS",
+    "skillContract": "PASS"
+  },
+  "inputs": [
+    {
+      "bytes": 13221,
+      "path": "src/deploom_mcp/shared_knowledge_batch.py",
+      "sha256": "e48ac213cf9af8bb5b0f27f0e95a7d4cde1a48fc81ad10b89f34585ed75e1ddc"
+    },
+    {
+      "bytes": 13207,
+      "path": "src/deploom_mcp/shared_knowledge_evidence.py",
+      "sha256": "0fb7a686872e88cd325715ab7b3b2a3fe4583c33919c1601379a40bad25786e0"
+    },
+    {
+      "bytes": 4222,
+      "path": "src/deploom_mcp/knowledge_recommendations.py",
+      "sha256": "4a0f8edfa4a23a4820d33e24ba9cf750f4df6c3d79465456ae65aa970ea247ee"
+    },
+    {
+      "bytes": 2232,
+      "path": "src/deploom_mcp/knowledge_references.py",
+      "sha256": "1069e8c1bfbba15a8be63e151f75e51f9a27bb07a73cf022126cdce106aaf69b"
+    },
+    {
+      "bytes": 14901,
+      "path": "src/deploom_mcp/knowledge-reference-catalog.json",
+      "sha256": "c3f122c0d5e2dd0bd430e49f680652ad657bc0853bdf40ea049635e715433948"
+    },
+    {
+      "bytes": 25298,
+      "path": "tests/fixtures/stage_b_knowledge.json",
+      "sha256": "d35e709779ad7600621ffd17126c7b46e00beed0a26c3c2f25dd498e12227645"
+    },
+    {
+      "bytes": 23053,
+      "path": "tests/test_knowledge_quality.py",
+      "sha256": "50349733a97c163fdb3759a827d7e5cd6ac5260d6b5674b73edbbea144f5eaaf"
+    },
+    {
+      "bytes": 4548,
+      "path": "benchmarks/measure_knowledge_quality.py",
+      "sha256": "de80639c436301b3de2ff2ae0690d859e2129f49882a4706af1be608e5a0eef4"
+    },
+    {
+      "bytes": 12748,
+      "path": "scripts/check_knowledge_user_path.py",
+      "sha256": "abc3fc547493079c112ac7342b486545062a9c58aa7082d5bcf0130624e599a1"
+    }
+  ],
+  "installedCandidateUserPath": "PENDING_COMBINED_C_WHEEL",
+  "publishedReleaseA": "NOT_EVALUATED_BY_THIS_SOURCE_TEST",
+  "python": "3.13.5",
+  "schema": 1,
+  "scope": "local Stage C1/C2 source qualification",
+  "sourceCommit": "deeb1fcddbc5106ea5e0a96701f68a2702455800",
+  "status": "PASS",
+  "tests": {
+    "command": "PYTHONPATH=src:tests python -m unittest test_knowledge_quality test_shared_records_private_policy test_shared_knowledge_batch test_knowledge_selection test_knowledge_contract_v2 test_skill_evidence test_audit_stdio -q",
+    "count": 67,
+    "status": "PASS"
+  }
+}

@@ -30,6 +30,7 @@ def main() -> int:
     wheel = args.wheel.resolve()
     if not wheel.is_file():
         parser.error("wheel does not exist")
+    checkout = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="deploom-wheel-") as tmp:
         root = Path(tmp).resolve()
         env_path = root / "venv"
@@ -113,6 +114,16 @@ print("installed wheel: bundled Core, schema, Skill and read-only empty-project 
         install_code = "from deploom_mcp.distribution import install_skill_main; raise SystemExit(install_skill_main())"
         subprocess.run([str(python), "-I", "-c", install_code, "--target", str(root / "installed-skill"), "--verify"],
                        cwd=root, env=env, check=True)
+        # Exercise the real MCP user path from this same installed wheel. The
+        # absolute script/fixture paths are test inputs, never import paths;
+        # -I and the cleaned environment exclude the source/editable package.
+        # The retained receipt explicitly identifies its ephemeral TEST signer
+        # and does not claim release-A or production-signature acceptance.
+        subprocess.run([
+            str(python), "-I", "-B", str(checkout / "scripts" / "check_knowledge_user_path.py"),
+            "--records", str(checkout / "tests" / "fixtures" / "stage_b_knowledge.json"),
+            "--output", str(checkout / "dist" / "stage-c-installed-user-path.json"),
+        ], cwd=root, env=env, check=True)
     return 0
 
 

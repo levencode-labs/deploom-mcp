@@ -1,0 +1,291 @@
+"""Stage C installed-state diagnostics: local evidence, no implicit mutations."""
+from contextlib import closing
+import hashlib
+import json
+from importlib import metadata
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from deploom_mcp import installed_diagnostics as diagnostic, refresh_history
+from deploom_mcp import public_cache, shared_records_v2
+import test_public_cache as osv_fixtures
+import test_shared_records_v2 as knowledge_fixtures
+
+
+class InstalledStateTests(unittest.TestCase):
+    def setUp(self):
+        self.osv = osv_fixtures.PublicCacheTests()
+        self.osv.setUp()
+        self.addCleanup(self.osv.doCleanups)
+        self.knowledge = knowledge_fixtures.SharedKnowledgeV2Tests()
+        self.knowledge.setUp()
+        self.addCleanup(self.knowledge.doCleanups)
+        self.root = self.osv.root
+        self.osv_dir, self.records_dir = self.root / 'osv', self.root / 'records'
+        self.runtime = {"status": "READY", "loadingSource": "INSTALLED_WHEEL", "mcpVersion": "0.2.34",
+                        "coreVersion": "0.1.22", "coreRevision": "a" * 40, "reasons": [],
+                        "coreIntegrity": "MATCHES_RELEASE_INVENTORY", "installedWheel": True}
+        self.addCleanup(patch.stopall)
+        patch.dict(os.environ, {}, clear=True).start()
+
+    def prepare(self):
+        public_cache.refresh(self.osv_dir, self.osv.fetch)
+        self.assertTrue(shared_records_v2.refresh(self.records_dir, self.knowledge.fetch))
+
+    def report(self, **kwargs):
+        with patch.object(diagnostic, '_runtime', return_value=dict(self.runtime, reasons=[])):
+            return diagnostic.get_installed_state(osv_root=self.osv_dir, records_root=self.records_dir, **kwargs)
+
+    def files(self):
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+
+    def test_default_read_is_offline_and_preserves_files_and_environment(self):
+        self.prepare()
+        before, environment = self.files(), dict(os.environ)
+        with patch('socket.socket', side_effect=AssertionError('network forbidden')), \
+             patch('subprocess.Popen', side_effect=AssertionError('process forbidden')), \
+             patch.object(public_cache, 'refresh', side_effect=AssertionError('refresh forbidden')), \
+             patch.object(shared_records_v2, 'refresh', side_effect=AssertionError('refresh forbidden')):
+            report = self.report(cli_version='0.2.31')
+        self.assertEqual(before, self.files())
+        self.assertEqual(environment, dict(os.environ))
+        self.assertTrue(report['ok'])
+        self.assertEqual(report['cli']['version'], '0.2.31')
+        self.assertEqual(report['selectedKnowledgeSnapshot']['schema'], 2)
+        self.assertEqual(report['selectedKnowledgeSnapshot']['revision'], self.knowledge.index['revision'])
+        self.assertEqual(report['knowledgeStates']['published']['status'], 'NOT_CHECKED')
+        self.assertEqual(report['knowledgeStates']['prepared']['status'], 'NOT_OBSERVED')
+        self.assertEqual(report['sources']['knowledgeV2']['freshness'], 'NOT_TIME_BOUNDED')
+        self.assertEqual(report['sources']['osv']['signatureStatus'], 'NOT_PROVIDED_BY_OSV_FORMAT')
+        self.assertLess(len(json.dumps(report).encode()), 16384)
+        self.assertIn('Project verification:', diagnostic.human_readable(report))
+
+    def test_missing_roots_do_not_get_created(self):
+        report = self.report()
+        self.assertEqual(report['status'], 'UNKNOWN')
+        self.assertFalse(self.osv_dir.exists())
+        self.assertFalse(self.records_dir.exists())
+        self.assertEqual(report['refreshHistory']['status'], 'NOT_RECORDED')
+
+    def test_expiry_boundary_does_not_invalidate_knowledge(self):
+        self.prepare()
+        for offset, expected in ((-1, 'READY'), (0, 'UNKNOWN'), (1, 'UNKNOWN')):
+            with self.subTest(offset=offset), patch('time.time', return_value=self.osv.manifest['expires'] + offset):
+                report = self.report()
+                self.assertEqual(report['sources']['osv']['status'], expected)
+                self.assertEqual(report['sources']['knowledgeV2']['status'], 'READY')
+                if offset >= 0:
+                    self.assertEqual(report['sources']['osv']['reason'], 'SNAPSHOT_STALE')
+                    self.assertEqual(report['status'], 'PARTIAL')
+
+    def test_signature_failure_is_explicit_and_never_selects_snapshot(self):
+        self.prepare()
+        with closing(sqlite3.connect(self.records_dir / shared_records_v2.DB)) as db, db:
+            db.execute('UPDATE edition SET sig=?', (b'\0' * 64,))
+        report = self.report()
+        self.assertEqual(report['sources']['knowledgeV2']['reason'], 'KNOWLEDGE_SIGNATURE_INVALID')
+        self.assertFalse(report['sources']['knowledgeV2']['signatureVerified'])
+        self.assertIsNone(report['selectedKnowledgeSnapshot'])
+        self.assertEqual(report['sources']['osv']['status'], 'READY')
+
+    def test_failed_refresh_does_not_replace_verified_local_usability(self):
+        self.prepare()
+        sources = {name: {'status': 'UNKNOWN', 'reason': 'KNOWLEDGE_REFRESH_FAILED'} for name in refresh_history.SOURCES}
+        self.assertTrue(refresh_history.record(self.osv_dir, {'sources': sources}))
+        before = self.files()
+        report = self.report()
+        self.assertEqual(report['sources']['knowledgeV2']['status'], 'READY')
+        self.assertEqual(report['sources']['knowledgeV2']['lastRefresh']['status'], 'UNKNOWN')
+        self.assertEqual(report['refreshHistory']['authority'], 'OPERATIONAL_HISTORY_ONLY')
+        self.assertEqual(before, self.files())
+        self.assertTrue(any(row['code'] == 'REVIEW_LAST_REFRESH_FAILURE' for row in report['nextActions']))
+
+    def test_history_is_bound_to_the_selected_cache_pair(self):
+        self.prepare()
+        sources = {name: {'status': 'UNKNOWN', 'reason': 'KNOWLEDGE_REFRESH_FAILED'} for name in refresh_history.SOURCES}
+        self.assertTrue(refresh_history.record(self.osv_dir, {'sources': sources}, self.records_dir))
+        self.assertEqual(self.report()['refreshHistory']['status'], 'RECORDED')
+        with patch.object(diagnostic, '_runtime', return_value=dict(self.runtime, reasons=[])):
+            report = diagnostic.get_installed_state(osv_root=self.osv_dir, records_root=self.root / 'other')
+        self.assertEqual(report['refreshHistory']['status'], 'NOT_APPLICABLE')
+        self.assertEqual(report['sources']['knowledgeV2']['lastRefresh']['status'], 'NOT_APPLICABLE')
+
+    def test_cli_mismatch_and_bad_history_never_echo_secrets(self):
+        self.prepare()
+        secret = 'credential-should-not-leak'
+        os.environ['DEPLOOM_MCP_PRIVATE_SCOPES'] = secret
+        os.environ['DEPLOOM_CLI_VERSION'] = secret
+        (self.osv_dir / refresh_history.FILE).write_text(json.dumps({'error': secret}))
+        report = self.report(expected_mcp_version=secret, expected_core_revision=secret)
+        self.assertEqual(report['status'], 'INCOMPATIBLE')
+        self.assertIsNone(report['cli']['version'])
+        self.assertEqual(report['refreshHistory']['status'], 'UNREADABLE')
+        self.assertNotIn(secret, json.dumps(report))
+        self.assertEqual(set(report['runtime']['reasons']), {'CLI_MCP_VERSION_MISMATCH', 'CLI_CORE_REVISION_MISMATCH'})
+        sources = {name: {'status': 'UNKNOWN', 'reason': secret, 'error': secret} for name in refresh_history.SOURCES}
+        refresh_history.record(self.osv_dir, {'sources': sources})
+        self.assertNotIn(secret, (self.osv_dir / refresh_history.FILE).read_text())
+
+    def test_active_sqlite_journals_are_not_opened_or_modified(self):
+        self.prepare()
+        database = self.records_dir / shared_records_v2.DB
+        for suffix in ('-wal', '-journal'):
+            with self.subTest(suffix=suffix):
+                sidecar = Path(str(database) + suffix)
+                sidecar.write_bytes(b'active update')
+                before = self.files()
+                report = self.report()
+                self.assertEqual(report['sources']['knowledgeV2']['reason'], 'KNOWLEDGE_SNAPSHOT_BUSY')
+                self.assertEqual(before, self.files())
+                self.assertTrue(any(item['code'] == 'RETRY_AFTER_CACHE_UPDATE' for item in report['nextActions']))
+                sidecar.unlink()
+
+    def test_cache_only_retains_verified_knowledge_without_outbound_requests(self):
+        from deploom_mcp import shared_knowledge_batch
+        from deploom_mcp.host_evidence_policy import external_network_evidence_disabled
+        self.prepare()
+        os.environ['DEPLOOM_MCP_LOCAL_CACHE_ONLY'] = '1'
+        os.environ['DEPLOOM_MCP_MIGRATION_OFFLINE'] = '1'
+        request = [{'package': 'react-dom', 'from_version': '18.2.0',
+                    'to_version': '18.3.1', 'package_manager': 'npm'}]
+        before = self.files()
+        with patch('socket.socket', side_effect=AssertionError('network forbidden')), \
+             patch.object(public_cache, 'build_opener', side_effect=AssertionError('network forbidden')):
+            self.assertTrue(external_network_evidence_disabled())
+            self.assertEqual(shared_knowledge_batch.lookup_batch(self.records_dir, request)['results'][0]['status'], 'found')
+            self.assertEqual(self.report()['selectedKnowledgeSnapshot']['schema'], 2)
+            with self.assertRaises(public_cache.CacheRefreshError):
+                public_cache.refresh(self.osv_dir)
+            self.assertFalse(shared_records_v2.refresh(self.records_dir,
+                fetch=lambda *args: self.fail('cache-only attempted a public request')))
+            os.environ['DEPLOOM_MCP_DISABLE_EXTERNAL_EVIDENCE'] = '1'
+            self.assertEqual(shared_knowledge_batch.lookup_batch(self.records_dir, request)['status'], 'disabled-by-policy')
+            self.assertIsNone(self.report()['selectedKnowledgeSnapshot'])
+        self.assertEqual(before, self.files())
+
+    def test_policy_disabled_cache_is_visible_but_not_selected(self):
+        self.prepare()
+        os.environ['DEPLOOM_MCP_KNOWLEDGE_DISABLED'] = '1'
+        report = self.report()
+        self.assertEqual(report['sources']['knowledgeV2']['status'], 'READY')
+        self.assertIsNone(report['selectedKnowledgeSnapshot'])
+        self.assertEqual(report['knowledgeStates']['local']['status'], 'DISABLED_BY_POLICY')
+        self.assertFalse(report['ok'])
+
+
+class RuntimeProvenanceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.package = self.root / 'site-packages/deploom_mcp'
+        self.core = self.package / '_core'
+        self.core.mkdir(parents=True)
+        (self.package / 'resources').mkdir()
+        self.manifest = self.package / 'resources/release-manifest.json'
+        (self.core / 'VERSION').write_text('1.0.0-preview.20\n')
+        (self.core / 'dependency_live_roadmap_generator.py').write_text('# retained core\n')
+        files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.core.iterdir()}
+        spec = {'revision': 'a' * 40, 'version': '0.1.22', 'files': files,
+                'contentSha256': hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest()}
+        self.manifest.write_text(json.dumps({'mcpVersion': '0.2.34', 'core': spec}))
+        self.addCleanup(patch.stopall)
+        patch.object(diagnostic, '__file__', str(self.package / 'installed_diagnostics.py')).start()
+        patch.object(diagnostic.distribution, 'resolve_core_dir', return_value=self.core).start()
+        patch.object(diagnostic.distribution, 'release_manifest_path', return_value=self.manifest).start()
+
+    def dist(self, version='0.2.34', editable=False):
+        return SimpleNamespace(version=version, locate_file=lambda name: self.root / 'site-packages' / name,
+            read_text=lambda name: ('Wheel-Version: 1.0' if name == 'WHEEL' else
+                json.dumps({'url': 'https://user:credential-should-not-leak@example.invalid/secret?token=secret',
+                            'dir_info': {'editable': editable}})))
+
+    def test_installed_wheel_matches_inventory_without_returning_direct_url(self):
+        with patch.object(metadata, 'distribution', return_value=self.dist()):
+            report = diagnostic._runtime()
+        self.assertEqual(report['status'], 'READY')
+        self.assertTrue(report['installedWheel'])
+        self.assertEqual(report['coreIntegrity'], 'MATCHES_RELEASE_INVENTORY')
+        self.assertEqual(report['coreVersion'], '0.1.22')
+        self.assertEqual(report['coreProductVersion'], '1.0.0-preview.20')
+        self.assertNotIn('credential-should-not-leak', json.dumps(report))
+
+    def test_download_origin_is_metadata_only_and_never_exposes_credentials_or_local_paths(self):
+        official = 'https://github.com/levencode-labs/deploom-mcp/releases/download/v0.2.34/deploom_mcp-0.2.34-py3-none-any.whl'
+        direct = {'url': official, 'archive_info': {'hashes': {'sha256': 'b' * 64}}}
+        observed = diagnostic._install_origin(direct)
+        self.assertEqual(observed['kind'], 'OFFICIAL_RELEASE_URL')
+        self.assertEqual(observed['url'], official)
+        self.assertEqual(observed['archiveSha256'], 'b' * 64)
+        self.assertEqual(observed['publication'], 'NOT_CHECKED')
+        self.assertEqual(observed['assurance'], 'INSTALLER_METADATA_ONLY')
+        for url in (official + '?token=credential-should-not-leak',
+                    official.replace('github.com', 'user:credential-should-not-leak@github.com'),
+                    'https://other.invalid/credential-should-not-leak.whl',
+                    'file:///credential-should-not-leak/local-built.whl'):
+            with self.subTest(url=url):
+                value = diagnostic._install_origin({'url': url, 'archive_info': {'hash': 'sha256=' + 'c' * 64}})
+                self.assertNotIn('credential-should-not-leak', json.dumps(value))
+                self.assertNotIn('url', value)
+                self.assertEqual(value['kind'], 'LOCAL_WHEEL' if url.startswith('file:') else 'UNKNOWN')
+        fake = self.dist()
+        fake.read_text = lambda name: 'Wheel-Version: 1.0' if name == 'WHEEL' else json.dumps({
+            'url': 'file:///private-build/candidate.whl', 'archive_info': {'hashes': {'sha256': 'd' * 64}}})
+        with patch.object(metadata, 'distribution', return_value=fake):
+            report = diagnostic._runtime()
+        self.assertEqual(report['status'], 'READY')
+        self.assertEqual(report['installOrigin']['kind'], 'LOCAL_WHEEL')
+        self.assertNotIn('private-build', json.dumps(report))
+
+    def test_distribution_version_and_core_hash_mismatch_fail_closed(self):
+        with patch.object(metadata, 'distribution', return_value=self.dist(version='0.2.33')):
+            report = diagnostic._runtime()
+        self.assertEqual(report['status'], 'INCOMPATIBLE')
+        self.assertIn('MCP_VERSION_MISMATCH', report['reasons'])
+        (self.core / 'VERSION').write_text('0.0.0\n')
+        with patch.object(metadata, 'distribution', return_value=self.dist()):
+            report = diagnostic._runtime()
+        self.assertIn('CORE_RELEASE_INVENTORY_INVALID', report['reasons'])
+        self.assertEqual(report['coreIntegrity'], 'NOT_VERIFIED')
+
+    def test_installed_distribution_cannot_fall_back_to_a_matching_checkout_core(self):
+        import shutil
+        external = self.root / 'external-checkout/upstream/deploom'
+        shutil.copytree(self.core, external)
+        with patch.object(metadata, 'distribution', return_value=self.dist()), \
+             patch.object(diagnostic.distribution, 'resolve_core_dir', return_value=external):
+            report = diagnostic._runtime()
+        self.assertEqual(report['loadingSource'], 'INSTALLED_WHEEL')
+        self.assertEqual(report['status'], 'INCOMPATIBLE')
+        self.assertIn('BUNDLED_CORE_MISSING', report['reasons'])
+
+    def test_editable_metadata_must_point_to_the_imported_checkout(self):
+        saved = self.root / 'checkout-release-manifest.json'
+        self.manifest.rename(saved)
+        fake = self.dist(editable=True)
+        with patch.object(diagnostic.distribution, 'release_manifest_path', return_value=saved), \
+             patch.object(metadata, 'distribution', return_value=fake):
+            self.assertEqual(diagnostic._runtime()['loadingSource'], 'SOURCE_CHECKOUT')
+        fake.read_text = lambda name: json.dumps({'url': self.root.as_uri(), 'dir_info': {'editable': True}})
+        with patch.object(diagnostic.distribution, 'release_manifest_path', return_value=saved), \
+             patch.object(metadata, 'distribution', return_value=fake):
+            self.assertEqual(diagnostic._runtime()['loadingSource'], 'EDITABLE_CHECKOUT')
+
+    def test_source_checkout_is_not_an_installed_wheel(self):
+        saved = self.root / 'checkout-release-manifest.json'
+        self.manifest.rename(saved)
+        with patch.object(diagnostic.distribution, 'release_manifest_path', return_value=saved), \
+             patch.object(metadata, 'distribution', side_effect=metadata.PackageNotFoundError):
+            report = diagnostic._runtime()
+        self.assertEqual(report['loadingSource'], 'SOURCE_CHECKOUT')
+        self.assertEqual(report['status'], 'SOURCE_RUNTIME')
+        self.assertFalse(report['installedWheel'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -94,7 +94,9 @@ def get_project_capabilities(project_path: str) -> dict:
                 "inventoryDigest": inventory["inventoryDigest"] if inventory is not None else None,
                 "inputDigest": canonical_digest({name: sha256(raw).hexdigest() for name, raw in inputs.items()}),
                 "sourceContinuity": "READ_TWICE_ONLY_NOT_AN_EXECUTION_BINDING",
-                "routes": routes, "supportedGoalKinds": goals, "nextAction": next_action}
+                "routes": routes, "supportedGoalKinds": goals, "nextAction": next_action,
+                "installedState": {"tool": "get_installed_state", "readOnly": True,
+                                   "scope": "RUNTIME_AND_LOCAL_CACHES", "projectPathRequired": False}}
     except (GoalContractError, AuditError) as exc:
         return {"ok": False, "error": {"code": exc.code}, "authority": "DISCOVERY_ONLY",
                 "executionReady": False, "verification": "NOT_VERIFIED"}

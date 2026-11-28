@@ -331,6 +331,7 @@ class SignedBatchKnowledgeTests(unittest.TestCase):
             item = copy.deepcopy(self._record())
             item["id"] = "renderer-change-" + str(n).zfill(3)
             item["title"] = "Renderer change " + str(n)
+            item["actions"] = ["Apply distinct renderer repair " + str(n) + "."]
             cards.append(item)
         self.records = cards
         self._publish()
@@ -348,7 +349,7 @@ class SignedBatchKnowledgeTests(unittest.TestCase):
             item["id"] = "check-" + str(n).zfill(4)
             item["title"] = "Issue " + str(n)
             item["summary"] = "A" * 1000
-            item["actions"] = ["B" * 400] * 1
+            item["actions"] = ["B" * 390 + str(n)]
             cards.append(item)
         self.records = cards
         self._publish()

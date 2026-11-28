@@ -1,0 +1,221 @@
+{
+  "baseAcceptedASource": "0c990137e3b713f944cd7a053f04d0e8470af337",
+  "checks": {
+    "coreInventoryAndOrigin": "PASS",
+    "fiveDistinctBRecommendations": "PASS",
+    "nextProjectVerificationPresent": "PASS",
+    "osvUnknownSeparateFromReadyV2V3": "PASS",
+    "productionAnchorStartupEmptyCache": "PASS",
+    "readOnlyCache": "PASS",
+    "recipientApplicabilityRemainsUnknown": "PASS",
+    "referenceOnlyReportsManifestsAndCi": "PASS",
+    "sameSnapshotEvidence": "PASS",
+    "twoIndependentJointUiRepairs": "PASS",
+    "typedRetainedCohorts": "PASS"
+  },
+  "command": {
+    "args": [
+      "--records",
+      "tests/fixtures/stage_b_knowledge.json",
+      "--output",
+      "docs/evidence/stage-c/installed-c-user-path.json"
+    ],
+    "pythonFlags": [
+      "-I",
+      "-B"
+    ],
+    "removedEnvironment": [
+      "PYTHONPATH",
+      "PYTHONHOME"
+    ],
+    "script": "scripts/check_knowledge_user_path.py",
+    "workingDirectory": "outside checkout (/tmp)"
+  },
+  "coreInventorySha256": "8674cc6254d000c64c1b63cea62698328b8ba88cbc1fc9b223d007ce8cdee782",
+  "coreRevision": "8c65fc7311062169d1b1e058c5463a39efaed3d9",
+  "coreVersion": "0.1.22",
+  "dependencyLock": {
+    "path": "bin/posix-requirements.txt",
+    "repository": "levencode-labs/deploom-npm",
+    "scope": "Dependency pins/hash-verified archives reused; its released MCP0.2.33 line was not installed. Candidate C wheel installed separately without dependency changes.",
+    "sha256": "86fa3ef847aa5b3e4c9843f159f074447da9957d605d13959a24344319c6663b"
+  },
+  "inputs": [
+    {
+      "bytes": 12748,
+      "path": "scripts/check_knowledge_user_path.py",
+      "sha256": "abc3fc547493079c112ac7342b486545062a9c58aa7082d5bcf0130624e599a1"
+    },
+    {
+      "bytes": 25298,
+      "path": "tests/fixtures/stage_b_knowledge.json",
+      "sha256": "d35e709779ad7600621ffd17126c7b46e00beed0a26c3c2f25dd498e12227645"
+    },
+    {
+      "bytes": 1076,
+      "path": "pyproject.toml",
+      "sha256": "953c7c03ef6f35b0bda297f3ec0b6fc336fc24ed44bbc55e506feac5932d4b6e"
+    },
+    {
+      "bytes": 17159,
+      "path": "release-manifest.json",
+      "sha256": "3fb0e86013a56c3f9e82c65832f7aff244fbbaa78acf45ead194a25272210972"
+    }
+  ],
+  "installedDistributions": {
+    "PyJWT": "2.15.1",
+    "PyYAML": "6.0.3",
+    "annotated-types": "0.8.0",
+    "anyio": "4.15.1",
+    "attrs": "26.1.0",
+    "certifi": "2026.10.23",
+    "cffi": "2.1.1",
+    "charset-normalizer": "3.5.2",
+    "click": "8.5.0",
+    "cryptography": "50.0.2",
+    "cvss": "3.6",
+    "deploom-mcp": "0.2.34",
+    "h11": "0.16.0",
+    "httpcore2": "2.16.0",
+    "httpx2": "2.16.0",
+    "idna": "3.20",
+    "jsonschema": "4.26.0",
+    "jsonschema-specifications": "2025.9.1",
+    "mcp": "2.3.0",
+    "mcp-types": "2.3.0",
+    "opentelemetry-api": "1.45.2",
+    "pycparser": "3.12",
+    "pydantic": "2.14.2",
+    "pydantic_core": "2.50.2",
+    "python-dateutil": "3.0.0",
+    "python-multipart": "0.0.32",
+    "referencing": "0.37.0",
+    "requests": "2.34.2",
+    "rpds-py": "2026.9.1",
+    "semantic-version": "2.10.0",
+    "six": "1.17.0",
+    "sse-starlette": "3.6.0",
+    "starlette": "1.10.0",
+    "truststore": "0.10.5",
+    "typing-inspection": "0.4.4",
+    "typing_extensions": "4.16.0",
+    "tzdata": "2026.6",
+    "urllib3": "2.8.0",
+    "uvicorn": "0.54.0",
+    "z3-solver": "4.13.0.0"
+  },
+  "installedSourceFiles": [
+    {
+      "bytes": 253,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/__init__.py",
+      "sha256": "dbd980ff88bbfd08699b3e23e06fb50a809d8438ee618150f5512294fe20a066"
+    },
+    {
+      "bytes": 13221,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/shared_knowledge_batch.py",
+      "sha256": "e48ac213cf9af8bb5b0f27f0e95a7d4cde1a48fc81ad10b89f34585ed75e1ddc"
+    },
+    {
+      "bytes": 13830,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/shared_knowledge_evidence.py",
+      "sha256": "7961b8439b02c52021fad12935d206757836f107d8bf8aae57a9c3085b3fe0ed"
+    },
+    {
+      "bytes": 4222,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/knowledge_recommendations.py",
+      "sha256": "4a0f8edfa4a23a4820d33e24ba9cf750f4df6c3d79465456ae65aa970ea247ee"
+    },
+    {
+      "bytes": 2268,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/knowledge_references.py",
+      "sha256": "3309a55e6c2c38430239e524b06a29a489ad441edf6759a9d35dc1d938b6d40e"
+    },
+    {
+      "bytes": 14901,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/knowledge-reference-catalog.json",
+      "sha256": "c3f122c0d5e2dd0bd430e49f680652ad657bc0853bdf40ea049635e715433948"
+    },
+    {
+      "bytes": 16802,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/installed_diagnostics.py",
+      "sha256": "a559b6d7a83c19df6fbaa6d9fbce1801e64ecf412e0e17f6f204802ce60f1bd9"
+    },
+    {
+      "bytes": 6868,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/cache_status.py",
+      "sha256": "de0736f8ccfce0396b7d058207202bc0422f820b417dc487014000bb16fed337"
+    },
+    {
+      "bytes": 3661,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/refresh_history.py",
+      "sha256": "fdac7a645945581bc346f2fdff409fb12f8bd88418efb43bf6ee6d61a66b25ce"
+    },
+    {
+      "bytes": 71216,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/server.py",
+      "sha256": "71c5c871547a9b2f5a01ae40afb3b12bd023868ae4c7090903c033366acf9667"
+    },
+    {
+      "bytes": 18393,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/workspace_impact.py",
+      "sha256": "45d82faa2f35470bd72eef2313e312a271b4be99f09b6f1b2faf367ad48970c1"
+    },
+    {
+      "bytes": 6559,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/project_capabilities.py",
+      "sha256": "479884601e84abd2dc5009d38fb2251aec9e88fa18ea7b68e1dd237defd28fab"
+    },
+    {
+      "bytes": 65,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/records-public.hex",
+      "sha256": "3ddcec9f928f7d6d7748072e82069fe8c7115eb45857e3bf1186da5716b748bd"
+    }
+  ],
+  "installedWheelPackageMembersVerified": 293,
+  "platform": "linux",
+  "python": "3.13.5 (main, Aug 10 2026, 12:06:59) [GCC 14.2.0]",
+  "qualification": "INSTALLED_UNRELEASED_CANDIDATE_C_STDIO_USER_PATH",
+  "report": {
+    "bytes": 53038,
+    "path": "docs/evidence/stage-c/installed-c-user-path.json",
+    "sha256": "bec2857b860d76522b0c33181dc2c47016c1275a5492d874c269cba35d72387f"
+  },
+  "runtimeMcpVersion": "0.2.34",
+  "schema": 1,
+  "scope": {
+    "cacheFilesChanged": false,
+    "defaultProductionAnchorStartup": true,
+    "fixtureTrustAnchor": "EPHEMERAL_TEST_KEY_CHILD_MEMORY_ONLY",
+    "installedFilesChanged": false,
+    "mcpStdio": true,
+    "productionSignatureAcceptance": false,
+    "projectMigrationExecuted": false,
+    "registryInstallationAcceptance": false,
+    "releaseAAcceptance": false
+  },
+  "sourceCommit": "6ec9ec3181556597e100cd9fd7e5b9595a1457d1",
+  "sourceCommitKind": "LOCAL_GIT_CHECKPOINT; remote exact-HEAD CI is recorded separately",
+  "sourceTree": "7fdb1afcdd997012bbe64c4c446717dee8539980",
+  "status": "PASS",
+  "versionMeaning": "Unreleased Stage C source-built test wheel retaining A version metadata; never publish or count as release A.",
+  "wheel": {
+    "bytes": 3209124,
+    "filename": "deploom_mcp-0.2.34-py3-none-any.whl",
+    "origin": "LOCAL_BUILD",
+    "publication": "NOT_PUBLISHED",
+    "sha256": "44b533aa8b3ae28d92ac684e688bc48a774ee2870b336e126cbcdb5856c2fef8"
+  }
+}

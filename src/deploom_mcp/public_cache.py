@@ -182,7 +182,10 @@ def refresh_all(root):
                          {"status": "UNKNOWN", "reason": "KNOWLEDGE_REFRESH_FAILED"})
     ready_count = sum(row["status"] == "READY" for row in sources.values())
     status = "READY" if ready_count == len(sources) else "PARTIAL" if ready_count else "FAILED"
-    return {"schemaVersion": 1, "ok": status == "READY", "status": status, "sources": sources}
+    report = {"schemaVersion": 1, "ok": status == "READY", "status": status, "sources": sources}
+    from .refresh_history import record
+    report["historyRecorded"] = record(root, report, records)
+    return report
 
 
 def main(argv=None):

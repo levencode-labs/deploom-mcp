@@ -1,0 +1,23 @@
+FAIL: test_expected_references_and_examples_present (test_skill_contract.CanonicalSkillContractTests.test_expected_references_and_examples_present)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/c1f6dbcb3b53/work-c-mcp/tests/test_skill_contract.py", line 87, in test_expected_references_and_examples_present
+    self.assertEqual(set(refs), EXPECTED_REFERENCES)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the first set but not the second:
+'knowledge-inspection.md'
+
+======================================================================
+FAIL: test_no_stray_files_in_skill_tree (test_skill_contract.CanonicalSkillContractTests.test_no_stray_files_in_skill_tree)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/scratch/c1f6dbcb3b53/work-c-mcp/tests/test_skill_contract.py", line 103, in test_no_stray_files_in_skill_tree
+    self.assertEqual(actual, expected, "skill tree must contain exactly the canonical files")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the first set but not the second:
+'references/knowledge-inspection.md' : skill tree must contain exactly the canonical files
+
+----------------------------------------------------------------------
+Ran 1258 tests in 135.355s
+
+FAILED (failures=6, errors=22, skipped=105)

@@ -1,0 +1,81 @@
+"""Deterministic advisory recommendation identity and presentation.
+
+Only verbatim signed facts participate in grouping. In particular, exact
+conditions retain any joint migration graph; no language similarity or package
+name heuristic merges recommendations. This identity is shared with the
+publisher coverage-map metric (recommendation-identity.v1).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+EVIDENCE_ORDER = {level: index for index, level in enumerate((
+    "fixture-behavior", "typecheck", "module-load", "source-inspection", "source-pinned-metadata", "UNKNOWN"))}
+MATCH_ORDER = {"verified-exact-transition": 0, "major-line-candidate": 1,
+               "intermediate-transition-candidate": 2}
+
+
+def recommendation_identity(record):
+    return {"schema": 1, "package": record["package"], "kind": record["kind"],
+            "verifiedTransitions": sorted(record["verifiedTransitions"], key=lambda item: (item["from"], item["to"])),
+            "packageManagers": sorted(record["packageManagers"]),
+            "conditions": sorted(record["conditions"]),
+            "actions": record["actions"], "verification": record["verification"]}
+
+
+def recommendation_id(record):
+    raw = json.dumps(recommendation_identity(record), sort_keys=True,
+                     separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return "rec-" + hashlib.sha256(raw).hexdigest()
+
+
+def condition_id(text):
+    return "condition-" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def rank(card):
+    tested = card["testedTransition"]
+    return (MATCH_ORDER[card["matchStrength"]], EVIDENCE_ORDER[card["evidenceScope"]["level"]],
+            tuple(int(part) for part in tested["to"].split("-", 1)[0].split(".")),
+            tested["from"], tested["to"], card["kind"], card["recommendationId"], card["recordId"])
+
+
+def project_observation(project_path):
+    if project_path is None:
+        return {"status": "NOT_REQUESTED"}
+    from .project_capabilities import get_project_capabilities
+    observed = get_project_capabilities(project_path)
+    if not observed.get("ok"):
+        return {"status": "UNAVAILABLE", "reason": observed.get("error", {}).get("code", "UNKNOWN")}
+    return {"status": "OBSERVED", "manager": "yarn" if observed["manager"].startswith("yarn-") else observed["manager"],
+            "managerMode": observed["manager"],
+            "inputDigest": observed["inputDigest"],
+            "continuity": observed["sourceContinuity"]}
+
+
+def applicability(card, query, observation):
+    # The query match is a retrieval fact, deliberately separate from the
+    # evidence level and observations of the recipient's actual inputs.
+    confirmed, contradicted = [], []
+    unknown = [{"conditionIndex": index} for index in range(len(card["conditions"]))]
+    manager = {"conditionId": "package-manager", "expected": card["packageManagers"]}
+    if observation["status"] == "OBSERVED":
+        manager.update(observed=observation["manager"], inputDigest=observation["inputDigest"],
+                       basis="LOCAL_PROJECT_CAPABILITIES")
+        (confirmed if observation["manager"] in card["packageManagers"] else contradicted).append(manager)
+        if observation["manager"] != query["package_manager"]:
+            contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
+                                 "observed": observation["manager"], "basis": "LOCAL_PROJECT_CAPABILITIES"})
+    else:
+        unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
+    return {"status": "CONTRADICTED" if contradicted else "UNKNOWN",
+            "confirmedConditions": confirmed, "unknownConditions": unknown,
+            "semanticConditionsReason": "SEMANTIC_CONDITION_NOT_MACHINE_VERIFIED",
+            "contradictedConditions": contradicted,
+            "queryMatch": {"strength": card["matchStrength"],
+                           "requested": {"from": query["from_version"], "to": query["to_version"]},
+                           "tested": card["testedTransition"],
+                           "manager": query["package_manager"]},
+            "nextProjectCheck": card["verification"][0],
+            "requiresProjectVerification": True}
