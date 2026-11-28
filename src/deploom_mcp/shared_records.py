@@ -11,7 +11,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from deploom_mcp.host_evidence_policy import cached_knowledge_disabled, mirror_knowledge_only
+from deploom_mcp.host_evidence_policy import cached_knowledge_disabled, mirror_knowledge_only, private_package
 
 from .public_cache import get
 from .record_contract import CHECKS, KINDS, LIMIT, PACKAGES, RECIPES, VERSION, parse, validate
@@ -106,10 +106,33 @@ def start_refresh():
     threading.Thread(target=update, daemon=True, name="deploom-records").start()
 
 
+def _private_lookup(package, from_version, to_version):
+    """Use the batch trust policy without opening or falling back to a public DB."""
+    from .shared_knowledge_batch import lookup_batch
+    response = lookup_batch(None, [{"package": package, "from_version": from_version,
+                                   "to_version": to_version, "package_manager": "npm"}])
+    if not response["ok"]:
+        return {**response, "knowledge": [], "observations": [], "recipes": []}
+    row = response["results"][0]
+    source = row.get("snapshotSource", "none")
+    return {
+        "ok": True, "authority": "ADVISORY_ONLY", "status": row["status"],
+        "snapshotSource": source,
+        "snapshotSchema": response["snapshotSchema"] if source != "none" else None,
+        **{key: row[key] for key in ("snapshotSha256",) if key in row},
+        "knowledge": row["knowledge"], "observations": [], "recipes": [],
+        **{key: row.get(key, 0) for key in
+           ("matchingCount", "matchingRecordCount", "deduplicatedCount", "omittedCount")},
+        "truncation": response["truncation"], "requiresProjectVerification": True,
+    }
+
+
 def lookup(root, package, from_version, to_version):
     if cached_knowledge_disabled():
         return {"ok": True, "authority": "ADVISORY_ONLY", "status": "disabled-by-policy",
                 "snapshotSource": "none", "knowledge": [], "observations": [], "recipes": []}
+    if isinstance(package, str) and private_package(package):
+        return _private_lookup(package, from_version, to_version)
     from .shared_records_v3 import lookup as lookup_v3
     v3 = lookup_v3(root, package, from_version, to_version)
     if v3 is not None:

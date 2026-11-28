@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "c42de75f997472f8dad46388af9f053c8352971bc51775289c3a57ffc48db2a1",
+    "contentSha256": "8674cc6254d000c64c1b63cea62698328b8ba88cbc1fc9b223d007ce8cdee782",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -49,7 +49,7 @@
       "dependency_audit_branch.py": "c556a4ce33f105eb10763e0d874e4f2a03043bb94744ab68336a063a5d779f15",
       "dependency_compatibility_evidence.py": "6233e7d8bedca194fd030fa883aac57d9c3d51e79a342cec21420b04f757d192",
       "dependency_interaction.py": "af9f4e3b2458f2d58e557b3e241aaf4bab4596c6fbf59a0b355d46bb7215196c",
-      "dependency_live_roadmap_generator.py": "71251aa4dd3c67d629af4d81fec215903c4ddf5f70dfcc47006d0fec1b2245bd",
+      "dependency_live_roadmap_generator.py": "7aa5cea3b14ea4148a1f7f1a74dd0ddb97170ab36f223a6c39157eaf58ed59b6",
       "dependency_live_roadmap_worker.py": "1b76e6403c2964a45fd0fbca46031a0baa40bb5c3e4c6afdc943940973359aac",
       "dependency_release_branch.py": "072cec1182cf8d801fb9c727cd1266f0711f5eff49cb8799a304647ff17c87fe",
       "deploom_failure.py": "0f3d75cb02e3440379b736ab709cd916634a60e9f14d03b4be3cd14c162e8687",
@@ -123,6 +123,7 @@
       "run_writer_lock.py": "811ac5cd1157ba021cdd1814c871ff5eca75643ff2c00f9a796e4dc10ed877fe",
       "runtime_metrics.py": "83c002498eae6abc34526a353ff4060e4f3f87b7fc4e07703c500eca5b96a582",
       "scoped_source_policy.py": "b4f6b0ac94d6b97891cd6f6d3f1685586ca17ddf51d7d601cb7f888636f4af8f",
+      "security_evidence.py": "1c7117ec2b6401e67451ac9deaa1a11d7721d0e6c39f234df765f01c5aef5206",
       "security_workspace_scope.py": "5bc4334bc00f4d50ac29c0d4fb4ae384a6e7d5d3072c6498d630d74ed818bd48",
       "settings.schema.json": "a71bb084d60536d438933f1c14e405630f5a1c6c387c0c06a571513cd1a5c681",
       "snapshot_compaction.py": "40255df39ab6c0c08d247f76f12e925d22c8c34eb5ca85ee4a5638c7f5a56a79",
@@ -162,10 +163,10 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "bab1e6190e028256dc2935248ff8e454ee97f002",
-    "version": "0.1.21"
+    "revision": "8c65fc7311062169d1b1e058c5463a39efaed3d9",
+    "version": "0.1.22"
   },
-  "mcpVersion": "0.2.33",
+  "mcpVersion": "0.2.34",
   "schemaSha256": "8f34bcc5005ee39c3d43131643216d6ce0ad5cdb1bc9f2447bcd55537481ae43",
   "schemaVersion": 1,
   "skill": {

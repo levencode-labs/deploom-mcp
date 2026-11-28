@@ -10,6 +10,9 @@ are published at `v3/` using index schema 3, native shard/record schema 2 and
 the signature domain `DepLoom public migration records v3\x00`. Both editions
 use the pinned publisher key, but have separate SQLite databases and rollback
 histories (`signed-records-v2.sqlite` and `signed-records-v3.sqlite`).
+Every v3 record must include a valid explicit `evidenceScope`; a signed v3
+record without that field is rejected during refresh, lookup and status checks.
+Legacy v2 records remain readable with their missing scope shown as `UNKNOWN`.
 
 New readers prefer a complete locally verified v3 edition. If v3 is missing or
 unusable, they can read v2 with evidence scope explicitly `UNKNOWN`. The
@@ -119,7 +122,8 @@ and reports a nonzero exit for partial or failed updates.
 ## Operator-managed local private snapshot
 
 Corporate mirror-only profiles can opt in to private package recipes for
-`get_shared_migration_knowledge_batch` and the project impact in `get_upgrade_plan`.
+`get_shared_migration_evidence`, `get_shared_migration_knowledge_batch` and the
+project impact in `get_upgrade_plan`.
 Use the same v2 corpus fields and place `records.json` and its raw 64-byte
 `records.sig` in a host-owned local directory outside the project. Configure
 the following in the host process:
@@ -145,6 +149,15 @@ fixture execution, or URL fetch. It rejects a missing or changed signature,
 unapproved source or public package in the private corpus. Private snapshot
 failure leaves public lookups available. The knowledge disable policy applies
 to both sources.
+
+The host's private scope declaration takes precedence over a public package
+with the same name in both knowledge tools. Without private snapshot opt-in,
+such a query is `skipped-private-scope`. Invalid private evidence produces
+`private-snapshot-unavailable`; a valid private corpus with no matching card
+produces `no-matching-record`. None of these cases falls back to public knowledge.
+The single-query tool uses the same bounded private selection as the batch tool
+and retains the `knowledge`, `observations` and `recipes` result fields. Public
+single-query requests retain the signed v3/v2 routes and existing v1 fallback.
 
 ## Authority and verification
 
