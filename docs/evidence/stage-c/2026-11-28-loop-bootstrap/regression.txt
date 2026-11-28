@@ -1,0 +1,6 @@
+test_real_anyio_runner_consumes_loop_once_and_keeps_network_forbidden (test_knowledge_user_path_bootstrap.InstalledUserPathBootstrapTests.test_real_anyio_runner_consumes_loop_once_and_keeps_network_forbidden) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.141s
+
+OK

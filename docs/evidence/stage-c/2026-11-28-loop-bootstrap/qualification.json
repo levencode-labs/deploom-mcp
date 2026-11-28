@@ -1,0 +1,295 @@
+{
+  "baseAcceptedASource": "0c990137e3b713f944cd7a053f04d0e8470af337",
+  "checks": {
+    "coreInventoryAndOrigin": "PASS",
+    "defaultProductionAnchorFunctionUnchanged": "PASS",
+    "finalCatalogReviewedBytes": "PASS",
+    "fiveDistinctBRecommendations": "PASS",
+    "nextProjectVerificationPresent": "PASS",
+    "oneUseAndForbiddenNetworkRegression": "PASS",
+    "osvUnknownSeparateFromReadyV2V3": "PASS",
+    "preparedLoopConsumedByRealRunner": "PASS",
+    "productionAnchorStartupEmptyCache": "PASS",
+    "readOnlyCache": "PASS",
+    "recipientApplicabilityRemainsUnknown": "PASS",
+    "referenceOnlyReportsManifestsAndCi": "PASS",
+    "sameSnapshotEvidence": "PASS",
+    "skillInventoryAndExactSource": "PASS",
+    "twoIndependentJointUiRepairs": "PASS",
+    "typedRetainedCohorts": "PASS",
+    "wheelArchiveHashAndAllPackageMembers": "PASS"
+  },
+  "command": {
+    "args": [
+      "--records",
+      "tests/fixtures/stage_b_knowledge.json",
+      "--output",
+      "docs/evidence/stage-c/2026-11-28-loop-bootstrap/installed-c-user-path.json"
+    ],
+    "pythonFlags": [
+      "-I",
+      "-B"
+    ],
+    "removedEnvironment": [
+      "PYTHONPATH",
+      "PYTHONHOME"
+    ],
+    "script": "scripts/check_knowledge_user_path.py",
+    "workingDirectory": "outside checkout (/tmp)"
+  },
+  "coreInventorySha256": "8674cc6254d000c64c1b63cea62698328b8ba88cbc1fc9b223d007ce8cdee782",
+  "coreRevision": "8c65fc7311062169d1b1e058c5463a39efaed3d9",
+  "coreVersion": "0.1.22",
+  "dependencyLock": {
+    "installedDependencyPinsVerified": 39,
+    "path": "bin/posix-requirements.txt",
+    "repository": "levencode-labs/deploom-npm",
+    "scope": "Dependency pins/hash-verified archives reused; its released MCP0.2.33 line was not installed. Candidate C wheel installed separately without dependency changes.",
+    "sha256": "86fa3ef847aa5b3e4c9843f159f074447da9957d605d13959a24344319c6663b"
+  },
+  "harnessRevision": {
+    "baseCommit": "f1fb5a949cf77ecbf8abf0325450dfcbc5934604",
+    "file": "scripts/check_knowledge_user_path.py",
+    "scope": "Harness-only correction after the recorded wheel build; product bytes unchanged.",
+    "sha256": "0bf7727dabf2948308f2de01405b94926593d7e567d3302025650a670bbbe7c4"
+  },
+  "historicalReceipt": {
+    "qualification": "docs/evidence/stage-c/final-installed-c-qualification.json",
+    "unchanged": true,
+    "wheelSha256": "ba7bbc9d49e3ebb42994915ec9ae328ba7000c0b9a258704121c2f1dda96b2bd"
+  },
+  "hostedWindowsAfterCorrection": "PENDING_NEW_UNCHANGED_MATRIX",
+  "inputs": [
+    {
+      "bytes": 15629,
+      "path": "scripts/check_knowledge_user_path.py",
+      "sha256": "0bf7727dabf2948308f2de01405b94926593d7e567d3302025650a670bbbe7c4"
+    },
+    {
+      "bytes": 25298,
+      "path": "tests/fixtures/stage_b_knowledge.json",
+      "sha256": "d35e709779ad7600621ffd17126c7b46e00beed0a26c3c2f25dd498e12227645"
+    },
+    {
+      "bytes": 1076,
+      "path": "pyproject.toml",
+      "sha256": "953c7c03ef6f35b0bda297f3ec0b6fc336fc24ed44bbc55e506feac5932d4b6e"
+    },
+    {
+      "bytes": 17159,
+      "path": "release-manifest.json",
+      "sha256": "c6c50ad6fffd563e5528df262fdb3590ec89752473b1f55a50f273cf63e62fe6"
+    },
+    {
+      "bytes": 310,
+      "path": ".gitattributes",
+      "sha256": "0aba4aa4fbf953cb2adec60a25066efa8f3163dd4f9bb48f216bbf5347315261"
+    },
+    {
+      "bytes": 23658,
+      "path": "skills/deploom-upgrade/SKILL.md",
+      "sha256": "220eb4d819b07f7dd5ee15c0a5fb55b49f55ab0d2241d641203caa5d69204f6d"
+    },
+    {
+      "bytes": 3139,
+      "path": "skills/deploom-upgrade/references/knowledge-inspection.md",
+      "sha256": "b7cbcaea4af100889be68b7fef6a4b2fa66d3ffa636d5367289a462f7d8c5eca"
+    },
+    {
+      "bytes": 1542,
+      "path": "skills/deploom-upgrade/contract.json",
+      "sha256": "5ec891d948003ae5d687350b04058f3edd5628635bd0cb453651498b0da8b7ed"
+    }
+  ],
+  "installedCoreFilesVerified": 158,
+  "installedDistributions": {
+    "PyJWT": "2.15.1",
+    "PyYAML": "6.0.3",
+    "annotated-types": "0.8.0",
+    "anyio": "4.15.1",
+    "attrs": "26.1.0",
+    "certifi": "2026.10.23",
+    "cffi": "2.1.1",
+    "charset-normalizer": "3.5.2",
+    "click": "8.5.0",
+    "cryptography": "50.0.2",
+    "cvss": "3.6",
+    "deploom-mcp": "0.2.34",
+    "h11": "0.16.0",
+    "httpcore2": "2.16.0",
+    "httpx2": "2.16.0",
+    "idna": "3.20",
+    "jsonschema": "4.26.0",
+    "jsonschema-specifications": "2025.9.1",
+    "mcp": "2.3.0",
+    "mcp-types": "2.3.0",
+    "opentelemetry-api": "1.45.2",
+    "pycparser": "3.12",
+    "pydantic": "2.14.2",
+    "pydantic_core": "2.50.2",
+    "python-dateutil": "3.0.0",
+    "python-multipart": "0.0.32",
+    "referencing": "0.37.0",
+    "requests": "2.34.2",
+    "rpds-py": "2026.9.1",
+    "semantic-version": "2.10.0",
+    "six": "1.17.0",
+    "sse-starlette": "3.6.0",
+    "starlette": "1.10.0",
+    "truststore": "0.10.5",
+    "typing-inspection": "0.4.4",
+    "typing_extensions": "4.16.0",
+    "tzdata": "2026.6",
+    "urllib3": "2.8.0",
+    "uvicorn": "0.54.0",
+    "z3-solver": "4.13.0.0"
+  },
+  "installedSkill": {
+    "bundleSha256": "b0b7736e705ce670728e7c1718f961d56f53b4750a420bc5132c4681df10b250",
+    "contractVersion": "2.0.33",
+    "filesVerified": 13,
+    "installedFilesEqualExactSource": true,
+    "manifestMatchesReleaseManifest": true,
+    "manifestSha256": "5ec891d948003ae5d687350b04058f3edd5628635bd0cb453651498b0da8b7ed"
+  },
+  "installedSourceFiles": [
+    {
+      "bytes": 253,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/__init__.py",
+      "sha256": "dbd980ff88bbfd08699b3e23e06fb50a809d8438ee618150f5512294fe20a066"
+    },
+    {
+      "bytes": 13221,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/shared_knowledge_batch.py",
+      "sha256": "e48ac213cf9af8bb5b0f27f0e95a7d4cde1a48fc81ad10b89f34585ed75e1ddc"
+    },
+    {
+      "bytes": 13830,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/shared_knowledge_evidence.py",
+      "sha256": "7961b8439b02c52021fad12935d206757836f107d8bf8aae57a9c3085b3fe0ed"
+    },
+    {
+      "bytes": 4222,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/knowledge_recommendations.py",
+      "sha256": "4a0f8edfa4a23a4820d33e24ba9cf750f4df6c3d79465456ae65aa970ea247ee"
+    },
+    {
+      "bytes": 2268,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/knowledge_references.py",
+      "sha256": "3309a55e6c2c38430239e524b06a29a489ad441edf6759a9d35dc1d938b6d40e"
+    },
+    {
+      "bytes": 14901,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/knowledge-reference-catalog.json",
+      "sha256": "c3f122c0d5e2dd0bd430e49f680652ad657bc0853bdf40ea049635e715433948"
+    },
+    {
+      "bytes": 18022,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/installed_diagnostics.py",
+      "sha256": "b917f8f8acbf445e7cb601086bbc14ed433b613c282904ceb13e9590d541b9d1"
+    },
+    {
+      "bytes": 6868,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/cache_status.py",
+      "sha256": "de0736f8ccfce0396b7d058207202bc0422f820b417dc487014000bb16fed337"
+    },
+    {
+      "bytes": 3661,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/refresh_history.py",
+      "sha256": "fdac7a645945581bc346f2fdff409fb12f8bd88418efb43bf6ee6d61a66b25ce"
+    },
+    {
+      "bytes": 71216,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/server.py",
+      "sha256": "71c5c871547a9b2f5a01ae40afb3b12bd023868ae4c7090903c033366acf9667"
+    },
+    {
+      "bytes": 18393,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/workspace_impact.py",
+      "sha256": "45d82faa2f35470bd72eef2313e312a271b4be99f09b6f1b2faf367ad48970c1"
+    },
+    {
+      "bytes": 6559,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/project_capabilities.py",
+      "sha256": "479884601e84abd2dc5009d38fb2251aec9e88fa18ea7b68e1dd237defd28fab"
+    },
+    {
+      "bytes": 65,
+      "installedBytesEqualSource": true,
+      "path": "src/deploom_mcp/records-public.hex",
+      "sha256": "3ddcec9f928f7d6d7748072e82069fe8c7115eb45857e3bf1186da5716b748bd"
+    }
+  ],
+  "installedWheelArchiveHashMatchesMetadata": true,
+  "installedWheelPackageMembersVerified": 293,
+  "localDependencyVersions": {
+    "anyio": "4.15.1",
+    "cryptography": "50.0.2",
+    "mcp": "2.3.0"
+  },
+  "loopSetup": {
+    "loopClass": "_UnixSelectorEventLoop",
+    "networkAddressExceptions": [],
+    "networkGuardBeforeProductImports": true,
+    "oneUseFactoryRestored": true,
+    "preparedBeforeNetworkGuard": true,
+    "preparedBeforeProductImports": true,
+    "runnerConsumedPreparedLoop": true,
+    "scope": "Product DNS/connect entry points blocked; stdlib loop self-pipe prepared first.",
+    "source": "STDLIB_DEFAULT_POLICY"
+  },
+  "platform": "linux",
+  "python": "3.13.5 (main, Aug 10 2026, 12:06:59) [GCC 14.2.0]",
+  "qualification": "INSTALLED_FINAL_CANDIDATE_WITH_PREBUILT_STDLIB_LOOP_HARNESS",
+  "qualificationDate": "2026-11-28",
+  "regression": {
+    "logSha256": "19715a3eafaf7a5a81af4dbbb6dfeb450ab81b4f237b2f76083a15591e3b07ea",
+    "path": "tests/test_knowledge_user_path_bootstrap.py",
+    "sha256": "62341a988a71590fadb35e4e01fa999a5c736be76d54d7c11f05dc7bb4072de0",
+    "status": "PASS",
+    "tests": 1
+  },
+  "report": {
+    "bytes": 53451,
+    "path": "docs/evidence/stage-c/2026-11-28-loop-bootstrap/installed-c-user-path.json",
+    "sha256": "3662746a07946cb4613a78530d174ae9bca656f5963ac2ed63ce8ad6b032b7f8"
+  },
+  "runtimeMcpVersion": "0.2.34",
+  "schema": 1,
+  "scope": {
+    "cacheFilesChanged": false,
+    "defaultProductionAnchorStartup": true,
+    "fixtureTrustAnchor": "EPHEMERAL_TEST_KEY_CHILD_MEMORY_ONLY",
+    "installedFilesChanged": false,
+    "mcpStdio": true,
+    "networkGuardBoundary": "Stdlib default event loop and its wakeup self-pipe prepared before guard/product imports; all product DNS/connect entry points remain denied without address exemptions. Not a whole-child syscall trace.",
+    "productionSignatureAcceptance": false,
+    "projectMigrationExecuted": false,
+    "registryInstallationAcceptance": false,
+    "releaseAAcceptance": false
+  },
+  "sourceCommit": "ece1561c1d82627af291081713be8118b714e724",
+  "sourceCommitKind": "LOCAL_GIT_CHECKPOINT; remote exact-HEAD CI is recorded separately",
+  "sourceTree": "550b2e050200a9e6675f6cef27e0ecdd7b66a8fb",
+  "status": "PASS",
+  "versionMeaning": "Unreleased Stage C source-built test wheel retaining A version metadata; never publish or count as release A.",
+  "wheel": {
+    "bytes": 3210093,
+    "filename": "deploom_mcp-0.2.34-py3-none-any.whl",
+    "origin": "LOCAL_BUILD",
+    "publication": "NOT_PUBLISHED",
+    "sha256": "ba7bbc9d49e3ebb42994915ec9ae328ba7000c0b9a258704121c2f1dda96b2bd"
+  }
+}

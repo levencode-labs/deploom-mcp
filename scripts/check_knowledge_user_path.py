@@ -85,22 +85,69 @@ def wire(result, *, diagnostic=False):
     return value
 
 
-TEST_BOOTSTRAP = """
-import runpy, socket, sys
+TEST_LOOP_SETUP = """
+import asyncio, json, runpy, socket, sys
 from pathlib import Path
-from deploom_mcp import shared_records_v2
-shared_records_v2.public_key_file = Path(sys.argv[1])
+assert not any(name == 'deploom_mcp' or name.startswith('deploom_mcp.') for name in sys.modules)
+# Windows Proactor builds its stdlib wakeup socketpair with loopback connect.
+# Prepare that real loop before the network guard and before product imports.
+_policy = asyncio.get_event_loop_policy()
+_normal_loop_factory = _policy.new_event_loop
+_no_override = object()
+_old_factory_override = vars(_policy).get('new_event_loop', _no_override)
+_prepared_loop = _normal_loop_factory()
+_prepared_loop_taken = False
+def _restore_loop_factory():
+    if _old_factory_override is _no_override:
+        vars(_policy).pop('new_event_loop', None)
+    else:
+        _policy.new_event_loop = _old_factory_override
+def _take_prepared_loop_once():
+    global _prepared_loop_taken
+    if _prepared_loop_taken:
+        raise AssertionError('Prepared stdlib loop can be consumed only once')
+    _prepared_loop_taken = True
+    _restore_loop_factory()
+    return _prepared_loop
+# asyncio.Runner creates its loop through the policy; set_event_loop alone
+# would leave Runner constructing a second Proactor under the strict guard.
+_policy.new_event_loop = _take_prepared_loop_once
 def forbidden(*args, **kwargs):
     raise AssertionError('Network forbidden in ephemeral Stage C test')
 socket.getaddrinfo = forbidden
 socket.create_connection = forbidden
 socket.socket.connect = forbidden
-sys.argv = ['deploom-mcp']
-runpy.run_module('deploom_mcp', run_name='__main__')
+def _running_loop_receipt():
+    assert asyncio.get_running_loop() is _prepared_loop
+    assert _prepared_loop_taken and _policy.new_event_loop == _normal_loop_factory
+    assert socket.getaddrinfo is forbidden and socket.create_connection is forbidden
+    assert socket.socket.connect is forbidden
+    return {'source': 'STDLIB_DEFAULT_POLICY', 'loopClass': type(_prepared_loop).__name__,
+            'preparedBeforeProductImports': True, 'preparedBeforeNetworkGuard': True,
+            'runnerConsumedPreparedLoop': True, 'oneUseFactoryRestored': True,
+            'networkGuardBeforeProductImports': True, 'networkAddressExceptions': [],
+            'scope': 'Product DNS/connect entry points blocked; stdlib loop self-pipe prepared first.'}
 """
 
 
-async def exercise(records, settings, key_file):
+TEST_BOOTSTRAP = TEST_LOOP_SETUP + """
+_key_file, _loop_receipt_file = map(Path, sys.argv[1:3])
+def _record_running_loop():
+    _loop_receipt_file.write_text(json.dumps(_running_loop_receipt(), sort_keys=True) + '\\n', encoding='utf-8')
+_prepared_loop.call_soon(_record_running_loop)
+try:
+    from deploom_mcp import shared_records_v2
+    shared_records_v2.public_key_file = _key_file
+    sys.argv = ['deploom-mcp']
+    runpy.run_module('deploom_mcp', run_name='__main__')
+finally:
+    _restore_loop_factory()
+    if not _prepared_loop.is_closed():
+        _prepared_loop.close()
+"""
+
+
+async def exercise(records, settings, key_file, loop_receipt_file):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     transitions = [{"package": row["package"], "from_version": row["verifiedTransitions"][0]["from"],
@@ -109,7 +156,7 @@ async def exercise(records, settings, key_file):
     environment.pop("PYTHONPATH", None)
     environment.pop("PYTHONHOME", None)
     parameters = StdioServerParameters(command=sys.executable,
-        args=["-I", "-B", "-c", TEST_BOOTSTRAP, str(key_file)], env=environment)
+        args=["-I", "-B", "-c", TEST_BOOTSTRAP, str(key_file), str(loop_receipt_file)], env=environment)
     async with stdio_client(parameters) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -184,8 +231,9 @@ def main():
     data = json.loads(inputs)
     records = data["records"]
     assert len(records) == 5 and all(r["id"].startswith("stageb-") for r in records)
-    with tempfile.TemporaryDirectory() as temporary:
+    with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as control_temporary:
         root = Path(temporary)
+        loop_receipt_file = Path(control_temporary) / "stdlib-loop.json"
         record_root = root / "records"
         record_root.mkdir()
         from deploom_mcp import shared_records_v2 as signed
@@ -198,7 +246,11 @@ def main():
             before = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                       for p in root.rglob("*") if p.is_file()}
             with patch.dict(os.environ, settings):
-                path = asyncio.run(exercise(records, settings, record_root / "ephemeral-test-public.hex"))
+                path = asyncio.run(exercise(records, settings, record_root / "ephemeral-test-public.hex", loop_receipt_file))
+                loop_receipt = json.loads(loop_receipt_file.read_bytes())
+                assert loop_receipt["runnerConsumedPreparedLoop"] and loop_receipt["oneUseFactoryRestored"]
+                assert loop_receipt["networkGuardBeforeProductImports"] and loop_receipt["networkAddressExceptions"] == []
+                path["mcpStdio"]["loopSetup"] = loop_receipt
                 # Independent startup with the default production trust root,
                 # unmodified installed module entrypoint and no test fixture.
                 default_settings = dict(settings, DEPLOOM_MCP_RECORDS_DIR=str(root / "empty-records"))

@@ -2,6 +2,13 @@
 
 ## Final combined installed candidate
 
+The [2026-11-28 harness correction and rerun](2026-11-28-loop-bootstrap/README.md)
+retains the original Windows Proactor self-pipe failures and the latest local
+installed result. It prepares the stdlib loop before the strict product-network
+guard, preserves the literal production-anchor startup and tests one-use loop
+consumption without permitting ordinary localhost connections. Product wheel
+bytes are unchanged; the native matrix still records its own exact result.
+
 The final source-built, unreleased C wheel passed the actual stdio user path
 from a fresh installed environment outside the checkout. Source checkpoint:
 `ece1561c1d82627af291081713be8118b714e724`. See

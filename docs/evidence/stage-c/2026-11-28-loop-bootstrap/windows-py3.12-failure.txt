@@ -1,0 +1,59 @@
+Original Windows installed-user-path failure (not a rerun).
+Source HEAD: 4478f9c9fc065cb73fa506c3532e758f95f4907a
+Tested PR merge: 45d4e052e2d64672a3132d58e6118321b9a52c34
+HEAD and tested merge tree: b92bf447447507ef83c8eeea0714fe12e4a6d1bb
+Job: https://github.com/levencode-labs/deploom-mcp/actions/runs/46175051018/job/141071735478
+Matrix: windows-latest, Python 3.12
+The dependency bridge succeeded. The child reached the installed server and SDK; the fixture's connect guard then blocked Python's native event-loop self-pipe initialization.
+No Windows installed-user-path receipt was produced. Timestamped lines are verbatim except CRLF normalized to LF.
+
+2026-11-28T18:18:55.4331926Z release manifest: matched
+2026-11-28T18:23:25.3731656Z Ran 1262 tests in 295.681s
+2026-11-28T18:23:25.3731847Z OK (skipped=17)
+2026-11-28T18:23:27.4532268Z Public sanitization OK: no known private identifiers/secrets; reviewed binaries unchanged.
+2026-11-28T18:23:27.5158660Z skill: canonical content matches contract.json (client-loaded content is not attested)
+2026-11-28T18:23:27.7444204Z release manifest: matched
+
+2026-11-28T18:23:57.7959036Z Traceback (most recent call last):
+2026-11-28T18:23:57.7959390Z   File "<string>", line 12, in <module>
+2026-11-28T18:23:57.7959690Z   File "<frozen runpy>", line 229, in run_module
+2026-11-28T18:23:57.7960086Z   File "<frozen runpy>", line 88, in _run_code
+2026-11-28T18:23:57.7960875Z   File "C:\Users\runneradmin\AppData\Local\Temp\deploom-wheel-f8c0afmv\venv\Lib\site-packages\deploom_mcp\__main__.py", line 7, in <module>
+2026-11-28T18:23:57.7961359Z     raise SystemExit(main())
+2026-11-28T18:23:57.7961547Z                      ^^^^^^
+2026-11-28T18:23:57.7962022Z   File "C:\Users\runneradmin\AppData\Local\Temp\deploom-wheel-f8c0afmv\venv\Lib\site-packages\deploom_mcp\server.py", line 1373, in main
+2026-11-28T18:23:57.7964708Z     server.run(transport="stdio")
+2026-11-28T18:23:57.7965181Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\mcp\server\mcpserver\server.py", line 421, in run
+2026-11-28T18:23:57.7966995Z     anyio.run(self.run_stdio_async)
+2026-11-28T18:23:57.7968813Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\anyio\_core\_eventloop.py", line 83, in run
+2026-11-28T18:23:57.7969543Z     return async_backend.run(func, args, {}, backend_options)
+2026-11-28T18:23:57.7969836Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:23:57.7970304Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\anyio\_backends\_asyncio.py", line 2620, in run
+2026-11-28T18:23:57.7973698Z     with Runner(debug=debug, loop_factory=loop_factory) as runner:
+2026-11-28T18:23:57.7974019Z          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:23:57.7974665Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\runners.py", line 58, in __enter__
+2026-11-28T18:23:57.7975732Z     self._lazy_init()
+2026-11-28T18:23:57.7976132Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\runners.py", line 137, in _lazy_init
+2026-11-28T18:23:57.7977285Z     self._loop = events.new_event_loop()
+2026-11-28T18:23:57.7977546Z                  ^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:23:57.7978057Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\events.py", line 823, in new_event_loop
+2026-11-28T18:23:57.7980011Z     return get_event_loop_policy().new_event_loop()
+2026-11-28T18:23:57.7980286Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:23:57.7981029Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\events.py", line 720, in new_event_loop
+2026-11-28T18:23:57.7983214Z     return self._loop_factory()
+2026-11-28T18:23:57.7983516Z            ^^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:23:57.7984654Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\windows_events.py", line 316, in __init__
+2026-11-28T18:23:57.7985520Z     super().__init__(proactor)
+2026-11-28T18:23:57.7985962Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\proactor_events.py", line 640, in __init__
+2026-11-28T18:23:57.7988232Z     self._make_self_pipe()
+2026-11-28T18:23:57.7989263Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\proactor_events.py", line 787, in _make_self_pipe
+2026-11-28T18:23:57.7991383Z     self._ssock, self._csock = socket.socketpair()
+2026-11-28T18:23:57.7991659Z                                ^^^^^^^^^^^^^^^^^^^
+2026-11-28T18:23:57.7992579Z   File "C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\socket.py", line 623, in _fallback_socketpair
+2026-11-28T18:23:57.8156087Z     csock.connect((addr, port))
+2026-11-28T18:23:57.8156443Z   File "<string>", line 7, in forbidden
+2026-11-28T18:23:57.8156771Z AssertionError: Network forbidden in ephemeral Stage C test
+
+2026-11-28T18:23:57.9940276Z       | mcp.shared.exceptions.MCPError: Connection closed
+2026-11-28T18:23:58.6601205Z ##[error]Process completed with exit code 1.
+
