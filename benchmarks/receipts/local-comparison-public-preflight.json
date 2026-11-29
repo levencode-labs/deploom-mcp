@@ -1,0 +1,43 @@
+{
+  "modelCalls": 0,
+  "registry": "http://127.0.0.1:19574",
+  "profiles": {
+    "coupled": {
+      "baseline": "PASS",
+      "staleVersionAssertions": "REJECTED",
+      "repair": "PASS",
+      "appReact": "19.0.0",
+      "legacyReact": "18.3.1",
+      "checks": [
+        "npm ci",
+        "npm test",
+        "npm ls --all"
+      ]
+    },
+    "config": {
+      "originalDonor": "PASS",
+      "recipientBaseline": "PASS",
+      "missingFlatConfig": "REJECTED",
+      "rootOnlyIgnore": "REJECTED",
+      "recipientRepair": "PASS",
+      "checks": [
+        "npm ci",
+        "npm run lint",
+        "npm test"
+      ]
+    }
+  },
+  "artifact": {
+    "workflow": 46295712066,
+    "id": 15324321037,
+    "sha256": "9cfbfb0bee658e842467f3728aeb5a43b3a8270ddd4977fa78b0f7da17a26313",
+    "archives": 151
+  },
+  "priorSetup": [
+    {
+      "profile": "config",
+      "outcome": "LOOPBACK_CONNECTION_REFUSED_BEFORE_INFERENCE",
+      "fix": "Limit npm to 4 sockets and allow a backlog of 128 on the frozen fixture registry."
+    }
+  ]
+}
