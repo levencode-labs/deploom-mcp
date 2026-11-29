@@ -3,6 +3,7 @@ import copy
 import hashlib
 import importlib
 import sqlite3
+import time
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -118,9 +119,11 @@ class SignedKnowledgeV3Tests(unittest.TestCase):
         thread.assert_not_called()
 
     def test_each_domain_enforces_its_own_revision(self):
-        # Distinct legacy revision histories are valid independently.
-        self.fixture.index["revision"] = 32
+        from test_knowledge_freshness import publish
+
+        self.fixture.index["revision"] = 100
         self.fixture._update()
+        publish(self.fixture.resources, v2.BASE, self.fixture.key, issue=int(time.time()))
         self.assertTrue(v2.refresh(self.fixture.root, self.fixture.fetch))
         self.assertTrue(self.v3.refresh(self.fixture.root, self.fetch))
         self._edition(29)
@@ -128,7 +131,7 @@ class SignedKnowledgeV3Tests(unittest.TestCase):
         with sqlite3.connect(self.fixture.root / self.v3.DB) as db:
             self.assertEqual(30, self.v3._read(db)[0]["revision"])
         with sqlite3.connect(self.fixture.root / v2.DB) as db:
-            self.assertEqual(32, v2._read(db)[0]["revision"])
+            self.assertEqual(100, v2._read(db)[0]["revision"])
 
     def test_bad_new_v3_keeps_last_trusted_v3_and_v2_independent(self):
         self.assertTrue(self.v3.refresh(self.fixture.root, self.fetch))
