@@ -205,6 +205,36 @@ assert.equal(get('is-number')('NaN'), false);
         if ([row["status"] for row in receipt["commandObservations"]] != ["PASS"] * len(checks)
                 or receipt["installation"]["status"] != "FRESH_COLD_FROZEN_INSTALL_OBSERVED"):
             raise RuntimeError("accepted checkpoint lacked its full fresh profile")
+    from deploom_mcp.workspace_inventory import observe_npm_workspace
+
+    catalog = out / "local-experience"
+    catalog.mkdir()
+    proposal_file = out / "preventive-request.json"
+    previous = good / intermediate["relativeSource"]
+    proposal_file.write_bytes(dump({"inventoryDigest": observe_npm_workspace(previous)["inventoryDigest"],
+                                   "targets": selected}))
+    def experience(label, *argv, expected=0):
+        output = execute(label, [sys.executable, "-m", "deploom_mcp.workspace_edits", "experience",
+                                 *argv, "--catalog", catalog], expected=expected)
+        return json.loads(output)
+
+    foreign_note = experience("experience-refused", "remember", good,
+                              *identity(final, **{"expect-checkpoint": "0" * 64}), expected=1)
+    if foreign_note["error"]["code"] != "EXPERIENCE_CHECKPOINT_IDENTITY_MISMATCH" or list(catalog.iterdir()):
+        raise RuntimeError("A foreign checkpoint populated the catalog.")
+    remembered = experience("experience-remembered", "remember", good, *identity(final))
+    advised = experience("experience-preventive", "report", previous, proposal_file)
+    if (advised["applyAuthorized"] or len(advised["results"]) != 3
+            or any(result["history"][0]["status"] != "HISTORICAL_CANDIDATE" for result in advised["results"])
+            or any(result["history"][0]["entryId"] != remembered["entryId"] for result in advised["results"])):
+        raise RuntimeError("The preventive report failed to bind the exact local predecessor.")
+    source_bytes = hashes(project)
+    proposal_file.write_bytes(dump({"inventoryDigest": observe_npm_workspace(project)["inventoryDigest"],
+                                    "targets": selected}))
+    changed = experience("experience-changed-recipient", "report", project, proposal_file)
+    if any(result["history"][0]["status"] != "UNKNOWN" for result in changed["results"]) or hashes(project) != source_bytes:
+        raise RuntimeError("The local report certified or changed a different checkout.")
+
     (out / "report.json").write_bytes(dump({"status": "P01_FIXTURE_PASSED", "baseline": preimage,
                                           "intermediate": intermediate, "final": active, "failedStopReason": failed["stopReason"],
                                           "originalCheckoutAtBegin": write_observation,
