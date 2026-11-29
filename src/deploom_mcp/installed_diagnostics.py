@@ -142,7 +142,7 @@ def _runtime():
             reasons.append("BUNDLED_CORE_MISSING")
         if distribution.release_manifest_path().resolve() != bundled:
             reasons.append("UNEXPECTED_RESOURCE_ORIGIN")
-    if not (3, 12) <= tuple(sys.version_info[:2]) < (3, 15):
+    if not distribution.supported_host_python(sys.version_info[:2]):
         reasons.append("UNSUPPORTED_PYTHON_RUNTIME")
     try:
         manifest = _json(distribution.release_manifest_path())
