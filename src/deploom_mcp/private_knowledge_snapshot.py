@@ -8,7 +8,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from .host_evidence_policy import mirror_knowledge_only
+from .host_evidence_policy import mirror_knowledge_only, private_scopes
 from .knowledge_contract_v2 import MAX_CORPUS_BYTES, SHA, validate_corpus
 from .workspace_input_io import bound_directory
 from .workspace_inventory import _read_bytes
@@ -19,10 +19,11 @@ _REPO = re.compile(r"https://[a-z0-9]+(?:[.-][a-z0-9]+)*(?:/[A-Za-z0-9_-][A-Za-z
 _FIXTURE = r"([a-f0-9]{40})/(?:[a-z0-9_-]{1,64}/){1,8}check\.cjs\Z"
 
 
-def load_snapshot(is_private):
+def load_snapshot():
     directory = os.environ.get("DEPLOOM_MCP_PRIVATE_KNOWLEDGE_DIR")
     if not mirror_knowledge_only() or not directory:
         return None
+    scopes = private_scopes()
     root = Path(directory)
     key = os.environ.get("DEPLOOM_MCP_PRIVATE_KNOWLEDGE_PUBLIC_KEY", "")
     expected = os.environ.get("DEPLOOM_MCP_PRIVATE_KNOWLEDGE_SHA256", "")
@@ -45,7 +46,7 @@ def load_snapshot(is_private):
     Ed25519PublicKey.from_public_bytes(bytes.fromhex(key)).verify(signature, DOMAIN + digest.digest())
     records = defaultdict(list)
     for record in validate_corpus(raw, source_pattern=source_pattern)["records"]:
-        if not is_private(record["package"]):
+        if record["package"].partition("/")[0].lower() not in scopes:
             raise ValueError("Private migration knowledge contains a non-private package")
         records[record["package"]].append(record)
     return records, source_pattern, expected
