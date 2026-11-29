@@ -1,0 +1,29 @@
+{
+  "task": "simple",
+  "status": "PREFLIGHT_PASS",
+  "baselineSha256": {
+    "build.js": "6508b22648c16a20ebee2571c7e607969e4cd155312814c6ae805b54afc87bc6",
+    "verify.js": "b94bfeb96844a9a6370429cca419ad07a82abb4bdfa72b919f7dadc47aed1c44",
+    "src/index.js": "a4ec5223acf8edc7a5e3775ac4fc956dff9c1b19484189ce0f7b7ea8baf499ca",
+    "README.md": "43bf268593f8377e8d109d56d14da25cc2dd180c2ff0be32a34e9196677a3dd1",
+    ".npmrc": "5575fbd09e37fa7836381e320789890957e9a6be845f547825474ce29f0cf986",
+    ".gitignore": "ea51f78e69c37ba5b07274b23829325147e58ae7f0b4ddb332200f761dd6ffb1",
+    "package.json": "080a397bf7d47d243077f19ce4b9275c3e422d9ec7ca67c32b1e9bfc4e50baba",
+    "package-lock.json": "bd964fb71b3efb80aba404bcb6a1a886e5ed2c2ef2fb78a41a808ea3cf5e1d83"
+  },
+  "positiveControlSha256": {
+    "build.js": "6508b22648c16a20ebee2571c7e607969e4cd155312814c6ae805b54afc87bc6",
+    "verify.js": "b94bfeb96844a9a6370429cca419ad07a82abb4bdfa72b919f7dadc47aed1c44",
+    "src/index.js": "a4ec5223acf8edc7a5e3775ac4fc956dff9c1b19484189ce0f7b7ea8baf499ca",
+    "README.md": "43bf268593f8377e8d109d56d14da25cc2dd180c2ff0be32a34e9196677a3dd1",
+    ".npmrc": "5575fbd09e37fa7836381e320789890957e9a6be845f547825474ce29f0cf986",
+    ".gitignore": "ea51f78e69c37ba5b07274b23829325147e58ae7f0b4ddb332200f761dd6ffb1",
+    "package.json": "20c3e109af99772d0b4340b1323ddd8b3180c018bfa7352753c10872214c8f5c",
+    "package-lock.json": "0d786fd2eafb8c1fdfcfb9ba961fff0bc421c4c6c94a5f2b6501e0c2f543dbaf"
+  },
+  "mutableArtifactIntegrity": "sha512-v/asiZmVUrkSgIYT7K6Q0OvdGvb75H/Cr2scttIrzGaS8kQpubR/aNI/5DvAdKfE7XEd8ppbViSjvBLImkaCAw==",
+  "node": "v24.18.0",
+  "npm": "11.16.0",
+  "registry": "http://127.0.0.1:19573",
+  "modelCalls": 0
+}
