@@ -1,0 +1,305 @@
+"""Exercise signed publication lifetimes through online refresh and offline readers."""
+from contextlib import closing
+from hashlib import sha256
+import json
+import sqlite3
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from deploom_mcp import cache_status, knowledge_freshness as life
+from deploom_mcp import shared_knowledge_batch, shared_knowledge_evidence, shared_records, shared_records_v2 as v2
+import test_shared_records_v2 as fixtures
+import test_shared_records_v3 as scoped_fixtures
+
+
+NOW = 1_795_000_000
+POSITIONAL = ("react-dom", "18.2.0", "18.3.1")
+QUERY = dict(zip(("package", "from_version", "to_version"), POSITIONAL), package_manager="npm")
+
+
+def publish(resources, base, key, *, issue=NOW, lifetime=life.AGE, domain=life.DOMAIN, **override):
+    raw = resources[base + "index.json"]
+    index = json.loads(raw)
+    payload = fixtures.encode({"schema": 1, "editionSchema": index["schema"], "revision": index["revision"],
+                               "indexSha256": sha256(raw).hexdigest(), "issuedAt": issue,
+                               "expiresAt": issue + lifetime, **override})
+    resources[base + "freshness.json"] = payload
+    resources[base + "freshness.sig"] = key.sign(domain + sha256(payload).digest())
+
+
+class FreshnessTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = fixtures.SharedKnowledgeV2Tests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.root = self.fixture.root
+        self.clock = self.enterContext(patch("deploom_mcp.shared_records_v2.time.time", return_value=NOW))
+        self.fetch = self.fixture.fetch
+
+    def edition(self, revision):
+        self.fixture.index["revision"] = revision
+        self.fixture._update()
+
+    def publish(self, **overrides):
+        publish(self.fixture.resources, v2.BASE, self.fixture.key, **overrides)
+
+    def test_legacy_is_time_unbounded_but_floor_requires_both_files(self):
+        self.edition(70)
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.assertEqual("NOT_TIME_BOUNDED", cache_status.knowledge_status(self.root)["freshness"])
+        self.edition(71)
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.publish()
+        self.fixture.resources.pop(v2.BASE + "freshness.sig")
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.assertEqual(70, cache_status.knowledge_status(self.root)["revision"])
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.assertEqual("FRESH", cache_status.knowledge_status(self.root)["freshness"])
+
+    def test_network_failure_cannot_make_a_window_unbounded(self):
+        def offline_fetch(url, limit):
+            if url.endswith("freshness.json"):
+                raise HTTPError(url, 503, "Service unavailable", {}, None)
+            return self.fetch(url, limit)
+
+        self.assertFalse(v2.refresh(self.root, offline_fetch))
+        self.assertIsNone(v2.lookup(self.root, *POSITIONAL))
+        self.edition(71)
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.clock.return_value = NOW + life.AGE
+        self.assertFalse(v2.refresh(self.root, offline_fetch))
+        self.assertEqual(life.EXPIRED, v2.lookup(self.root, *POSITIONAL)["reason"])
+
+    def test_offline_lookup_and_diagnostics_refuse_at_exact_expiry(self):
+        self.edition(71)
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        with patch.dict("os.environ", {"DEPLOOM_MCP_LOCAL_CACHE_ONLY": "1"}):
+            self.clock.return_value = NOW + life.AGE - 1
+            self.assertEqual("found", v2.lookup(self.root, *POSITIONAL)["status"])
+            pin = shared_knowledge_batch.lookup_batch(self.root, [QUERY])["results"][0]["evidenceRequest"]
+            self.assertEqual("FRESH", shared_knowledge_evidence.lookup_evidence(self.root, **pin)["freshness"])
+            self.clock.return_value = NOW + life.AGE
+            status = cache_status.knowledge_status(self.root)
+            self.assertEqual(("UNKNOWN", life.EXPIRED, "EXPIRED", NOW, NOW + life.AGE),
+                             tuple(status[k] for k in ("status", "reason", "freshness", "issuedAt", "expiresAt")))
+            self.assertEqual(life.EXPIRED, shared_records.lookup(self.root, *POSITIONAL)["reason"])
+            batch = shared_knowledge_batch.lookup_batch(self.root, [QUERY])
+            self.assertEqual(life.EXPIRED, batch["reason"])
+            self.assertEqual([], batch["results"][0]["knowledge"])
+            for request in (QUERY, pin):
+                evidence = shared_knowledge_evidence.lookup_evidence(self.root, **request)
+                self.assertEqual(life.EXPIRED, evidence["reason"])
+                self.assertEqual([], evidence["knowledge"])
+                self.assertEqual([], evidence["recipes"])
+
+    def test_renewal_changes_time_without_equal_revision_index_substitution(self):
+        self.edition(71)
+        self.publish(issue=NOW + 1)
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.clock.return_value = NOW + 1
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.clock.return_value = NOW
+        self.assertEqual(life.FUTURE, v2.lookup(self.root, *POSITIONAL)["reason"])
+        self.clock.return_value = NOW + life.AGE + 1
+        self.assertEqual(life.EXPIRED, v2.lookup(self.root, *POSITIONAL)["reason"])
+        self.publish(issue=NOW + life.AGE)
+        self.assertTrue(v2.refresh(self.root, self.fetch, if_due=True))
+        self.assertEqual(NOW + life.AGE, cache_status.knowledge_status(self.root)["issuedAt"])
+        self.publish(issue=NOW + life.AGE - 10)
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.fixture.index["sourceSha256"] = "d" * 64
+        self.fixture._update()
+        self.publish(issue=NOW + life.AGE + 1)
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+
+    def test_legacy_writes_do_not_reset_authenticated_window_history(self):
+        self.edition(71)
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+
+        self.edition(72)
+        with closing(sqlite3.connect(self.root / v2.DB)) as db, db:
+            db.execute("UPDATE edition SET raw=?,sig=?,checked=?", (self.fixture.raw, self.fixture.signature, NOW))
+        self.assertEqual(life.INVALID, cache_status.knowledge_status(self.root)["reason"])
+        self.clock.return_value = NOW + 1
+        self.publish(issue=NOW - 1)
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.publish(issue=NOW + 1)
+        self.assertTrue(v2.refresh(self.root, self.fetch, if_due=True))
+        self.assertEqual(72, cache_status.knowledge_status(self.root)["revision"])
+
+    def test_wrong_binding_signature_duplicate_and_invalid_windows_are_refused(self):
+        self.edition(71)
+        for invalid in (dict(editionSchema=3), dict(indexSha256="0" * 64), dict(revision=70),
+                        dict(lifetime=life.AGE + 1), dict(lifetime=0), dict(issuedAt=True),
+                        dict(domain=v2.DOMAIN)):
+            with self.subTest(invalid=invalid):
+                self.publish(**invalid)
+                self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.publish()
+        url = v2.BASE + "freshness.json"
+        self.fixture.resources[url] = b'{"schema":1,' + self.fixture.resources[url][1:]
+        self.fixture.resources[v2.BASE + "freshness.sig"] = self.fixture.key.sign(
+            life.DOMAIN + sha256(self.fixture.resources[url]).digest())
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+
+    def test_pre_floor_acceptance_remembers_required_window(self):
+        self.edition(69)
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.fixture._update()
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.edition(70)
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.assertEqual("FRESH", cache_status.knowledge_status(self.root)["freshness"])
+        with closing(sqlite3.connect(self.root / v2.DB)) as db, db:
+            db.execute("DELETE FROM freshness")
+        self.assertEqual(life.MISSING, cache_status.knowledge_status(self.root)["reason"])
+
+    def test_cached_timeless_v3_does_not_shadow_accepted_bounded_v2(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        scoped.fixture.index["revision"] = 71
+        scoped.fixture._update()
+        publish(scoped.fixture.resources, v2.BASE, scoped.fixture.key)
+        self.assertTrue(v2.refresh(root, scoped.fetch))
+        self.assertEqual(2, cache_status.status_all(root / "osv", root)["preferredKnowledgeSchema"])
+        self.assertEqual(2, shared_knowledge_batch.lookup_batch(root, [QUERY])["snapshotSchema"])
+        self.assertEqual(2, shared_records.lookup(root, *POSITIONAL)["snapshotSchema"])
+        self.assertEqual(2, shared_knowledge_evidence.lookup_evidence(root, **QUERY)["snapshotSchema"])
+        self.clock.return_value = NOW + life.AGE
+        self.assertEqual(life.EXPIRED, shared_records.lookup(root, *POSITIONAL)["reason"])
+
+    def test_old_v2_to_bounded_v3_and_no_expired_v3_downgrade(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        self.assertEqual("NOT_TIME_BOUNDED", shared_knowledge_batch.lookup_batch(root, [QUERY])["freshness"])
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        self.assertEqual(3, shared_knowledge_batch.lookup_batch(root, [QUERY])["snapshotSchema"])
+        self.clock.return_value = NOW + life.AGE
+        self.assertEqual(life.EXPIRED, shared_knowledge_batch.lookup_batch(root, [QUERY])["reason"])
+        self.assertEqual(life.EXPIRED, shared_records.lookup(root, *POSITIONAL)["reason"])
+
+    def test_explicit_timeless_pin_cannot_bypass_bounded_sibling(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        self.assertEqual("NOT_TIME_BOUNDED", shared_knowledge_evidence.lookup_evidence(root, **old_pin)["freshness"])
+
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        active_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        self.assertEqual("found", shared_knowledge_evidence.lookup_evidence(root, **active_pin)["status"])
+        with self.subTest(phase="current"):
+            reply = shared_knowledge_evidence.lookup_evidence(root, **old_pin)
+            self.assertEqual("snapshot-changed", reply["status"])
+            self.assertEqual(3, reply["actualSnapshot"]["schema"])
+            self.assertEqual([], reply["knowledge"])
+        self.clock.return_value = NOW + life.AGE
+        with self.subTest(phase="expired"):
+            reply = shared_knowledge_evidence.lookup_evidence(root, **old_pin)
+            self.assertEqual(life.EXPIRED, reply.get("reason"))
+            self.assertEqual([], reply["knowledge"])
+
+    def test_expired_scoped_proof_refuses_timeless_fallback_with_a_shard_missing(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        self.clock.return_value = NOW + life.AGE
+        with closing(sqlite3.connect(root / scoped.v3.DB)) as db, db:
+            db.execute("DELETE FROM shard WHERE path=?", (scoped.path,))
+        with self.subTest(path="single"):
+            self.assertEqual(life.EXPIRED, shared_records.lookup(root, *POSITIONAL).get("reason"))
+        with self.subTest(path="batch"):
+            reply = shared_knowledge_batch.lookup_batch(root, [QUERY])
+            self.assertEqual(life.EXPIRED, reply.get("reason"))
+            self.assertEqual([], reply["results"][0]["knowledge"])
+        with self.subTest(path="diagnostics"):
+            diagnostic = cache_status.status_all(root / "osv", root)
+            self.assertEqual(life.EXPIRED, diagnostic["sources"]["knowledgeV3"].get("reason"))
+            self.assertEqual("VERIFIED_SIGNED_WINDOW", diagnostic["sources"]["knowledgeV3"]["publicationFreshness"])
+            self.assertIsNone(diagnostic["preferredKnowledgeSchema"])
+
+    def test_bounded_shard_failure_cannot_return_a_timeless_evidence_pin(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        self.assertEqual("found", shared_knowledge_evidence.lookup_evidence(root, **old_pin)["status"])
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        fresh_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+
+        for damage, sql, params in (
+                ("missing", "DELETE FROM shard WHERE path=?", (scoped.path,)),
+                ("corrupt", "UPDATE shard SET data=? WHERE path=?", (b"{}", scoped.path)),
+                ("unreadable", "DROP TABLE shard", ())):
+            with self.subTest(damage=damage):
+                self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+                good = shared_knowledge_evidence.lookup_evidence(root, **fresh_pin)
+                self.assertEqual(("found", "FRESH", 3), (good["status"], good["freshness"], good["snapshotSchema"]))
+                with closing(sqlite3.connect(root / scoped.v3.DB)) as db, db:
+                    db.execute(sql, params)
+                reason = "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE"
+                group = shared_knowledge_batch.lookup_batch(root, [QUERY])
+                self.assertNotIn("evidenceRequest", group["results"][0])
+                self.assertEqual([], group["results"][0]["knowledge"])
+                self.assertEqual(("snapshot-unavailable", reason, "FRESH"),
+                                 (group["status"], group.get("reason"), group["freshness"]))
+                compact = shared_knowledge_batch.compact_tool_payload(group, lambda result: "detailLevel" in result)
+                self.assertEqual(reason, compact.get("reason"))
+                single = shared_records.lookup(root, *POSITIONAL)
+                self.assertEqual(reason, single.get("reason"))
+                self.assertEqual([], single["knowledge"])
+                for request in (QUERY, fresh_pin, old_pin):
+                    detail = shared_knowledge_evidence.lookup_evidence(root, **request)
+                    self.assertEqual(reason, detail.get("reason"))
+                    self.assertEqual([], detail["knowledge"])
+                status = cache_status.status_all(root / "osv", root)
+                self.assertEqual(reason, status["sources"]["knowledgeV3"].get("reason"))
+                self.assertIsNone(status["preferredKnowledgeSchema"])
+
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        self.assertEqual("found", shared_knowledge_evidence.lookup_evidence(root, **fresh_pin)["status"])
+
+    def test_authenticated_history_pins_equal_revision_when_current_index_is_lost(self):
+        self.edition(71)
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        original = self.fixture.raw
+        with closing(sqlite3.connect(self.root / v2.DB)) as db, db:
+            db.execute("DELETE FROM edition")
+        self.clock.return_value = NOW + 1
+        self.fixture.index["sourceSha256"] = "d" * 64
+        self.fixture._update()
+        self.publish(issue=NOW + 1)
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.fixture.index = json.loads(original)
+        self.fixture._update()
+        self.publish(issue=NOW + 1)
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.assertEqual(NOW + 1, cache_status.knowledge_status(self.root)["issuedAt"])
+
+
+if __name__ == "__main__":
+    unittest.main()

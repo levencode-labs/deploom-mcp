@@ -46,7 +46,12 @@ class KnowledgeQualityTests(unittest.TestCase):
         raw = compact(index)
         resources[scoped.BASE + "index.json"] = raw
         resources[scoped.BASE + "index.sig"] = self.fx.key.sign(scoped.DOMAIN + hashlib.sha256(raw).digest())
-        self.assertTrue(scoped.refresh(self.fx.root, lambda url, limit, etag=None: (resources[url], None)))
+        def fetch(url, limit, etag=None):
+            if url not in resources:
+                raise FileNotFoundError(url)
+            return resources[url], None
+
+        self.assertTrue(scoped.refresh(self.fx.root, fetch))
 
     def lookup(self, request=None, **kwargs):
         return batch.lookup_batch(self.fx.root, [request or query()], **kwargs)
