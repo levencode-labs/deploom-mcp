@@ -95,14 +95,11 @@ def knowledge_status(root, *, legacy=False, scoped=False):
             else:
                 details["sourceSha256"] = edition["sourceSha256"]
                 try:
-                    module.read_freshness(db, edition, row[0])
+                    window = module.read_freshness(db, edition, row[0])
                     ids = set()
                     for bucket, descriptors in edition["buckets"].items():
                         for desc in descriptors:
-                            shard = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
-                            if shard is None:
-                                raise ValueError("Missing signed shard")
-                            for record in module.verified_shard(shard[0], desc, bucket):
+                            for record in module.read_shard(db, desc, bucket, window):
                                 if record["id"] in ids:
                                     raise ValueError("Duplicate record")
                                 ids.add(record["id"])

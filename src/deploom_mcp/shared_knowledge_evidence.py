@@ -199,7 +199,7 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
         if identity == expected and snapshot.get("freshness") == "NOT_TIME_BOUNDED":
             sibling = batch.scoped if snapshot_schema == 2 else batch.signed
             try:
-                sibling_snapshot, _ = batch.read_edition(root, (), sibling)
+                sibling_snapshot, _ = batch.read_edition(root, (package,), sibling)
             except knowledge_freshness.FreshnessError as exc:
                 return _result("snapshot-unavailable", snapshotSource="none", **exc.details())
             except (*batch.signed.ERRORS, TypeError, KeyError, UnicodeError, IndexError):

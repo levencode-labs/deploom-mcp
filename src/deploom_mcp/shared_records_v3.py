@@ -18,6 +18,10 @@ def verified_shard(raw, desc, bucket):
     return v2.verified_shard(raw, desc, bucket, require_scope=True)
 
 
+def read_shard(db, desc, bucket, window):
+    return v2.read_shard(db, desc, bucket, window, require_scope=True)
+
+
 def verified_index(raw, signature):
     return v2.verified_index(raw, signature, domain=DOMAIN, schema=SCHEMA)
 

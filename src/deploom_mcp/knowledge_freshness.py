@@ -18,6 +18,7 @@ MISSING = "KNOWLEDGE_FRESHNESS_MISSING"
 INVALID = "KNOWLEDGE_FRESHNESS_INVALID"
 EXPIRED = "KNOWLEDGE_FRESHNESS_EXPIRED"
 FUTURE = "KNOWLEDGE_FRESHNESS_NOT_YET_VALID"
+SHARD_UNAVAILABLE = "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE"
 
 
 class FreshnessError(ValueError):
@@ -27,7 +28,8 @@ class FreshnessError(ValueError):
         super().__init__(reason)
 
     def details(self):
-        states = {MISSING: "MISSING", INVALID: "INVALID", EXPIRED: "EXPIRED", FUTURE: "NOT_YET_VALID"}
+        states = {MISSING: "MISSING", INVALID: "INVALID", EXPIRED: "EXPIRED",
+                  FUTURE: "NOT_YET_VALID", SHARD_UNAVAILABLE: "FRESH"}
         return {"reason": self.reason, **_details(states[self.reason], self.statement)}
 
 

@@ -100,6 +100,19 @@ def verified_shard(raw, desc, bucket, *, require_scope=False):
     return data["records"]
 
 
+def read_shard(db, desc, bucket, window, *, require_scope=False):
+    try:
+        row = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
+        if row is None:
+            raise ValueError("Missing signed knowledge shard")
+        return verified_shard(row[0], desc, bucket, require_scope=require_scope)
+    except ERRORS as exc:
+        if freshness.is_bound(window):
+            raise freshness.FreshnessError(
+                freshness.SHARD_UNAVAILABLE, freshness.current(window, time.time())) from exc
+        raise
+
+
 def _read(db, *, domain=DOMAIN, schema=SCHEMA):
     row = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
     if not row:
@@ -251,16 +264,13 @@ def lookup(root, package, from_version, to_version, *, manager="npm", database=D
             if not old:
                 return None
             index = old[0]
-            read_freshness(db, index, old[1][0])
+            window = read_freshness(db, index, old[1][0])
             bucket = hashlib.sha256(package.encode("ascii")).hexdigest()[:2]
             result = {"ok": True, "authority": "ADVISORY_ONLY", "status": "no-matching-record",
                       "snapshotSource": "verified-pages", "snapshotSchema": schema,
                       "knowledge": [], "observations": [], "recipes": []}
             for desc in index["buckets"].get(bucket, []):
-                shard = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
-                if shard is None:
-                    raise ValueError("Missing knowledge shard")
-                for record in verified_shard(shard[0], desc, bucket, require_scope=schema == 3):
+                for record in read_shard(db, desc, bucket, window, require_scope=schema == 3):
                     strength = query_match(record, package, from_version, to_version, manager)
                     if strength:
                         result["knowledge"].append(projection(record, strength))

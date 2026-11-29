@@ -164,7 +164,7 @@ def compact_tool_payload(response, fits):
         return response
     result = {key: response[key] for key in ("ok", "status", "authority", "snapshotSource", "snapshotSchema",
               "snapshotRevision", "snapshotSha256", "sourceSha256", "queryCount", "requiresProjectVerification",
-              "projectObservation") if key in response}
+              "projectObservation", "reason", "freshness", "issuedAt", "expiresAt") if key in response}
     result.update(results=[], evidenceTool="get_shared_migration_evidence", detailLevel="summary")
     condition_sets = []
     for row in response["results"]:
@@ -347,7 +347,7 @@ def read_edition(root, packages, reader):
         if trusted is None:
             raise ValueError("Unverified edition")
         index = trusted[0]
-        reader.read_freshness(db, index, trusted[1][0])
+        window = reader.read_freshness(db, index, trusted[1][0])
         snapshot = {"schema": reader.SCHEMA, "revision": index["revision"],
                     "sha256": hashlib.sha256(trusted[1][0]).hexdigest(),
                     "sourceSha256": index["sourceSha256"]}
@@ -355,10 +355,7 @@ def read_edition(root, packages, reader):
         records, seen = [], set()
         for bucket in sorted(buckets):
             for descriptor in index["buckets"].get(bucket, []):
-                fragment = db.execute("SELECT data FROM shard WHERE path=?", (descriptor["path"],)).fetchone()
-                if fragment is None:
-                    raise ValueError("Local signed shard missing")
-                for record in reader.verified_shard(fragment[0], descriptor, bucket):
+                for record in reader.read_shard(db, descriptor, bucket, window):
                     if record["id"] in seen:
                         raise ValueError("Duplicate IDs in local shard")
                     seen.add(record["id"])

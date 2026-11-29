@@ -238,6 +238,50 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual("VERIFIED_SIGNED_WINDOW", diagnostic["sources"]["knowledgeV3"]["publicationFreshness"])
             self.assertIsNone(diagnostic["preferredKnowledgeSchema"])
 
+    def test_bounded_shard_failure_cannot_return_a_timeless_evidence_pin(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        self.assertEqual("found", shared_knowledge_evidence.lookup_evidence(root, **old_pin)["status"])
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        fresh_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+
+        for damage, sql, params in (
+                ("missing", "DELETE FROM shard WHERE path=?", (scoped.path,)),
+                ("corrupt", "UPDATE shard SET data=? WHERE path=?", (b"{}", scoped.path)),
+                ("unreadable", "DROP TABLE shard", ())):
+            with self.subTest(damage=damage):
+                self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+                good = shared_knowledge_evidence.lookup_evidence(root, **fresh_pin)
+                self.assertEqual(("found", "FRESH", 3), (good["status"], good["freshness"], good["snapshotSchema"]))
+                with closing(sqlite3.connect(root / scoped.v3.DB)) as db, db:
+                    db.execute(sql, params)
+                reason = "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE"
+                group = shared_knowledge_batch.lookup_batch(root, [QUERY])
+                self.assertNotIn("evidenceRequest", group["results"][0])
+                self.assertEqual([], group["results"][0]["knowledge"])
+                self.assertEqual(("snapshot-unavailable", reason, "FRESH"),
+                                 (group["status"], group.get("reason"), group["freshness"]))
+                compact = shared_knowledge_batch.compact_tool_payload(group, lambda result: "detailLevel" in result)
+                self.assertEqual(reason, compact.get("reason"))
+                single = shared_records.lookup(root, *POSITIONAL)
+                self.assertEqual(reason, single.get("reason"))
+                self.assertEqual([], single["knowledge"])
+                for request in (QUERY, fresh_pin, old_pin):
+                    detail = shared_knowledge_evidence.lookup_evidence(root, **request)
+                    self.assertEqual(reason, detail.get("reason"))
+                    self.assertEqual([], detail["knowledge"])
+                status = cache_status.status_all(root / "osv", root)
+                self.assertEqual(reason, status["sources"]["knowledgeV3"].get("reason"))
+                self.assertIsNone(status["preferredKnowledgeSchema"])
+
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        self.assertEqual("found", shared_knowledge_evidence.lookup_evidence(root, **fresh_pin)["status"])
+
     def test_authenticated_history_pins_equal_revision_when_current_index_is_lost(self):
         self.edition(71)
         self.publish()
