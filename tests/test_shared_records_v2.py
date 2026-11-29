@@ -1,5 +1,7 @@
 import hashlib
 import json
+import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -185,6 +187,104 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
         wrong_bucket = "ff" if self.bucket != "ff" else "ee"
         with self.assertRaises(ValueError):
             v2.verified_shard(self.shard, self.index["buckets"][self.bucket][0], wrong_bucket)
+
+    def test_stalled_shard_allows_concurrent_newer_activation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        started, resume = Event(), Event()
+        def suspended(url, limit):
+            if "/shards/" in url:
+                started.set()
+                if not resume.wait(8):
+                    raise TimeoutError("Concurrent writer did not complete")
+            return self.fetch(url, limit)
+
+        newer = dict(self.resources)
+        raw = encode(dict(self.index, revision=30))
+        newer[v2.BASE + "index.json"] = raw
+        newer[v2.BASE + "index.sig"] = self.key.sign(v2.DOMAIN + hashlib.sha256(raw).digest())
+        def next_edition(url, limit):
+            if url not in newer:
+                raise FileNotFoundError(url)
+            return newer[url], None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            older = pool.submit(v2.refresh, self.root, suspended)
+            try:
+                self.assertTrue(started.wait(4))
+                active = pool.submit(v2.refresh, self.root, next_edition)
+                self.assertTrue(active.result(timeout=4), "Writer blocked by another updater's network I/O")
+            finally:
+                resume.set()
+            self.assertFalse(older.result(timeout=4), "Slower stale writer replaced the newer edition")
+        with closing(sqlite3.connect(self.root / v2.DB)) as db:
+            self.assertEqual(v2._read(db)[0]["revision"], 30)
+
+    def test_cold_downloads_four_at_a_time_and_reuses_verified_shards_on_warm_refresh(self):
+        from threading import Barrier, Lock
+
+        descriptors, payloads = [], {}
+        for i in range(8):
+            record = dict(self.record, id=f"react-dom-bounded-{i}")
+            raw = encode({"schema": 2, "records": [record]})
+            digest = hashlib.sha256(raw).hexdigest()
+            path = f"shards/{self.bucket}/{digest}.json"
+            descriptors.append({"path": path, "sha256": digest, "bytes": len(raw), "records": 1})
+            payloads[v2.BASE + path] = raw
+        self.index.update(recordCount=8, buckets={self.bucket: descriptors})
+        self._update()
+        self.resources.update(payloads)
+        started = Barrier(4, timeout=5)
+        lock = Lock()
+        active = peak = count = 0
+        def fetch(url, limit):
+            nonlocal active, peak, count
+            if url not in payloads:
+                return self.fetch(url, limit)
+            with lock:
+                active += 1
+                count += 1
+                peak = max(peak, active)
+            try:
+                started.wait()
+                return self.fetch(url, limit)
+            finally:
+                with lock:
+                    active -= 1
+        self.assertTrue(v2.refresh(self.root, fetch))
+        self.assertEqual((peak, count), (4, 8))
+        self.assertTrue(v2.refresh(self.root, fetch))
+        self.assertEqual(count, 8)
+        self.assertEqual(len(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1")["knowledge"]), 8)
+
+    def test_background_shard_read_does_not_delay_process_exit(self):
+        import subprocess
+        import sys
+
+        script = """
+import sys
+from pathlib import Path
+from threading import Event, Thread
+sys.path[:0] = [str(Path('src').resolve()), str(Path('tests').resolve())]
+from test_shared_records_v2 import SharedKnowledgeV2Tests, v2
+f = SharedKnowledgeV2Tests()
+f.setUp()
+started = Event()
+def wait_for_shard(url, limit):
+    if '/shards/' in url:
+        started.set()
+        Event().wait(30)
+    return f.fetch(url, limit)
+Thread(target=v2.refresh, args=(f.root, wait_for_shard), daemon=True).start()
+assert started.wait(5)
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            import os
+            child = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+                                   env={**os.environ, "TEMP": temp, "TMP": temp, "TMPDIR": temp},
+                                   capture_output=True, text=True, timeout=10)
+            self.assertEqual(child.returncode, 0, child.stderr)
 
     def test_private_mode_has_no_external_fetches(self):
         with patch.dict("os.environ", {"DEPLOOM_MCP_LOCAL_CACHE_ONLY": "1"}):

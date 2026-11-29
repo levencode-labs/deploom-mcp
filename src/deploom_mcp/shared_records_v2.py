@@ -10,8 +10,10 @@ import re
 import sqlite3
 import time
 from contextlib import closing
+from concurrent.futures import Future
 from http.client import HTTPException
 from pathlib import Path
+from threading import Thread
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -169,6 +171,81 @@ def refresh_from_mirror(root, read, *, if_due=False, database=DB, domain=DOMAIN,
     return _refresh(root, read, if_due=if_due, database=database, domain=domain, schema=schema)
 
 
+def _check_successor(old, previous_pair, index, raw, statement):
+    if old and (index["revision"] < old[0]["revision"]
+                or index["revision"] == old[0]["revision"] and raw != old[1][0]):
+        raise ValueError("Signed revision rollback or substitution")
+    if previous_pair is None:
+        return
+    if statement is None:
+        raise freshness.FreshnessError(freshness.MISSING)
+    # A legacy process can update the index without advancing this proof.
+    try:
+        previous = freshness.verified(*previous_pair, index["schema"], public_key_file)
+    except freshness.FreshnessError:
+        if old is None or index["revision"] <= old[0]["revision"]:
+            raise
+    else:
+        if (statement["revision"] < previous["revision"]
+                or (statement["revision"] == previous["revision"]
+                    and statement["indexSha256"] != previous["indexSha256"])
+                or statement["issuedAt"] < previous["issuedAt"]):
+            raise freshness.FreshnessError(freshness.INVALID)
+
+
+def _prepare_shards(db, index, read):
+    shards, seen, missing = {}, set(), []
+    def retain(desc, payload, records):
+        for record in records:
+            identity = record["id"]
+            if identity in seen:
+                raise ValueError("Knowledge ID duplicated across shards")
+            seen.add(identity)
+        shards[desc["path"]] = payload
+
+    for bucket, descriptors in index["buckets"].items():
+        for desc in descriptors:
+            cached = db.execute("SELECT data FROM shard WHERE path=? AND length(data)=?",
+                                (desc["path"], desc["bytes"])).fetchone()
+            if cached is not None:
+                try:
+                    records = verified_shard(cached[0], desc, bucket, require_scope=index["schema"] == 3)
+                except ERRORS:
+                    pass
+                else:
+                    retain(desc, cached[0], records)
+                    continue
+            missing.append((bucket, desc))
+
+    if missing:
+        def download(entry):
+            bucket, desc = entry
+            payload = read(desc["path"], desc["bytes"])
+            return desc, payload, verified_shard(payload, desc, bucket, require_scope=index["schema"] == 3)
+
+        def fetch_one(entry, result):
+            try:
+                result.set_result(download(entry))
+            except BaseException as exc:
+                result.set_exception(exc)
+
+        for first in range(0, len(missing), 4):
+            pending = []
+            # Background refresh must never delay interpreter exit on an outstanding network read.
+            for entry in missing[first:first + 4]:
+                result = Future()
+                thread = Thread(target=fetch_one, args=(entry, result), daemon=True)
+                thread.start()
+                pending.append((thread, result))
+            for thread, _ in pending:
+                thread.join()
+            for _, result in pending:
+                retain(*result.result())
+    if len(seen) != index["recordCount"]:
+        raise ValueError("Incomplete knowledge edition")
+    return shards
+
+
 def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
     try:
         root = Path(root)
@@ -176,7 +253,7 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
         with closing(sqlite3.connect(root / database, timeout=60)) as db:
             _tables(db)
             db.commit()
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN")
             old = _read(db, domain=domain, schema=schema)
             previous_pair = freshness.stored_pair(db)
             if old and if_due and 0 <= time.time() - old[1][2] < 86400:
@@ -187,52 +264,22 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
                 else:
                     db.rollback()
                     return True
+            db.rollback()
             raw = read("index.json", INDEX_LIMIT)
             signature = read("index.sig", 64)
             index = verified_index(raw, signature, domain=domain, schema=schema)
-            if old and (index["revision"] < old[0]["revision"]
-                        or index["revision"] == old[0]["revision"] and raw != old[1][0]):
-                raise ValueError("Signed revision rollback or substitution")
             pair = freshness.fetch_pair(read, required=previous_pair is not None
                                         or index["revision"] >= freshness.MIN_REVISION)
             statement = verified_freshness(*pair, raw, index) if pair is not None else None
             freshness.current(statement, time.time())
-            if previous_pair is not None:
-                # A legacy process can update the index without advancing this proof.
-                try:
-                    previous = freshness.verified(*previous_pair, schema, public_key_file)
-                except freshness.FreshnessError:
-                    if old is None or index["revision"] <= old[0]["revision"]:
-                        raise
-                else:
-                    if (statement["revision"] < previous["revision"]
-                            or (statement["revision"] == previous["revision"]
-                                and statement["indexSha256"] != previous["indexSha256"])
-                            or statement["issuedAt"] < previous["issuedAt"]):
-                        raise freshness.FreshnessError(freshness.INVALID)
-            shards = {}
-            all_ids = set()
-            count = 0
-            for bucket, descriptors in index["buckets"].items():
-                for desc in descriptors:
-                    cached = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
-                    payload = cached[0] if cached is not None else None
-                    if payload is not None:
-                        try:
-                            records = verified_shard(payload, desc, bucket, require_scope=schema == 3)
-                        except ERRORS:
-                            payload = None
-                    if payload is None:
-                        payload = read(desc["path"], desc["bytes"])
-                        records = verified_shard(payload, desc, bucket, require_scope=schema == 3)
-                    for record in records:
-                        if record["id"] in all_ids:
-                            raise ValueError("Knowledge ID duplicated across shards")
-                        all_ids.add(record["id"])
-                    shards[desc["path"]] = payload
-                    count += len(records)
-            if count != index["recordCount"]:
-                raise ValueError("Incomplete knowledge edition")
+            _check_successor(old, previous_pair, index, raw, statement)
+            shards = _prepare_shards(db, index, read)
+            db.execute("BEGIN IMMEDIATE")
+            stored = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
+            latest_pair = freshness.stored_pair(db)
+            if stored != (old[1] if old else None) or latest_pair != previous_pair:
+                current = _read(db, domain=domain, schema=schema)
+                _check_successor(current, latest_pair, index, raw, statement)
             freshness.current(statement, time.time())
             if pair is not None:
                 db.execute("CREATE TABLE IF NOT EXISTS freshness "
