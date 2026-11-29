@@ -140,6 +140,17 @@ synthetic@^1:
 """)
         self.assert_blocked()
 
+    def test_whitespace_scopes_route_only_to_approved_registry(self):
+        self.write("package.json", {"dependencies": {"@company/synthetic": "1.0.0"}})
+        scopes = {"DEPLOOM_MCP_PRIVATE_SCOPES": "tools\t@CoMpAnY, @extra"}
+        self.assert_blocked(environ=scopes)
+        report, run = self.worker(registry=APPROVED, environ={
+            **scopes, "DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY": APPROVED,
+        })
+        self.assertEqual("NO_KNOWN_FINDINGS", report["security"]["verdict"], report)
+        self.assertEqual(2, run.call_count)
+        self.assertEqual(APPROVED, run.call_args.args[1][-1])
+
     def test_malformed_scope_blocks_even_public_only_inventory(self):
         self.assert_blocked("invalid-private-scopes", environ={"DEPLOOM_MCP_PRIVATE_SCOPES": "org,@@broken"})
 
