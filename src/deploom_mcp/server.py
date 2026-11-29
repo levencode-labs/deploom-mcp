@@ -170,26 +170,23 @@ def _state_dir() -> Path:
     return Path.home() / ".deploom-mcp"
 
 
-def _ensure_state_dir(state: Path) -> Path:
-    try:
-        state.mkdir(parents=True, exist_ok=True)
-        return state
-    except OSError:
-        if server.pilot_project is not None:
-            raise
-        # gettempdir() probes candidates by writing a file before the isolation guard.
-        configured = tempfile.tempdir
-        candidates = ([os.fsdecode(configured)] if configured is not None else
-                      [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")])
-        if configured is None:
-            if os.name == "nt":
-                candidates.append(str(Path.home() / "AppData" / "Local" / "Temp"))
-            else:
-                candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
-        for candidate in candidates:
-            if candidate and Path(candidate).is_absolute() and Path(candidate).is_dir():
-                return Path(candidate) / "deploom-mcp"
-        raise
+def _state_candidates(primary):
+    yield primary
+    if server.pilot_project is not None:
+        return
+    # gettempdir() probes candidates by writing a file before the isolation guard.
+    configured = tempfile.tempdir
+    if configured is not None:
+        candidates = [os.fsdecode(configured)]
+    else:
+        candidates = [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")]
+        if os.name == "nt":
+            candidates.append(str(Path.home() / "AppData" / "Local" / "Temp"))
+        else:
+            candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
+    for candidate in candidates:
+        if candidate and Path(candidate).is_absolute() and Path(candidate).is_dir():
+            yield Path(candidate) / "deploom-mcp"
 
 
 def _error(code: str, message: str, detail: Optional[Any] = None) -> Dict[str, Any]:
@@ -348,27 +345,29 @@ def _build_request(
             )
         out = str(candidate)
 
-    # All overlap validation passed: only now create managed directories (and
-    # resolve the permission fallback), so a rejected request writes nothing.
-    try:
-        state = _ensure_state_dir(state)
-    except OSError:
-        return _error("state-unavailable", "Could not access the configured pilot state directory"), None
-
-    # Permission failure may select a different root. Its existing children can also be links.
-    cache_dir = state / "registry-metadata-cache"
-    if resolve_output_outside(purl, state) is None or resolve_output_outside(purl, cache_dir) is None:
-        return _error("state-inside-project", "Managed state or registry cache overlaps the analysed project"), None
-    if out is None:
-        candidate = state / "artifacts" / f"run-{os.urandom(6).hex()}"
+    for selected in _state_candidates(state):
+        cache_dir = selected / "registry-metadata-cache"
+        if resolve_output_outside(purl, selected) is None or resolve_output_outside(purl, cache_dir) is None:
+            return _error("state-inside-project", "Managed state or registry cache overlaps the analysed project"), None
+        candidate = Path(out) if out else selected / "artifacts" / f"run-{os.urandom(6).hex()}"
         if resolve_output_outside(purl, candidate) is None:
             return _error("output-inside-project", "Managed output overlaps the analysed project"), None
+        try:
+            selected.mkdir(parents=True, exist_ok=True)
+            if out is None:
+                candidate.mkdir(parents=True, exist_ok=False)
+        except OSError:
+            continue
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            if selected != state:
+                continue
+            cache_dir = None
         out = str(candidate)
-
-    try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-    except OSError:  # pragma: no cover - fall back to an uncached cold run
-        cache_dir = None
+        break
+    else:
+        return _error("state-unavailable", "Could not create an isolated state directory"), None
 
     options = BlueprintOptions(
         registry=registry,

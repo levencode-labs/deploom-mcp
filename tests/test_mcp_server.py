@@ -248,6 +248,28 @@ class ManagedStateIsolationTests(unittest.TestCase):
         _create_dir_link(link, project)
         self._check_fallback(project, link)
 
+    def test_unwritable_external_temp_falls_back_to_the_next_safe_directory(self):
+        project = self._make_project()
+        first, second = self._tmp / "first-temp", self._tmp / "second-temp"
+        first.mkdir()
+        second.mkdir()
+        primary = self._tmp / "no-state"
+        primary.touch()
+        os.environ[self.STATE_ENV] = str(primary / "child")
+        mkdir = Path.mkdir
+        def checked(path, *args, **kwargs):
+            if path.is_relative_to(first):
+                raise PermissionError("read-only temp")
+            return mkdir(path, *args, **kwargs)
+        generator = ROOT / "tests/fixtures/fake_core/dependency_live_roadmap_generator.py"
+        with patch.dict(os.environ, {"TMPDIR": str(first), "TEMP": str(second),
+                                     "DEPLOOM_MCP_GENERATOR_PATH": str(generator)}), patch.object(
+                tempfile, "tempdir", None), patch.object(Path, "mkdir", checked):
+            result = get_upgrade_plan(project_path=str(project), output_dir=str(self._tmp / "out"))
+        self.assertTrue(result["ok"], result)
+        self.assertTrue((second / "deploom-mcp" / "registry-metadata-cache").is_dir())
+        self.assertFalse((first / "deploom-mcp").exists())
+
     def test_state_dir_inside_project_is_rejected_without_side_effects(self) -> None:
         proj = self._make_project()
         state = proj / "deploom-state"
