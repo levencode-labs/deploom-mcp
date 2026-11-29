@@ -174,10 +174,22 @@ def _ensure_state_dir(state: Path) -> Path:
     try:
         state.mkdir(parents=True, exist_ok=True)
         return state
-    except OSError:  # pragma: no cover - permission-dependent fallback
+    except OSError:
         if server.pilot_project is not None:
             raise
-        return Path(tempfile.gettempdir()) / "deploom-mcp"
+        # gettempdir() probes candidates by writing a file before the isolation guard.
+        configured = tempfile.tempdir
+        candidates = ([os.fsdecode(configured)] if configured is not None else
+                      [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")])
+        if configured is None:
+            if os.name == "nt":
+                candidates.append(str(Path.home() / "AppData" / "Local" / "Temp"))
+            else:
+                candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
+        for candidate in candidates:
+            if candidate and Path(candidate).is_absolute() and Path(candidate).is_dir():
+                return Path(candidate) / "deploom-mcp"
+        raise
 
 
 def _error(code: str, message: str, detail: Optional[Any] = None) -> Dict[str, Any]:

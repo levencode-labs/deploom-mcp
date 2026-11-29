@@ -231,7 +231,8 @@ class ManagedStateIsolationTests(unittest.TestCase):
         state_file.touch()
         os.environ[self.STATE_ENV] = str(state_file / "unwritable")
         before = _tree_snapshot(project)
-        with patch("deploom_mcp.server.tempfile.gettempdir", return_value=str(temp_root)):
+        with patch.dict(os.environ, {"TMPDIR": str(temp_root)}), patch.object(tempfile, "tempdir", None), patch.object(
+                tempfile, "gettempdir", side_effect=AssertionError("tempfile probes write to the selected directory")):
             result = get_upgrade_plan(project_path=str(project))
         self.assertFalse(result["ok"])
         self.assertEqual(before, _tree_snapshot(project))
