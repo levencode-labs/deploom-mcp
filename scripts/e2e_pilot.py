@@ -93,19 +93,9 @@ def prep_project(fixture: pathlib.Path, repo: pathlib.Path, python: str, out: pa
     skills_root = fixture / ".opencode" / "skills"
     run([python, str(INSTALLER), "--scope", "project", "--target", str(skills_root / BASE_NAME)],
         cwd=fixture, capture=True)
-    cfg = {
-        "mcp": {
-            "deploom": {
-                "type": "local",
-                "command": [python, "-m", "deploom_mcp"],
-                "enabled": True,
-                "environment": {
-                    "PYTHONPATH": str(repo / "src"),
-                    "DEPLOOM_MCP_GENERATOR_PATH": str(REAL_GENERATOR),
-                },
-            }
-        }
-    }
+    from install_skill import opencode_config
+    cfg = opencode_config(python, {"PYTHONPATH": str(repo / "src"),
+                                   "DEPLOOM_MCP_GENERATOR_PATH": str(REAL_GENERATOR)})
     (fixture / "opencode.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     run(["git", "add", ".opencode", "opencode.json"], cwd=fixture, capture=True)
     run(["git", "commit", "-m", "pilot scaffolding (skill + mcp config)"], cwd=fixture, capture=True)

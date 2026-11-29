@@ -14,6 +14,8 @@ OpenCode **V1 and V2 have different configuration shapes**. Check the installed 
 
 ### OpenCode V2 example
 
+The installed helper prints the V2 format with `deploom-install-skill --client opencode --print-mcp-config`. Add `--opencode-config-version 1` for a V1 client.
+
 Merge into the existing `mcp.servers` object (replace the path):
 
 ```jsonc
