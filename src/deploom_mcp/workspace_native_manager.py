@@ -101,13 +101,15 @@ def _environment(state, cache, manager):
     return env
 
 
-def _operation(node, env, evidence, preload, trial, label, argv, observations, budget):
+def _operation(node, env, evidence, preload, trial, label, argv, observations, budget, *, app=False):
     from verification_process_supervisor import run_supervised
 
     status = evidence / f"{label}.network"
     _require(not status.exists(), "NATIVE_OPERATION_ALREADY_ATTEMPTED")
     option_path = json.dumps(preload.as_posix(), ensure_ascii=False)
     scoped = {**env, "DEPLOOM_NATIVE_NETWORK_STATUS": str(status), "NODE_OPTIONS": f"--require={option_path}"}
+    if app:
+        argv = ["--permission", "--allow-fs-read=*", f"--allow-fs-write={status}", *argv]
     result = None
     try:
         result = run_supervised([str(node), *map(str, argv)], trial, base_env=scoped,
@@ -147,7 +149,7 @@ def _install_argv(manager, entry, cache):
             "--store-dir", cache, "--reporter=append-only"]
 
 
-def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, observations, budget):
+def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, observations, budget, *, held=None):
     manager = plan["manager"]
     evidence = state / phase
     evidence.mkdir()
@@ -156,8 +158,8 @@ def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, obse
     preload, probe = state / "network.cjs", state / "probe.cjs"
     loader = trial / ".pnp.cjs"
 
-    def call(label, argv):
-        result = _operation(node, env, evidence, preload, trial, label, argv, observations, budget)
+    def call(label, argv, *, app=False):
+        result = _operation(node, env, evidence, preload, trial, label, argv, observations, budget, app=app)
         guard()
         return result
 
@@ -170,6 +172,8 @@ def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, obse
         if loader_sha is not None:
             _require(_sha(_read(loader, trial, 16 * 1024 * 1024)) == loader_sha, "NATIVE_PNP_LOADER_DRIFT")
         nodes = verify_graph(graph, source["owners"], source["optionalPlatforms"], plan["platform"])
+        if held is not None:
+            _require(held_graph(nodes, plan["heldOwners"]) == held, "NATIVE_HELD_OWNER_DRIFT")
         _publish(evidence / f"{label}.json", graph)
         return {"graph": nodes, "loader": required, "loaderSha256": loader_sha}
 
@@ -184,7 +188,7 @@ def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, obse
         if run_checks:
             for index, check in enumerate(plan["checks"], start=1):
                 _read(trial / check[0], trial, 1024 * 1024)
-                result = call(f"{label}-app-{index}", [*startup, trial / check[0], *check[1:]])
+                result = call(f"{label}-app-{index}", [*startup, trial / check[0], *check[1:]], app=True)
                 _require(result.returncode == 0, "NATIVE_APP_CHECK_FAILED")
                 if loader_sha is not None:
                     _require(_sha(_read(loader, trial, 16 * 1024 * 1024)) == loader_sha, "NATIVE_PNP_LOADER_DRIFT")
@@ -267,11 +271,10 @@ def verify(args, budget):
                  "NATIVE_MANAGER_VERSION_UNSUPPORTED")
         old = _runtime(node, entry, local_cache, state, worktrees["before"], pristine["before"],
                        plan, original, "baseline", observations, budget)
-        new = _runtime(node, entry, local_cache, state, worktrees["after"], pristine["after"],
-                       plan, candidate, "candidate", observations, budget)
-        _require(tree_digest(local_cache, budget) == plan["cacheSha256"], "NATIVE_APPROVED_CACHE_DRIFT")
         closure = held_graph(old["graph"], plan["heldOwners"])
-        _require(held_graph(new["graph"], plan["heldOwners"]) == closure, "NATIVE_HELD_OWNER_DRIFT")
+        new = _runtime(node, entry, local_cache, state, worktrees["after"], pristine["after"],
+                       plan, candidate, "candidate", observations, budget, held=closure)
+        _require(tree_digest(local_cache, budget) == plan["cacheSha256"], "NATIVE_APPROVED_CACHE_DRIFT")
         _require(_file_sha(node) == plan["tools"]["nodeSha256"] and
                  tree_digest(local_bundle, budget) == plan["tools"]["managerTreeSha256"],
                  "NATIVE_TOOLCHAIN_APPROVAL_MISMATCH")
@@ -282,6 +285,7 @@ def verify(args, budget):
                    "cacheSha256": plan["cacheSha256"],
                    "heldGraphSha256": canonical_digest(closure), "physicalGraphSha256": canonical_digest(new["graph"]),
                    "heldPathCount": len(closure), "networkScope": "GUARDED_NODE_OPERATIONS",
+                   "appChildProcessesAuthorized": False,
                    "networkAttempts": sum(r["networkAttempts"] for r in observations),
                    "operations": observations}
     except KeyboardInterrupt:

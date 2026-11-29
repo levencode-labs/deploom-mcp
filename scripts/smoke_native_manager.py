@@ -32,6 +32,8 @@ if (process.argv[3] === 'wait') {
   require('node:net').connect(9, '127.0.0.1');
 } else {
   assert.equal(Boolean(process.versions.pnp), mode === 'yarn');
+  assert.throws(() => require('node:child_process').spawnSync(process.execPath, ['--version']),
+    {code: 'ERR_ACCESS_DENIED', permission: 'ChildProcess'});
   const React = require('react');
   assert.equal(require('react-dom').version, React.version);
   assert.equal(require('react-dom/server').renderToString(React.createElement('b', null, 'ok')), '<b>ok</b>');
@@ -187,7 +189,7 @@ def run(out, manager):
     evidence, approved, argv = request("approved", plan, after)
     receipt = native("approved-verify", *argv)
     assert receipt["status"] == "NATIVE_ISOLATED_PROFILE_OBSERVED" and receipt["networkAttempts"] == 0
-    assert receipt["heldPathCount"] == 2
+    assert receipt["heldPathCount"] == 2 and receipt["appChildProcessesAuthorized"] is False
     assert receipt["runtimeLoader"] == ("YARN_PNP_CJS" if manager == "yarn" else "PNPM_ISOLATED_VIRTUAL_STORE")
     if manager == "yarn":
         assert receipt["loaderSha256"] == sha256((evidence / "after-trial/.pnp.cjs").read_bytes()).hexdigest()
@@ -219,6 +221,7 @@ def run(out, manager):
         failed, failed_plan, args = request(label, build_plan(pin(label + "-pin", project)), project)
         refusal = native(label, *args, expected=1)
         assert refusal["status"] == "NATIVE_ISOLATED_PROFILE_UNPROVEN" and refusal["error"]["code"] in allowed, refusal
+        assert not any("-app-" in operation["step"] for operation in refusal["operations"])
         release(label + "-recover", "recover", failed, failed_plan)
 
     _, _, args = request("stale-source", plan, after)

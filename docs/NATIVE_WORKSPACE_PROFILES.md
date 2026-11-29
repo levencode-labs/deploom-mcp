@@ -53,8 +53,9 @@ install with the lifecycle scripts disabled. It re-observes physical
 workspace, dependency and peer bindings after app checks. Manager and
 approved Node commands use an offline preload that records guarded network
 attempts. A cache miss or a guarded network attempt leaves the attempt
-unproven. The checks are trusted host code and run under process-tree
-supervision, which establishes process ownership and cleanup.
+unproven. The checks are approved host code. Node runs them without child-process
+permission and grants write access for the network observation marker.
+Process-tree supervision establishes process ownership and cleanup.
 
 Delivery copies the checked source and lock into an absent sibling after a
 complete receipt and a second source bind. It delivers the source ready to
