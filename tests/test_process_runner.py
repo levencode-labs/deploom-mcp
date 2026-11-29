@@ -493,6 +493,22 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
         spawn.assert_not_called()
         self.assertNotEqual(result.returncode, 0)
 
+    def test_darwin_denied_group_signal_requires_no_live_members(self) -> None:
+        for member_state in ("Z+", "S"):
+            with self.subTest(member_state=member_state):
+                proc = Mock(pid=42)
+                observed = subprocess.CompletedProcess([], 0, stdout=f"42 {member_state}\n43 S\n")
+                with patch("deploom_mcp.process_runner.sys.platform", "darwin"), \
+                     patch("deploom_mcp.process_runner._parent_exited", return_value=True), \
+                     patch("deploom_mcp.process_runner.os.killpg", side_effect=PermissionError, create=True), \
+                     patch("deploom_mcp.process_runner.subprocess.run", return_value=observed):
+                    if member_state == "S":
+                        with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
+                            _stop_tree(proc, None, time.monotonic() + 2)
+                    else:
+                        _stop_tree(proc, None, time.monotonic() + 2)
+                proc.wait.assert_called_once()
+
     def test_unconfirmed_stop_has_explicit_error(self) -> None:
         proc = Mock()
         proc.wait.side_effect = subprocess.TimeoutExpired("fixture", 1)

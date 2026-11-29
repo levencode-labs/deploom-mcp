@@ -200,7 +200,7 @@ jobs:
           python scripts/smoke_wheel.py
       - name: Retain installed macOS arm64 user-path receipt
         if: matrix.python-version == '3.13'
-        uses: actions/upload-artifact@b7c566a772e6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: installed-user-path-macos-arm64-py3.13
           path: dist/stage-c-installed-user-path.json

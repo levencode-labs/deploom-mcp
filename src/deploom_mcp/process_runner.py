@@ -105,17 +105,36 @@ def _drain_available(streams) -> bool:
     return activity
 
 
+def _darwin_group_is_quiet(pgid: int) -> bool:
+    """Distinguish a zombie-only group from a denied signal to a live group."""
+    try:
+        snapshot = subprocess.run(
+            ["/bin/ps", "-A", "-o", "pgid=", "-o", "stat="],
+            env={"LC_ALL": "C"}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, encoding="ascii", timeout=1, check=True,
+        )
+        rows = [line.split() for line in snapshot.stdout.splitlines() if line.strip()]
+        return bool(rows) and all(len(row) == 2 and row[0].isdigit() for row in rows) and all(
+            int(group) != pgid or state.startswith("Z") for group, state in rows
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
     try:
         if job is None and owns_posix_group:
             try:
-                _parent_exited(proc)
+                parent_exited = _parent_exited(proc)
             except ChildProcessError as exc:
                 raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader reaped externally") from exc
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+            except PermissionError as exc:
+                if not (sys.platform == "darwin" and parent_exited and _darwin_group_is_quiet(proc.pid)):
+                    raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group stop failed") from exc
             except OSError as exc:
                 raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group stop failed") from exc
         elif job is not None and job.attached:
