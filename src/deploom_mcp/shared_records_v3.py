@@ -34,8 +34,8 @@ def refresh(root, fetch=v2.get, *, if_due=False):
     return v2.refresh(root, fetch, if_due=if_due, base=BASE, database=DB, domain=DOMAIN, schema=SCHEMA)
 
 
-def refresh_from_mirror(root, read, *, if_due=False):
-    return v2.refresh_from_mirror(root, read, if_due=if_due, database=DB, domain=DOMAIN, schema=SCHEMA)
+def refresh_from_mirror(root, read, *, if_due=False, parallel=False):
+    return v2.refresh_from_mirror(root, read, if_due=if_due, database=DB, domain=DOMAIN, schema=SCHEMA, parallel=parallel)
 
 
 def refresh_preferred(root, fetch=v2.get, *, if_due=False):
