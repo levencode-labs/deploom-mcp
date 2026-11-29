@@ -95,6 +95,10 @@ def load_plan(raw):
     return plan
 
 
+def _file_identity(info):
+    return info.st_mode, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def tree_digest(root, budget):
     """Bind ordinary manager or cache files, including native package layout."""
     tree = hashlib.sha256()
@@ -115,8 +119,12 @@ def tree_digest(root, budget):
             _require(stat.S_ISREG(info.st_mode) and file_count <= 16_384 and total <= 512 * 1024**2,
                      "NATIVE_TOOL_OR_CACHE_LIMIT")
             with path.open("rb") as stream:
+                _require(_file_identity(os.fstat(stream.fileno())) == _file_identity(info),
+                         "NATIVE_TOOL_OR_CACHE_CHANGED")
                 content_digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            _require(path.stat() == info, "NATIVE_TOOL_OR_CACHE_CHANGED")
+                _require(_file_identity(os.fstat(stream.fileno())) == _file_identity(info),
+                         "NATIVE_TOOL_OR_CACHE_CHANGED")
+            _require(_file_identity(path.lstat()) == _file_identity(info), "NATIVE_TOOL_OR_CACHE_CHANGED")
             rel = path.relative_to(root).as_posix()
             tree.update(rel.encode() + b"\0" + content_digest.encode() + b"\n")
     return tree.hexdigest()
@@ -230,7 +238,8 @@ def _yarn_lock(data, owners):
     for descriptor, row in data.items():
         if descriptor == "__metadata":
             continue
-        _require(isinstance(row, dict) and "resolution" in row and isinstance(row["resolution"], str), bad)
+        _require(isinstance(row, dict) and "resolution" in row and isinstance(row["resolution"], str)
+                 and all(_yarn_descriptor(part, owners) for part in descriptor.split(", ")), bad)
         resolution = row["resolution"]
         workspace = re.fullmatch(rf"({_NAME})@workspace:(.+)", resolution)
         if workspace:
@@ -243,6 +252,16 @@ def _yarn_lock(data, owners):
             all(_yarn_dependency(spec) for spec in row.get(section, {}).values())
             for section in (*SECTIONS,)), bad)
     _require(allowed_owners == owners, bad)
+
+
+def _yarn_descriptor(value, owners):
+    selected = re.fullmatch(rf"{_NAME}@(.+)", value)
+    if selected is None:
+        return False
+    spec = selected[1]
+    if spec.startswith("workspace:"):
+        return spec[10:] in owners or spec == "workspace:*"
+    return spec.startswith("npm:") and _yarn_dependency(spec)
 
 
 def _yarn_dependency(spec):

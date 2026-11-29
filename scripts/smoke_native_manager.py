@@ -17,6 +17,10 @@ from deploom_mcp.distribution import resolve_core_dir
 from deploom_mcp.workspace_manager_contract import PROFILES, REGISTRY, tree_digest
 from deploom_mcp.workspace_campaign import _Budget
 
+MANAGER_SRI = {
+    "pnpm": "sha512-Af+K5xtEGZA7ZcYPstydNM+LtuBtA73hEu8496NNaQTEJLpmvqXNzxKJAjC/OflYBHMUDtnJRv7zKLblI4o0Wg==",
+    "yarn": "sha512-r0AVfpKUXIbgajKFY0wWMZLwZou+CJmtqt+Y5LTimbPaA78srI0SnLJIS4ikPE1mv8YTPQ7mqRUdoDB7W+kDDA==",
+}
 APP = "apps/team/app"
 HELD = "packages/held"
 LIB = "packages/lib"
@@ -83,7 +87,7 @@ def run(out, manager):
                                                   "--registry", REGISTRY, "--pack-destination", manager_artifacts]))
     arch = manager_artifacts / row["filename"]
     actual = "sha512-" + base64.b64encode(sha512(arch.read_bytes()).digest()).decode("ascii")
-    assert dist["integrity"] == actual == row["integrity"]
+    assert dist["integrity"] == actual == row["integrity"] == MANAGER_SRI[manager]
     assert dist["tarball"] == f"{REGISTRY}/{package}/-/{package.rsplit('/', 1)[-1]}-{version}.tgz"
     (out / "manager-download-proof.json").write_bytes(dump({"package": package_spec, "integrity": actual}))
     with tarfile.open(arch) as archive:
@@ -184,7 +188,8 @@ def run(out, manager):
         assert receipt["loaderSha256"] == sha256((evidence / "after-trial/.pnp.cjs").read_bytes()).hexdigest()
     observations = receipt["operations"]
     assert [r["step"] for r in observations] == ["node-version", "manager-version", "clean-install", "clean-graph",
-        "clean-install", "clean-graph", "clean-app-1", "clean-app-2", "warm-install", "warm-graph", "warm-app-1", "warm-app-2"]
+        "clean-install", "clean-graph", "clean-app-1", "clean-app-2", "clean-app-graph",
+        "warm-install", "warm-graph", "warm-app-1", "warm-app-2", "warm-app-graph"]
     assert all(r["returnCode"] == 0 and r["networkPreloadReady"] and r["networkAttempts"] == 0 for r in observations)
 
     def release(label, mode, state=evidence, digest=approved, receipt_digest=receipt["receiptSha256"], expected=0):

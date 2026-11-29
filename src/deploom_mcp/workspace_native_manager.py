@@ -106,7 +106,8 @@ def _operation(node, env, evidence, preload, trial, label, argv, observations, b
 
     status = evidence / f"{label}.network"
     _require(not status.exists(), "NATIVE_OPERATION_ALREADY_ATTEMPTED")
-    scoped = {**env, "DEPLOOM_NATIVE_NETWORK_STATUS": str(status), "NODE_OPTIONS": f'--require="{preload}"'}
+    option_path = json.dumps(preload.as_posix(), ensure_ascii=False)
+    scoped = {**env, "DEPLOOM_NATIVE_NETWORK_STATUS": str(status), "NODE_OPTIONS": f"--require={option_path}"}
     result = None
     try:
         result = run_supervised([str(node), *map(str, argv)], trial, base_env=scoped,
@@ -160,6 +161,18 @@ def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, obse
         guard()
         return result
 
+    def observe_graph(label, startup, loader_sha):
+        result = call(label, [*startup, probe, manager, cache, json.dumps(source["owners"])])
+        _require(result.returncode == 0, "NATIVE_PHYSICAL_GRAPH_UNPROVEN")
+        graph = _json(result.stdout.encode())
+        required = "YARN_PNP_CJS" if manager == "yarn" else "PNPM_ISOLATED_VIRTUAL_STORE"
+        _require(graph["loader"] == required, "NATIVE_MANAGER_RUNTIME_UNPROVEN")
+        if loader_sha is not None:
+            _require(_sha(_read(loader, trial, 16 * 1024 * 1024)) == loader_sha, "NATIVE_PNP_LOADER_DRIFT")
+        nodes = verify_graph(graph, source["owners"], source["optionalPlatforms"], plan["platform"])
+        _publish(evidence / f"{label}.json", graph)
+        return {"graph": nodes, "loader": required, "loaderSha256": loader_sha}
+
     def observe(label, run_checks):
         result = call(label + "-install", _install_argv(manager, entry, cache))
         _require(result.returncode == 0, "NATIVE_FROZEN_INSTALL_FAILED")
@@ -167,13 +180,7 @@ def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, obse
         if manager == "yarn":
             loader_sha = _sha(_read(loader, trial, 16 * 1024 * 1024))
             startup = ["--require", loader]
-        result = call(label + "-graph", [*startup, probe, manager, cache, json.dumps(source["owners"])])
-        _require(result.returncode == 0, "NATIVE_PHYSICAL_GRAPH_UNPROVEN")
-        graph = _json(result.stdout.encode())
-        required_loader = "YARN_PNP_CJS" if manager == "yarn" else "PNPM_ISOLATED_VIRTUAL_STORE"
-        _require(graph["loader"] == required_loader, "NATIVE_MANAGER_RUNTIME_UNPROVEN")
-        nodes = verify_graph(graph, source["owners"], source["optionalPlatforms"], plan["platform"])
-        _publish(evidence / f"{label}-graph.json", graph)
+        installed = observe_graph(label + "-graph", startup, loader_sha)
         if run_checks:
             for index, check in enumerate(plan["checks"], start=1):
                 _read(trial / check[0], trial, 1024 * 1024)
@@ -181,7 +188,9 @@ def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, obse
                 _require(result.returncode == 0, "NATIVE_APP_CHECK_FAILED")
                 if loader_sha is not None:
                     _require(_sha(_read(loader, trial, 16 * 1024 * 1024)) == loader_sha, "NATIVE_PNP_LOADER_DRIFT")
-        return {"graph": nodes, "loader": required_loader, "loaderSha256": loader_sha}
+            _require(observe_graph(label + "-app-graph", startup, loader_sha) == installed,
+                     "NATIVE_APP_CHANGED_DEPENDENCY_GRAPH")
+        return installed
 
     guard()
     clean = observe("clean", phase == "candidate")
@@ -260,6 +269,7 @@ def verify(args, budget):
                        plan, original, "baseline", observations, budget)
         new = _runtime(node, entry, local_cache, state, worktrees["after"], pristine["after"],
                        plan, candidate, "candidate", observations, budget)
+        _require(tree_digest(local_cache, budget) == plan["cacheSha256"], "NATIVE_APPROVED_CACHE_DRIFT")
         closure = held_graph(old["graph"], plan["heldOwners"])
         _require(held_graph(new["graph"], plan["heldOwners"]) == closure, "NATIVE_HELD_OWNER_DRIFT")
         _require(_file_sha(node) == plan["tools"]["nodeSha256"] and
@@ -269,6 +279,7 @@ def verify(args, budget):
                    "planSha256": _sha(raw), "manager": manager, "managerVersion": PROFILES[manager][0],
                    "platform": plan["platform"], "runtimeLoader": new["loader"], "loaderSha256": new["loaderSha256"],
                    "before": plan["before"], "after": plan["after"], "tools": plan["tools"],
+                   "cacheSha256": plan["cacheSha256"],
                    "heldGraphSha256": canonical_digest(closure), "physicalGraphSha256": canonical_digest(new["graph"]),
                    "heldPathCount": len(closure), "networkAttempts": sum(r["networkAttempts"] for r in observations),
                    "operations": observations}

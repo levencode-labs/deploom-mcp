@@ -70,3 +70,14 @@ jobs:
             ${{ runner.temp }}/p04/*/*/*.network
             ${{ runner.temp }}/p04/*/*/*-graph.json
           if-no-files-found: warn
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: p04-inputs-${{ matrix.manager }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/p04/manager-package/*.tgz
+            ${{ runner.temp }}/p04/approved-cache
+            ${{ runner.temp }}/p04/baseline
+            ${{ runner.temp }}/p04/replacement
+          include-hidden-files: true
+          if-no-files-found: ignore
