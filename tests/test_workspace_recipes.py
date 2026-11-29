@@ -151,6 +151,56 @@ class TypedWorkspaceRecipeTests(unittest.TestCase):
                 recipe, = self.inspect(requested)["transitions"][0]["typedRecipes"]
                 self.assertEqual(recipe["status"], expected)
 
+    def test_jest_commonjs_observes_the_final_direct_environment_write(self):
+        requested = target("jest", "27.5.1", "28.1.3")
+        config = "module.exports = {testEnvironment: 'jsdom'}; "
+        controls = [
+            (config + "module.exports.testEnvironment = 'node';", "NOT_APPLICABLE"),
+            ("module.exports = {}; module.exports.testEnvironment = 'jsdom';", "APPLICABLE"),
+            (config + "module.exports.testEnvironment = environment;", "UNKNOWN"),
+            (config + "if (conditional) module.exports.testEnvironment = 'node';", "UNKNOWN"),
+            (config + "module.exports[key] = 'node';", "UNKNOWN"),
+            (config + "Object.assign(module.exports, {testEnvironment: 'node'});", "UNKNOWN"),
+            (config + "const exported = module.exports; exported.testEnvironment = 'node';", "UNKNOWN"),
+            ("module.exports.testEnvironment = 'node'; " + config, "UNKNOWN"),
+            (config + "{ const module = {exports: {}}; module.exports.testEnvironment = 'node'; }", "APPLICABLE"),
+        ]
+        for source, expected in controls:
+            with self.subTest(source=source):
+                self.write("jest.config.cjs", source)
+                recipe, = self.inspect(requested)["transitions"][0]["typedRecipes"]
+                self.assertEqual(recipe["status"], expected)
+
+    def test_vue_ssr_ignores_inline_type_only_markers(self):
+        requested = target("vue-router", "3.6.5", "4.5.1")
+        controls = [
+            ("import {type Renderer} from 'vue-server-renderer';", "NOT_APPLICABLE"),
+            ("export {type Renderer} from 'vue-server-renderer';", "NOT_APPLICABLE"),
+            ("import {type Renderer, createRenderer} from 'vue-server-renderer';", "APPLICABLE"),
+            ("import legacy, {type Renderer} from 'vue-server-renderer';", "APPLICABLE"),
+        ]
+        for renderer, expected in controls:
+            with self.subTest(renderer=renderer):
+                self.write("entry-server.ts", "import Router from 'vue-router'; " + renderer)
+                recipe, = self.inspect(requested)["transitions"][0]["typedRecipes"]
+                self.assertEqual(recipe["status"], expected)
+
+    def test_msw_awaited_literal_import_observes_stable_destructured_symbols(self):
+        requested = target("msw", "1.3.0", "2.13.4")
+        controls = [
+            ("const {rest} = await import('msw'); rest.get('/');", "APPLICABLE"),
+            ("const {rest: handlers} = (await (import('msw'))); handlers.get('/');", "APPLICABLE"),
+            ("const {http} = await import('msw'); http.get('/');", "NOT_APPLICABLE"),
+            ("let {rest} = await import('msw'); rest = local; rest.get('/');", "UNKNOWN"),
+            ("const {rest = local} = await import('msw'); rest.get('/');", "UNKNOWN"),
+            ("const {rest} = await import(packageName); rest.get('/');", "UNKNOWN"),
+        ]
+        for source, expected in controls:
+            with self.subTest(source=source):
+                self.write("handlers.mjs", source)
+                recipe, = self.inspect(requested)["transitions"][0]["typedRecipes"]
+                self.assertEqual(recipe["status"], expected)
+
     def test_negative_and_unknown_observations_remain_distinct(self):
         self.write("entry-client.js", "import Router from 'vue-router';")
         self.write("unrelated-server.ts", "import {createRenderer} from 'vue-server-renderer';")

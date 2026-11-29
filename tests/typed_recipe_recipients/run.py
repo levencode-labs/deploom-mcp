@@ -289,7 +289,11 @@ def run_case(args, out, receipt):
                     project_files(held, {"package.json": encode(held_manifest)})
                 else:
                     held_inputs = (after, new_lock) if case.held_lock == "after" else donor_inputs(fixture, recipe_id, case, "held")
-                    stage(held, held_inputs, case.before)
+                    if not case.held_sources.keys() <= case.after.keys():
+                        raise ValueError("held source overrides must be confined to repaired files")
+                    if case.held_sources:
+                        receipt["heldSourceOverrides"] = {path: sha(text.encode()) for path, text in case.held_sources.items()}
+                    stage(held, held_inputs, {**case.before, **case.held_sources})
                 run_arm(held, "held", case, out, receipt)
             if case.after:
                 stage(candidate, (after, new_lock), case.before)

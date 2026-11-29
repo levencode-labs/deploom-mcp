@@ -1,5 +1,5 @@
 """Reviewed source and complete check commands for independent recipient fixtures."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -13,6 +13,7 @@ class Case:
     held_failure: str
     alias_locks: bool = False
     held_lock: str = "after"
+    held_sources: dict[str, str] = field(default_factory=dict)
 
 
 NODE_TEST = (("node", "--test", "app.test.cjs"),)
@@ -20,6 +21,23 @@ NODE_TEST = (("node", "--test", "app.test.cjs"),)
 
 def module_app(old, new, checks):
     return {"app.cjs": old, "app.test.cjs": checks}, {"app.cjs": new}
+
+
+_VUE_SSR_V3 = """const {createSSRApp, h} = require('vue');
+const {RouterView, createMemoryHistory, createRouter, useRoute} = require('vue-router');
+const {renderToString} = require('vue/server-renderer');
+module.exports = async (url) => {
+  const router = createRouter({history: createMemoryHistory(), routes: [
+    {path: '/article/:id', component: {setup: () => () => h('main', useRoute().params.id)}},
+    {path: '/blocked', component: {setup: () => () => null}, beforeEnter() {throw new Error('denied');}},
+  ]});
+  router.onError(() => {});
+  const app = createSSRApp({render: () => h(RouterView)}).use(router);
+  await router.push(url);
+  await router.isReady();
+  return renderToString(app);
+};
+"""
 
 
 CASES = {
@@ -233,21 +251,7 @@ module.exports = async (url) => {
   return createRenderer().renderToString(app);
 };
 """,
-            """const {createSSRApp, h} = require('vue');
-const {RouterView, createMemoryHistory, createRouter, useRoute} = require('vue-router');
-const {renderToString} = require('vue/server-renderer');
-module.exports = async (url) => {
-  const router = createRouter({history: createMemoryHistory(), routes: [
-    {path: '/article/:id', component: {setup: () => () => h('main', useRoute().params.id)}},
-    {path: '/blocked', component: {setup: () => () => null}, beforeEnter() {throw new Error('denied');}},
-  ]});
-  router.onError(() => {});
-  const app = createSSRApp({render: () => h(RouterView)}).use(router);
-  await router.push(url);
-  await router.isReady();
-  return renderToString(app);
-};
-""",
+            _VUE_SSR_V3,
             """const assert = require('node:assert/strict');
 const test = require('node:test');
 test('SSR renders direct links and propagates failed navigation', async () => {
@@ -257,7 +261,12 @@ test('SSR renders direct links and propagates failed navigation', async () => {
 });
 """,
         ),
-        NODE_TEST, "Vue.use is not a function",
+        NODE_TEST, "router.onReady is not a function",
+        # Port the app shell for the held control and retain only the removed readiness call.
+        held_sources={"app.cjs": _VUE_SSR_V3.replace(
+            "await router.isReady();",
+            "await new Promise((resolve, reject) => router.onReady(resolve, reject));",
+        )},
     ),
     "vite8-vue-peer": Case(
         "vite", "5.0.10", "8.3.8",
