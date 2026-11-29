@@ -8,13 +8,20 @@ const dns = require('node:dns');
 const net = require('node:net');
 const dgram = require('node:dgram');
 const {syncBuiltinESMExports} = require('node:module');
+const status = process.env.DEPLOOM_NATIVE_MANAGER_NETWORK_STATUS;
 const marker = process.env.DEPLOOM_NATIVE_NETWORK_MARKER;
+if (!status && !marker) throw new Error('Missing native network observation channel');
 delete process.env.DEPLOOM_NATIVE_NETWORK_MARKER;
-const record = fs.writeSync.bind(fs, 1);
-record('\n' + marker + ':ready\n');
+const writeOutput = fs.writeSync.bind(fs, 1);
+const appendStatus = fs.appendFileSync.bind(fs, status);
+function record(event) {
+    if (status) appendStatus(event + '\n');
+    else writeOutput('\n' + marker + ':' + event + '\n');
+}
+record('ready');
 
 function deny() {
-    record('\n' + marker + ':denied\n');
+    record('denied');
     throw Object.assign(new Error('Network denied by native cache-only profile'),
                         {code: 'DEPLOOM_NATIVE_NETWORK_DENIED'});
 }

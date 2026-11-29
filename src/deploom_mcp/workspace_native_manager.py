@@ -114,9 +114,12 @@ def _operation(node, env, evidence, preload, trial, label, argv, observations, b
     option_path = json.dumps(preload.as_posix(), ensure_ascii=False)
     marker = f"DEPLOOM_NATIVE_{secrets.token_hex(16)}"
     ready, denied = f"\n{marker}:ready\n", f"\n{marker}:denied\n"
-    scoped = {**env, "DEPLOOM_NATIVE_NETWORK_MARKER": marker, "NODE_OPTIONS": f"--require={option_path}"}
+    scoped = {**env, "NODE_OPTIONS": f"--require={option_path}"}
     if app:
+        scoped["DEPLOOM_NATIVE_NETWORK_MARKER"] = marker
         argv = ["--permission", "--allow-fs-read=*", *argv]
+    else:
+        scoped["DEPLOOM_NATIVE_MANAGER_NETWORK_STATUS"] = str(status)
     pending = ""
     preloaded = False
 
@@ -135,7 +138,7 @@ def _operation(node, env, evidence, preload, trial, label, argv, observations, b
         result = run_supervised([str(node), *map(str, argv)], trial, base_env=scoped,
                                 timeout_seconds=budget.remaining(), max_output_bytes=4 * 1024 * 1024,
                                 require_guaranteed_tree=True, progress_label=f"Native workspace {label}",
-                                output_observer=record_startup)
+                                output_observer=record_startup if app else None)
     except (KeyboardInterrupt, subprocess.TimeoutExpired) as exc:
         result = exc
         raise
@@ -143,8 +146,12 @@ def _operation(node, env, evidence, preload, trial, label, argv, observations, b
         output = getattr(result, "stdout", "") or ""
         if isinstance(output, bytes):
             output = output.decode("utf-8", errors="replace")
-        attempts = output.count(denied)
-        output = output.replace(ready, "").replace(denied, "")
+        if app:
+            attempts = output.count(denied)
+            output = output.replace(ready, "").replace(denied, "")
+        else:
+            events = _read(status, evidence, 64 * 1024).splitlines() if status.is_file() else []
+            preloaded, attempts = b"ready" in events, events.count(b"denied")
         if isinstance(result, subprocess.CompletedProcess):
             result.stdout = output
         (evidence / f"{label}.log").write_text(output, encoding="utf-8")

@@ -55,8 +55,9 @@ workspace, dependency and peer bindings after app checks. Manager and
 approved Node commands use an offline preload that records guarded network
 attempts. A cache miss or a guarded network attempt leaves the attempt
 unproven. The checks are approved host code. Node denies filesystem writes and
-child-process permission for these checks. The parent records guarded calls
-from the process output. Use an OS-isolated environment for independent
+child-process permission for these checks. The parent records their guarded
+calls from process output. The trusted manager and its Node subprocesses use
+an inherited record even when child output is suppressed. Use an OS-isolated environment for independent
 network enforcement. Process-tree supervision establishes ownership and cleanup.
 
 Delivery verifies the staged copy against the approved source before atomically
