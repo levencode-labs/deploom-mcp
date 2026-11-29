@@ -23,6 +23,8 @@ The published wheel bundles the **exact pinned [Deploom Core](https://github.com
 
 When the scope is right, ask the agent to apply the agreed blueprint in your branch, verify the installation and peer dependencies, and run the project's usual checks. Review the manifest and lockfile diff, the installed version and the check results. Optionally ask for a vulnerability audit with unknown coverage called out.
 
+The published MCP 0.2.34 wheel contains Core 0.1.22 and Skill contract 2.0.33. Stage C tools and installed diagnostics described in this checkout require a later release.
+
 ## What you get
 
 - **Route discovery:** `get_project_capabilities` reads local project inputs and reports supported routes and missing host settings without network or command execution. It grants no execution authority.
