@@ -28,14 +28,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.release_ref || github.event.pull_request.head.sha || github.sha }}
           submodules: recursive
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
       - name: Install pinned source and packaging tools
@@ -56,7 +56,7 @@ jobs:
             --report "${{ runner.temp }}/p1-correctness.json"
       - name: Archive synthetic outcomes only (no raw logs or registry URLs)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: p1-deterministic-synthetic-evidence
           path: ${{ runner.temp }}/p1-correctness.json
@@ -65,7 +65,7 @@ jobs:
 
       - name: Preserve public test harness sources for offline failure reproduction
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: p1-public-harness-sources
           path: |
@@ -87,14 +87,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.release_ref || github.event.pull_request.head.sha || github.sha }}
           submodules: recursive
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
       - name: Install test runtime and build prerequisites
@@ -116,7 +116,7 @@ jobs:
           --snapshot-dir "${{ runner.temp }}/p2-chalk-frozen-baseline"
       - name: Archive public baseline + sanitized receipt only
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: p2-chalk-${{ matrix.os }}-receipt
           path: |
