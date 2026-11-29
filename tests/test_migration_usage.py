@@ -60,6 +60,23 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
              ('REQUIRE_LITERAL', 'defineConfig')},
         )
 
+    def test_commonjs_export_write_invalidates_repeated_requires_of_the_same_specifier(self):
+        self.write('repeat.cjs', """
+            const first = require('vite');
+            first.build = localImplementation;
+            const again = require('vite');
+            again.build();
+            const { build: buildAgain } = require('vite');
+            require('vite').build();
+            require('strip-json-comments').unrelated();
+        """)
+        result = self.inspect()
+        seen = {(row['specifier'], name) for row in result['observations']
+                for name in row.get('knownImportedSymbols', [])}
+        self.assertEqual(seen, {('strip-json-comments', 'unrelated')})
+        self.assertEqual(result['status'], 'UNKNOWN')
+        self.assertEqual(result['unusedControls'], [])
+
     def test_commonjs_does_not_attribute_mutated_bindings_or_write_targets(self):
         self.write('mutation.cjs', """
             let V = require('vite');
