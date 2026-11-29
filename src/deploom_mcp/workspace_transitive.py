@@ -164,22 +164,56 @@ def _held_and_target(before, after, plan, manifest_owners):
         _need(not any(rule.match(Version(version)) for rule in ranges), "TRANSITIVE_AFFECTED_VERSION_REMAINS")
         proof.append({"consumer": consumer, "beforePath": advisory["affectedPath"],
                       "afterPath": provider, "version": version})
+    proof.extend(_affected_owner_bindings(old_edges, new_edges, consumers, manifest_owners, advisory, ranges))
+    return {"bindings": proof, "heldPathCount": len(held)}
+
+
+def _affected_owner_bindings(old_edges, new_edges, consumers, owners, advisory, ranges):
+    from collections import defaultdict
+    from semantic_version import Version
+
+    target = advisory["affectedPath"]
+    target_edge = ("dependencies", advisory["dependency"])
     affected_parents = {path for path, _ in consumers}
-    for owner in sorted(manifest_owners):
-        owner_path = "" if owner == "." else owner
-        for declaration, (_, old_parent) in sorted(old_edges[owner_path].items()):
-            if not old_parent or old_parent[0] not in affected_parents:
+    reverse = defaultdict(set)
+    for consumer, edges in old_edges.items():
+        for _, provider in edges.values():
+            if provider:
+                reverse[provider[0]].add(consumer)
+    affected = set(affected_parents)
+    queue = list(affected)
+    while queue:
+        for consumer in reverse[queue.pop()] - affected:
+            affected.add(consumer)
+            queue.append(consumer)
+
+    proof = []
+    seen = set()
+    queue = [(owner, "" if owner == "." else owner, "" if owner == "." else owner)
+             for owner in sorted(owners, reverse=True)]
+    while queue:
+        owner, old, new = state = queue.pop()
+        if old not in affected or state in seen:
+            continue
+        _need(len(seen) < 4096, "TRANSITIVE_OWNER_CLOSURE_LIMIT")
+        seen.add(state)
+        for declaration, (_, old_provider) in sorted(old_edges[old].items()):
+            if not old_provider:
                 continue
-            edge = new_edges.get(owner_path, {}).get(declaration)
-            _need(edge is not None and edge[1] is not None, "TRANSITIVE_OWNER_PARENT_UNPROVEN")
-            new_parent = edge[1][0]
-            edge = new_edges.get(new_parent, {}).get(("dependencies", advisory["dependency"]))
+            terminal = old in affected_parents and declaration == target_edge and old_provider[0] == target
+            if not terminal and old_provider[0] not in affected:
+                continue
+            edge = new_edges.get(new, {}).get(declaration)
             _need(edge is not None and edge[1] is not None, "TRANSITIVE_OWNER_TARGET_BINDING_UNPROVEN")
             provider, version = edge[1]
-            _need(not any(rule.match(Version(version)) for rule in ranges), "TRANSITIVE_OWNER_AFFECTED_VERSION_REMAINS")
-            proof.append({"owner": owner, "declaration": list(declaration), "consumer": new_parent,
-                          "beforePath": advisory["affectedPath"], "afterPath": provider, "version": version})
-    return {"bindings": proof, "heldPathCount": len(held)}
+            if terminal:
+                _need(not any(rule.match(Version(version)) for rule in ranges),
+                      "TRANSITIVE_OWNER_AFFECTED_VERSION_REMAINS")
+                proof.append({"owner": owner, "declaration": list(declaration), "consumer": new,
+                              "beforePath": target, "afterPath": provider, "version": version})
+            else:
+                queue.append((owner, old_provider[0], provider))
+    return proof
 
 
 def _assignment(base, plan, changes):

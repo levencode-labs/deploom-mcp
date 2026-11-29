@@ -42,6 +42,32 @@ class TransitiveSourceAndClosureTests(unittest.TestCase):
         self.assertEqual({(binding["owner"], binding["version"]) for binding in proof["bindings"]
                           if "owner" in binding}, {(".", "2.0.0"), ("apps/app", "2.0.0")})
 
+    def test_changed_wrapper_does_not_keep_affected_leaf_on_relocated_branch(self):
+        plan = {"heldOwners": ["apps/held"], "advisory": {
+            "dependency": "leaf", "affectedPath": "node_modules/leaf", "ranges": ["<2.0.0"]}}
+        before = {
+            "": {"dependencies": {"parent": "1.0.0", "wrapper": "1.0.0"}},
+            "apps/held": {"version": "1.0.0"},
+            "node_modules/parent": {"version": "1.0.0", "dependencies": {"leaf": "1.0.0"}},
+            "node_modules/wrapper": {"version": "1.0.0", "dependencies": {"parent": "1.0.0"}},
+            "node_modules/leaf": {"version": "1.0.0"},
+        }
+        after = copy.deepcopy(before)
+        after[""]["dependencies"] = {"parent": "2.0.0", "wrapper": "2.0.0"}
+        after["node_modules/parent"] = {"version": "2.0.0", "dependencies": {"leaf": "2.0.0"}}
+        after["node_modules/wrapper"] = {"version": "2.0.0", "dependencies": {"parent": "1.0.0"}}
+        after["node_modules/leaf"] = {"version": "2.0.0"}
+        nested = "node_modules/wrapper/node_modules/parent"
+        after[nested] = {"version": "1.0.0", "dependencies": {"leaf": "1.0.0"}}
+        after["node_modules/wrapper/node_modules/leaf"] = {"version": "1.0.0"}
+        with self.assertRaisesRegex(GoalContractError, "TRANSITIVE_OWNER_AFFECTED_VERSION_REMAINS"):
+            _held_and_target(before, after, plan, {".", "apps/held"})
+        after[nested]["dependencies"]["leaf"] = "2.0.0"
+        after["node_modules/wrapper/node_modules/leaf"]["version"] = "2.0.0"
+        proof = _held_and_target(before, after, plan, {".", "apps/held"})
+        self.assertEqual({binding["consumer"] for binding in proof["bindings"] if "owner" in binding},
+                         {"node_modules/parent", nested})
+
     def test_source_approval_binds_exact_permitted_changes_and_no_other_files(self):
         from source_snapshot import capture_source_snapshot, source_snapshot_fingerprint
         from source_snapshot_storage import prefer_snapshot_parent
