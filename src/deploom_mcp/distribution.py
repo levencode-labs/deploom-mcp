@@ -10,6 +10,10 @@ import sys
 from pathlib import Path
 
 
+def supported_host_python(version: tuple[int, int]) -> bool:
+    return (3, 12) <= version < (3, 15)
+
+
 def _package_root() -> Path:
     return Path(__file__).resolve().parent
 
