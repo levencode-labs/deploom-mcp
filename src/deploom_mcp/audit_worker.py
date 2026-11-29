@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from deploom_mcp.audit_evidence import AuditError, normalize_audit
-from deploom_mcp.dependency_audit import LOCKS, checked_registry
+from deploom_mcp.dependency_audit import LOCKS, audit_private_scopes, checked_registry, is_corporate_registry_url
 from deploom_mcp.proxy_settings import native_proxy_environment
 
 MAX_FILE = 16 * 1024 * 1024
@@ -147,7 +147,7 @@ def validate_lock_paths(inputs: dict[str, bytes], manager: str, manifests: list[
     if manager == "npm":
         filename = "npm-shrinkwrap.json" if "npm-shrinkwrap.json" in inputs else "package-lock.json"
         lock = load_json(inputs[filename])
-        if lock.get("lockfileVersion") not in (1, 2, 3):
+        if type(lock.get("lockfileVersion")) is not int or lock["lockfileVersion"] not in (1, 2, 3):
             raise AuditError("unsupported-lock-format", "npm lockfile version must be 1, 2 or 3")
         for name, item in (lock.get("packages") or {}).items():
             if not isinstance(name, str) or not safe_relative(name) or not isinstance(item, dict):
@@ -175,6 +175,69 @@ def validate_lock_paths(inputs: dict[str, bytes], manager: str, manifests: list[
                 if safe_relative(target) and expected in manifests:
                     continue
             raise AuditError("unsupported-lock-protocol", "Berry audit supports registry and captured workspace locators only")
+
+
+def selected_private_scopes(inputs, manager, manifests, scopes, manual) -> set[str]:
+    """Classify names from the captured inputs before the native CLI can read them."""
+    selected: set[str] = set()
+    if not scopes:
+        return selected
+
+    def package(name, spec=""):
+        if not isinstance(name, str) or not isinstance(spec, str):
+            raise AuditError("invalid-audit-inventory", "dependency names and version selectors must be strings")
+        for identity in (name, manual._npm_alias_target(name, spec)):
+            scope = identity.partition("/")[0].lower()
+            if scope in scopes:
+                selected.add(scope)
+
+    def declarations(document):
+        if not isinstance(document, dict):
+            raise AuditError("invalid-audit-inventory", "dependency inventory must be a mapping")
+        if "name" in document:
+            package(document["name"])
+        for section in (*manual.AUDIT_ROOT_SECTIONS, "peerDependencies", "requires"):
+            if section in document:
+                dependencies = document[section]
+                if section == "requires" and isinstance(dependencies, bool):
+                    continue  # npm lockfile root marker
+                if not isinstance(dependencies, dict):
+                    raise AuditError("invalid-audit-inventory", "dependency section must be a mapping")
+                for name, spec in dependencies.items():
+                    if section == "dependencies" and isinstance(spec, dict):
+                        package(name, spec.get("version", ""))
+                        pending.append(spec)
+                    else:
+                        package(name, spec)
+
+    pending = [load_json(inputs[name]) for name in manifests]
+    if manager == "npm":
+        filename = "npm-shrinkwrap.json" if "npm-shrinkwrap.json" in inputs else "package-lock.json"
+        lock = load_json(inputs[filename])
+        pending.append(lock)
+        packages = lock.get("packages", {})
+        if not isinstance(packages, dict) or (lock["lockfileVersion"] != 1 and "packages" not in lock):
+            raise AuditError("invalid-audit-inventory", "npm lockfile package inventory must be a mapping")
+        for path, details in packages.items():
+            path = path.replace("\\", "/")
+            if "node_modules/" in path:
+                package(path.rsplit("node_modules/", 1)[1], details.get("version", ""))
+            pending.append(details)
+    elif manager == "yarn-berry":
+        # Check the actual package resolution as well as selectors and edges.
+        import yaml
+
+        for key, details in yaml.safe_load(inputs["yarn.lock"].decode("utf-8-sig")).items():
+            if key == "__metadata":
+                continue
+            package(*manual._yarn_selector_name_and_spec(details["resolution"]))
+            for selector in key.split(", "):
+                package(*manual._yarn_selector_name_and_spec(selector))
+            pending.append(details)
+
+    while pending:
+        declarations(pending.pop())
+    return selected
 
 
 def _digest(inputs: dict[str, bytes]) -> str:
@@ -274,7 +337,7 @@ class Runner:
 
 def configure(
     snapshot: Path, inputs: dict[str, bytes], runner: Runner, requested_registry: str | None, manager: str,
-    *, exact_candidate: bool = False,
+    *, exact_candidate: bool = False, private_scopes: frozenset[str] = frozenset(),
 ) -> tuple[str, str]:
     """Copy only declarative registry/TLS/auth settings; never Yarn code/plugins."""
     if exact_candidate and manager == "yarn-berry":
@@ -329,6 +392,12 @@ def configure(
     npm_lines: list[str] = []
     has_npm_scopes = False
     npm_registry = runner.env.get("npm_config_registry") or runner.env.get("NPM_CONFIG_REGISTRY")
+    for key, value in runner.env.items():
+        route_key = key.lower().removeprefix("npm_config_")
+        if (key.lower().startswith("npm_config_") and route_key.endswith(":registry")
+                and route_key.removesuffix(":registry") in private_scopes
+                and checked_registry(value) != requested_registry):
+            raise AuditError("private-audit-registry-conflict", "Private scope route differs from the selected audit registry")
     paths = [Path.home() / ".npmrc"]
     configured_user = os.environ.get("NPM_CONFIG_USERCONFIG") or os.environ.get("npm_config_userconfig")
     if configured_user:
@@ -346,6 +415,12 @@ def configure(
             key = key.lower() if not key.startswith("//") else key
             scoped = key.startswith("@") and key.endswith(":registry")
             has_npm_scopes |= scoped
+            if scoped and key.removesuffix(":registry") in private_scopes:
+                route = expand(value)
+                if route[:1] in {'"', "'"} and route[-1:] == route[:1]:
+                    route = route[1:-1]
+                if checked_registry(route) != requested_registry:
+                    raise AuditError("private-audit-registry-conflict", "Private scope route differs from the selected audit registry")
             permitted = key in ("registry", "always-auth", "cafile", "strict-ssl", "proxy", "https-proxy") or scoped or (key.startswith("//") and re.search(r":(_authToken|_auth|_password|username|always-auth)$", key))
             if permitted:
                 npm_lines.append(f"{key}={value}")
@@ -372,6 +447,16 @@ def configure(
         data = yaml.safe_load(raw.decode("utf-8-sig")) or {}
         if not isinstance(data, dict):
             raise AuditError("invalid-yarn-config", "Yarn configuration must be a mapping")
+        if manager == "yarn-berry" and private_scopes and "npmScopes" in data:
+            configured = data["npmScopes"]
+            if not isinstance(configured, dict):
+                raise AuditError("private-audit-registry-conflict", "Yarn private scope routes must be a mapping")
+            for name, settings in configured.items():
+                if not isinstance(name, str) or not isinstance(settings, dict):
+                    raise AuditError("private-audit-registry-conflict", "Yarn private scope routes must be a mapping")
+                if ("@" + name.removeprefix("@").lower() in private_scopes and "npmRegistryServer" in settings
+                        and checked_registry(expand(settings["npmRegistryServer"])) != requested_registry):
+                    raise AuditError("private-audit-registry-conflict", "Private scope route differs from the selected audit registry")
         for key in allowed & data.keys():
             yarn_config[key] = data[key]
     def auth_values(value, key=""):
@@ -393,7 +478,7 @@ def configure(
             match = re.search(r'(?m)^\s*registry\s+[\"\']?([^\s\"\']+)', inputs[".yarnrc"].decode("utf-8-sig"))
             if match:
                 registry = metadata_registry = expand(match[1])
-    scoped_audit = has_npm_scopes or (manager == "yarn-berry" and bool(yarn_config.get("npmScopes")))
+    scoped_audit = bool(private_scopes) or has_npm_scopes or (manager == "yarn-berry" and bool(yarn_config.get("npmScopes")))
     if scoped_audit or runner.env.get("DEPLOOM_AUDIT_COVERAGE_REGISTRY"):
         if scoped_audit:
             approved = checked_registry(runner.env.get("DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY"))
@@ -424,6 +509,16 @@ def configure(
         "YARN_CACHE_FOLDER": str(runner.private / "yarn-cache"),
         "COREPACK_ENABLE_NETWORK": "0", "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"})
     return registry, metadata_registry
+
+
+def arm_audit_guard(runner: Runner, registry: str, status: Path, coverage_registry: str | None) -> None:
+    guard = Path(__file__).with_name("standalone_audit_guard.cjs").resolve(strict=True)
+    runner.env.update({
+        "NODE_OPTIONS": "--require=" + json.dumps(str(guard), ensure_ascii=False),
+        "DEPLOOM_AUDIT_GUARD_REGISTRY": registry,
+        "DEPLOOM_AUDIT_GUARD_STATUS": str(status),
+        "DEPLOOM_AUDIT_GUARD_COVERAGE": "1" if coverage_registry is not None else "0",
+    })
 
 
 def execute(request: dict) -> dict:
@@ -462,6 +557,7 @@ def execute(request: dict) -> dict:
         if "candidateAuditEgressConfiguration" in request:
             report["candidateAudit"]["egressConfiguration"] = request["candidateAuditEgressConfiguration"]
     try:
+        scopes = audit_private_scopes(candidate=candidate is not None)
         inputs, manifests, issues = collect_inputs(root, project)
         report["sourceFiles"] = {k: digest_bytes(v) for k, v in inputs.items()}
         report["sourceInputSha256"] = _digest(inputs)
@@ -479,9 +575,36 @@ def execute(request: dict) -> dict:
             # Config is rebuilt from declarative allowlists below.
             if yarn_candidate or name not in (".npmrc", ".yarnrc", ".yarnrc.yml"):
                 path.write_bytes(raw)
+        private_scopes = selected_private_scopes(inputs, manager, manifests, scopes, manual)
+        classic_inventories = []
+        if manager == "yarn-classic" and scopes:
+            classic_lock = snapshot / "yarn.lock"
+            classic_inventories = [manual.canonical_yarn_inventory((snapshot / name).parent, lock_path=classic_lock)
+                                   for name in manifests]
+            private_scopes.update(
+                name.partition("/")[0].lower() for inventory in classic_inventories
+                for name, _ in inventory["pairs"] if name.partition("/")[0].lower() in scopes
+            )
+        if private_scopes:
+            approval = "DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY"
+            if candidate is not None:
+                approval = ("DEPLOOM_WORKSPACE_YARN_AUDIT_EGRESS_REGISTRY" if yarn_candidate
+                            else "DEPLOOM_WORKSPACE_NPM_AUDIT_EGRESS_REGISTRY")
+            approved = checked_registry(runner.env.get(approval))
+            if not approved or request["registry"] != approved or not is_corporate_registry_url(approved):
+                raise AuditError("private-audit-registry-not-approved",
+                                 "Private inventory requires an explicit, host-approved corporate HTTPS audit registry")
+            if candidate_policy is not None:
+                raise AuditError("private-audit-candidate-policy-unsupported",
+                                 "Private inventory cannot use separate candidate lag metadata requests")
         registry, metadata_registry = configure(
             snapshot, inputs, runner, request["registry"], manager, exact_candidate=candidate is not None,
+            private_scopes=frozenset(private_scopes),
         )
+        if private_scopes and candidate is not None:
+            if any(value for key, value in runner.env.items() if key.lower() in GUARDED_PROXY_ENV):
+                raise AuditError("standalone-audit-proxy-unsupported", "Native guarded audit requires a direct registry connection")
+            runner.scoped_audit_status = runner.private / "scoped-audit-status"
         if candidate is not None and (manager != request["packageManager"] or
                 digest_bytes(registry.encode("utf-8")) != candidate["registrySha256"]):
             raise AuditError("candidate-audit-registry-mismatch", "native audit must use the resolver registry")
@@ -556,8 +679,10 @@ def execute(request: dict) -> dict:
                 })
                 raise AuditError("classic-audit-selector-incomplete",
                                  "Yarn lock does not cover every captured declaration by exact selector")
-            inventories = [manual.canonical_yarn_inventory((snapshot / name).parent, lock_path=classic_lock)
-                           for name in manifests]
+            inventories = classic_inventories or [
+                manual.canonical_yarn_inventory((snapshot / name).parent, lock_path=classic_lock)
+                for name in manifests
+            ]
             inventory = {"pairs": sorted(set(tuple(p) for data in inventories for p in data["pairs"])),
                 "directPackages": sorted(set(p for data in inventories for p in data["directPackages"])),
                 "unresolvedEdges": sorted(set(p for data in inventories for p in data["unresolvedEdges"])),
@@ -583,7 +708,12 @@ def execute(request: dict) -> dict:
                     if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
                         raise AuditError("candidate-audit-cli-mismatch", "native executable differs from the resolver receipt")
             runner.yarn_candidate_launcher = launcher
+        if private_scopes and audit_guard_status is not None:
+            arm_audit_guard(runner, registry, audit_guard_status, coverage_registry)
         code, version, _ = runner.run([*launcher, "--version"], audit_cwd)
+        if (private_scopes and audit_guard_status is not None and audit_guard_status.is_file()
+                and audit_guard_status.read_text(encoding="ascii") == "denied"):
+            raise AuditError("standalone-audit-egress-denied", "Native executable attempted unapproved egress")
         check_candidate_snapshot()
         match = re.fullmatch(r"(\d+)\.\d+\.\d+(?:[-+][\w.-]+)?", version.strip())
         if code != 0 or not match or (executable == "npm" and int(match[1]) < 7) or (executable == "yarn" and int(match[1]) < 2):
@@ -602,14 +732,8 @@ def execute(request: dict) -> dict:
                 command.append("--legacy-peer-deps")
             if candidate is not None:
                 command.extend(("--workspaces=true", "--include-workspace-root=true", "--include=prod"))
-        if audit_guard_status is not None:
-            guard = Path(__file__).with_name("standalone_audit_guard.cjs").resolve(strict=True)
-            runner.env.update({
-                "NODE_OPTIONS": "--require=" + json.dumps(str(guard), ensure_ascii=False),
-                "DEPLOOM_AUDIT_GUARD_REGISTRY": registry,
-                "DEPLOOM_AUDIT_GUARD_STATUS": str(audit_guard_status),
-                "DEPLOOM_AUDIT_GUARD_COVERAGE": "1" if coverage_registry is not None else "0",
-            })
+        if audit_guard_status is not None and not private_scopes:
+            arm_audit_guard(runner, registry, audit_guard_status, coverage_registry)
         code, stdout, stderr = runner.run(command, audit_cwd)
         if audit_guard_status is not None:
             observed = audit_guard_status.read_text(encoding="ascii") if audit_guard_status.is_file() else ""

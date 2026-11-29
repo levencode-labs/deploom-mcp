@@ -50,9 +50,9 @@ function restrict(transport, protocol) {
             if (response.statusCode >= 300 && response.statusCode < 400) {
                 deny();
             } else if (!denied && !metadata) {
+                const successfulBulk = path === bulkPath && response.statusCode >= 200 && response.statusCode < 300;
+                bulkResponseSeen ||= successfulBulk;
                 if (requireCoverage) {
-                    const successfulBulk = path === bulkPath && response.statusCode >= 200 && response.statusCode < 300;
-                    bulkResponseSeen ||= successfulBulk;
                     coverageMissing ||= !successfulBulk || response.headers['x-deploom-advisory-coverage'] !== 'complete-v1';
                 }
                 fs.writeFileSync(statusFile, coverageMissing ? 'coverage-missing' : 'observed');
