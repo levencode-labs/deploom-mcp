@@ -149,6 +149,9 @@ def _held_and_target(before, after, plan):
 
     advisory = plan["advisory"]
     consumers, ranges = _finding(before, advisory)
+    occupied = after.get(advisory["affectedPath"])
+    _need(occupied is None or not any(rule.match(Version(occupied["version"])) for rule in ranges),
+          "TRANSITIVE_AFFECTED_INSTANCE_REMAINS")
     old_edges, new_edges = _edge_rows(before), _edge_rows(after)
     held = _closure(before, old_edges, plan["heldOwners"])
     changed = sorted(path for path in held if before[path] != after.get(path) or old_edges[path] != new_edges.get(path))
@@ -480,7 +483,8 @@ def _row(kind, root, base, original, plan, cache, budget):
     native = _native(start, plan, changes, path / "native", cache, budget)
     if native["status"] != "RESOLUTION_PASSED":
         keys = ("status", "code", "phase", "conflictCount", "heldConflicts", "heldConflict",
-                "consumer", "peer", "requiredRange", "providerPath", "providerVersion", "path", "declaration")
+                "consumer", "peer", "requiredRange", "providerPath", "providerVersion", "path", "declaration",
+                "npmExitCode", "attempts")
         return {"kind": kind, "verdict": "BLOCKED" if native["status"] == "RESOLUTION_FAILED" else "UNKNOWN",
                 "conflict": {key: native[key] for key in keys if key in native}}
     native_dir = _directory(Path(native["workspace"]))

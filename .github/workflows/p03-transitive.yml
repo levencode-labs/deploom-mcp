@@ -63,4 +63,5 @@ jobs:
             ${{ runner.temp }}/p03/*/*/execution.json
             ${{ runner.temp }}/p03/*/*/verification.json
             ${{ runner.temp }}/p03/*/*/resolver/receipt.json
+            ${{ runner.temp }}/p03/policy-and-peer-control/cohort/native/workspace-npm-*/npm-resolution.log
           if-no-files-found: warn
