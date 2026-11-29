@@ -1,0 +1,32 @@
+name: Frozen local comparison inputs
+on:
+  pull_request:
+    paths: ['benchmarks/local_agent_archives.py', '.github/workflows/local-comparison-inputs.yml']
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: levencode-labs/deploom-npm
+          ref: 720b0cd1d811b86fc57bb5ce30062844f02b8558
+          path: registered-npm
+          persist-credentials: false
+      - name: Verify preregistered identities and fetch original archives
+        run: |
+          set -eu
+          test "$(git hash-object tests/fixtures/react_workspace.json)" = 05ca0931e3e666bed1eec842be1cb05a6f63ebbe
+          test "$(git -C registered-npm rev-parse HEAD:fixtures/eslint9-recursive-ignore)" = 50cd10a0e24bdf851bf0ca29a0678340a5b76a15
+          python benchmarks/local_agent_archives.py tests/fixtures/react_workspace.json registered-npm/fixtures/eslint9-recursive-ignore/package-lock.json "$RUNNER_TEMP/frozen-inputs"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: local-comparison-frozen-archives
+          path: ${{ runner.temp }}/frozen-inputs
+          if-no-files-found: error
+          retention-days: 14
