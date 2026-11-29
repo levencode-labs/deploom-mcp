@@ -59,8 +59,23 @@ candidates, not proof that their combination works. For example, a jsdom 23 to
 31 query can include earlier VirtualConsole and ResourceLoader changes alongside
 the exact-pair canvas observation. Recipient conditions remain `UNKNOWN`.
 
-The batch reader and `projectImpact` retain up to eight distinct recommendations
-per query under the existing 64 KiB batch output cap. Identical kind, title,
+The batch reader returns up to eight distinct recommendations per query. It budgets
+32 KiB for the batch and gives each matching query a first recommendation before
+adding detail. The MCP tool also measures both text and structured JSON copies.
+When `detailLevel` is `summary`, each row identifies the recommended record,
+the signed source and its applicability. An indexed source uses the top-level
+`sourceCommits` array. A `contradictionSet` indexes the top-level
+`contradictedConditions` array. A summary still requires project verification.
+
+To fetch the pinned detail, call `get_shared_migration_evidence` with the row's
+package, versions, manager and `record_id` from the card's `recordId`. Use
+`evidenceRequest` when present. For the compact tool response, take
+`snapshot_schema`, `snapshot_revision` and `snapshot_sha256` from the row's
+camel-case snapshot fields or the corresponding batch fields. A private row
+supplies its own schema and digest and has a null revision. The full page
+contains conditions, actions, negative controls and fixture provenance.
+
+Identical kind, title,
 summary, conditions, actions and checks are grouped; source record counts and
 related IDs remain visible. `matchingRecordCount` counts matching receipts,
 `matchingCount` counts distinct recommendations, and `deduplicatedCount` records
