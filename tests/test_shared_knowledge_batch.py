@@ -88,6 +88,8 @@ class SignedBatchKnowledgeTests(unittest.TestCase):
         self.resources[signed.BASE + "index.sig"] = sig
 
         def fetch(url, limit, etag=None):
+            if url in (signed.BASE + "freshness.json", signed.BASE + "freshness.sig"):
+                raise FileNotFoundError(url)
             self.assertIn(url, self.resources)
             self.assertLessEqual(len(self.resources[url]), limit)
             return self.resources[url], None
