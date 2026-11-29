@@ -329,12 +329,15 @@ def _resolve_cohort(base, artifacts, plan, cohort, cache, budget, *, strict_dead
         _require((_sha(config) if config is not None else None) == expected_npmrc_sha256,
                  "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT")
     remaining = budget.remaining()
+    deadline_options = {}
     if strict_deadline:
         _require(remaining >= 1, "CAMPAIGN_DEADLINE_EXCEEDED")
+        deadline_options["deadline_monotonic"] = budget.deadline
     return run_workspace_npm_preflight(
         manifests, lock, assignment, mutable, artifacts=artifacts, cache=cache,
         registry=plan["registry"], timeout_seconds=max(1, min(60, int(remaining))),
         immutable_instances=frozenset(plan.get("immutableInstances", [])), root_npmrc=config,
+        **deadline_options,
     )
 
 

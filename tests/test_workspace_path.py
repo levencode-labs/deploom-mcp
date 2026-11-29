@@ -1,7 +1,8 @@
 from contextlib import contextmanager, nullcontext
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -144,6 +145,47 @@ class WorkspacePathTests(unittest.TestCase):
             # The existing P01 entry keeps its whole-second minimum.
             workspace_campaign._resolve_cohort(self.root, self.root, campaign, self.bridge["cohort"], self.root, budget)
             self.assertEqual(native.call_args.kwargs["timeout_seconds"], 1)
+            self.assertNotIn("deadline_monotonic", native.call_args.kwargs)
+
+    def test_core_setup_cannot_restart_the_workspace_path_deadline(self):
+        path._core()
+        campaign = {**self.campaign, "registry": "https://registry.npmjs.org"}
+        projects = {".": {"workspaces": ["apps/*"]}, "apps/tools": {"name": "tools", "version": "1.0.0"}}
+        manifests = {owner: json.dumps(manifest).encode() for owner, manifest in projects.items()}
+        lock = {"lockfileVersion": 3, "packages": {"": projects["."], "apps/tools": projects["apps/tools"]}}
+        inputs = (manifests, json.dumps(lock).encode(), {}, frozenset(), None)
+        controls = (
+            (102.3, 0, ("BUDGET_EXHAUSTED", "MAX_SECONDS")),
+            (101.2, 0, ("BUDGET_EXHAUSTED", "MAX_SECONDS")),
+            (100.9, 1, ("UNKNOWN", "REACHABLE_EDGE_UNPROVEN")),
+        )
+        for after_hashing, launches, expected in controls:
+            with self.subTest(after_hashing=after_hashing), TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                now = 100.0
+
+                def digest(stream, name):
+                    nonlocal now
+                    now = after_hashing
+                    return file_digest(stream, name)
+
+                with (
+                    patch.object(workspace_campaign.time, "monotonic", side_effect=lambda: now),
+                    patch.object(workspace_campaign, "observe_npm_workspace", return_value=inputs),
+                    patch("workspace_npm_preflight._workspace_npm_command", return_value=[__file__, __file__]),
+                    patch("workspace_npm_preflight.hashlib.file_digest", side_effect=digest),
+                    patch("workspace_npm_preflight.run_supervised", side_effect=subprocess.TimeoutExpired(["npm"], 1)) as native,
+                ):
+                    budget = path._Budget(2)
+                    now = 100.9
+                    result = path._search(self.start, root, campaign, {"old": [self.bridge]}, ["."], "goal",
+                                          self.limits, root / "scratch", root / "cache", budget)
+
+                self.assertEqual(native.call_count, launches)
+                self.assertEqual((result["status"], result["reason"]), expected)
+                self.assertNotIn("campaignPlan", result)
+                if launches:
+                    self.assertEqual(result["edges"][0]["reason"], "RESOLVER_TIMEOUT")
 
     def test_search_cannot_spend_native_budget_with_less_than_a_second(self):
         with patch.object(path, "_probe") as probe:

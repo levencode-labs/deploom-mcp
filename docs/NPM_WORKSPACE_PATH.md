@@ -24,7 +24,7 @@ The graph can give the same owner/package several exact versions on successive e
 
 A state includes the resolved lock, exact manifests, root .npmrc identity or its absence, and the sequence of authorized source hashes. A recipe edge checks its preimage before running npm. It carries the approved postimage hash forward for subsequent edges. The actual postimage files are inputs to P01. A recipe hash match does not verify application behavior.
 
-The native invocation budget reserves two launches per probed edge for npm resolution and its peer observer. The report gives a conservative upper bound. Search skips native resolution with less than one second remaining. Expiry during final hashing or scratch cleanup also yields BUDGET_EXHAUSTED. The objective is minimum declared cost among proven edges examined within the supplied graph and limits.
+The native invocation budget reserves two launches per probed edge for npm resolution and its peer observer. The report gives a conservative upper bound. Core checks the same monotonic deadline just before dispatching npm resolution and its peer observer. Both launches require at least one second of search budget. Expiry during final hashing or scratch cleanup also yields BUDGET_EXHAUSTED. The objective is minimum declared cost among proven edges examined within the supplied graph and limits.
 
 ## Read the result
 

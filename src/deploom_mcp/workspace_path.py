@@ -197,6 +197,8 @@ def _probe(current, edge, campaign, scratch, cache, budget, repairs):
     outcome = _resolve_cohort(current.project, scratch, campaign, edge["cohort"], cache, budget,
                               strict_deadline=True, expected_npmrc_sha256=current.npmrc_sha256)
     code, status = outcome["code"], outcome["status"]
+    if code == "RESOLVER_TIMEOUT":
+        _require(budget.remaining() >= 1, "CAMPAIGN_DEADLINE_EXCEEDED")
     if status not in {"RESOLUTION_PASSED", "RESOLUTION_FAILED"}:
         return "UNKNOWN", code, None, {}
     if not outcome.get("workspace"):
