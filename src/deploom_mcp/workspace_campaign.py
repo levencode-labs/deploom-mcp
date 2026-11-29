@@ -294,7 +294,11 @@ def _cache(args, root, state):
     return cache
 
 
-def _native_resolver(base, attempt, state, cohort, cache, budget):
+_UNBOUND_NPMRC = object()
+
+
+def _resolve_cohort(base, artifacts, plan, cohort, cache, budget, *, strict_deadline=False,
+                    expected_npmrc_sha256=_UNBOUND_NPMRC):
     from resolution_inventory import npm_lock_resolved_instance
     from workspace_npm_obligations import supported_workspace_npmrc
     from workspace_npm_preflight import run_workspace_npm_preflight
@@ -321,12 +325,25 @@ def _native_resolver(base, attempt, state, cohort, cache, budget):
         return manifests, inputs["package-lock.json"], assignment, frozenset(changes), configs.get(".npmrc")
 
     manifests, lock, assignment, mutable, config = observe_npm_workspace(base, plan_snapshot=preflight)
-    plan = state["plan"]
-    result = run_workspace_npm_preflight(
-        manifests, lock, assignment, mutable, artifacts=attempt / "native", cache=cache,
-        registry=plan["registry"], timeout_seconds=max(1, min(60, int(budget.remaining()))),
+    if expected_npmrc_sha256 is not _UNBOUND_NPMRC:
+        _require((_sha(config) if config is not None else None) == expected_npmrc_sha256,
+                 "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT")
+    remaining = budget.remaining()
+    deadline_options = {}
+    if strict_deadline:
+        _require(remaining >= 1, "CAMPAIGN_DEADLINE_EXCEEDED")
+        deadline_options["deadline_monotonic"] = budget.deadline
+    return run_workspace_npm_preflight(
+        manifests, lock, assignment, mutable, artifacts=artifacts, cache=cache,
+        registry=plan["registry"], timeout_seconds=max(1, min(60, int(remaining))),
         immutable_instances=frozenset(plan.get("immutableInstances", [])), root_npmrc=config,
+        **deadline_options,
     )
+
+
+
+def _native_resolver(base, attempt, state, cohort, cache, budget):
+    result = _resolve_cohort(base, attempt / "native", state["plan"], cohort, cache, budget)
     _require(result["status"] == "RESOLUTION_PASSED", result["code"])
     directory = _plain_under(Path(result["workspace"]), attempt / "native")
     directory.rename(attempt / "resolver")
