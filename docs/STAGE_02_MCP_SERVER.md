@@ -79,8 +79,10 @@ can end without a final `DRAFT_READY` plan must not be confused:
   `partial.replanRequired=true`.
 * **Client cancellation (interrupt)** — the client abandons the request (the
   MCP SDK's per-request `read_timeout_seconds` sends `notifications/cancelled`).
-  On cancel, the boundary stops the invocation's Windows Job Object or POSIX
-  process group and drains its output, even if the direct child has exited.
+  On cancel, the boundary drains output and waits for the Windows Job Object
+  or Linux subreaper to confirm cleanup, even if the direct child has exited.
+  Other POSIX hosts use the invocation's process group for planning. Proof
+  routes requiring whole-tree ownership refuse this group-only profile.
   If cleanup cannot be confirmed, the runner raises
   `PROCESS_TREE_STOP_UNCONFIRMED`. A client interrupt does **not** manufacture
   a `DRAFT_PARTIAL` plan: a partial

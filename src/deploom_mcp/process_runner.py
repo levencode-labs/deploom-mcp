@@ -4,7 +4,7 @@
 Both the synchronous CLI/unit path and the asynchronous MCP path run the
 planner through this module so every caller gets the same guarantees:
 
-* the owned Windows Job or POSIX process group is stopped before returning;
+* Windows Jobs and Linux subreapers confirm descendant cleanup before returning;
 * stdout/stderr are captured with a hard memory budget (tail kept, overflow
   discarded) so a noisy child can never exhaust the host;
 * a timeout is reported explicitly (``timed_out``) and never surfaces as a
@@ -20,10 +20,13 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict, List, Optional
 
 _DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024
+
+
+def supports_owned_process_tree() -> bool:
+    return os.name == "nt" or sys.platform == "linux"
 
 
 @dataclass(frozen=True)
@@ -102,20 +105,6 @@ def _drain_available(streams) -> bool:
     return activity
 
 
-def _linux_group_alive(pgid: int) -> bool:
-    proc_root = Path("/proc")
-    for entry in proc_root.iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            fields = (entry / "stat").read_bytes().rpartition(b")")[2].split()
-        except (FileNotFoundError, ProcessLookupError, PermissionError):
-            continue
-        if len(fields) >= 3 and int(fields[2]) == pgid and fields[0] not in {b"Z", b"X"}:
-            return True
-    return False
-
-
 def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
     try:
         if job is None and owns_posix_group:
@@ -129,17 +118,6 @@ def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
                 pass
             except OSError as exc:
                 raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group stop failed") from exc
-            if sys.platform == "linux":
-                # Verify even descendants that do not hold our output pipes.
-                # The leader remains waitable, so this group ID cannot be recycled.
-                try:
-                    while _linux_group_alive(proc.pid):
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 0:
-                            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group still running")
-                        time.sleep(min(.05, remaining))
-                except OSError as exc:
-                    raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group observation failed") from exc
         elif job is not None and job.attached:
             try:
                 job.stop(deadline)
@@ -166,25 +144,36 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None,
     deadline = None if timeout is None else time.monotonic() + timeout
     proc = None
     job = None
+    linux_owner = None
+    returncode = None
     streams = []
     ready_to_drain = False
     owns_posix_group = True
     try:
-        if os.name == "nt":
+        launch_argv = argv
+        if sys.platform == "linux":
+            from ._linux_owned_process import LinuxOwnedProcess
+
+            linux_owner = LinuxOwnedProcess(argv)
+            kwargs = {"start_new_session": True, "env": env}
+            launch_argv = linux_owner.launch(kwargs)
+        elif os.name == "nt":
             from ._windows_job import WindowsJob
 
             job = WindowsJob()
-            kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW | 0x00000004}  # CREATE_SUSPENDED
+            kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW | 0x00000004, "env": env}  # CREATE_SUSPENDED
         else:
             # Probes launched by a private worker session leader stay within
             # that session's group so the worker's supervisor can stop them.
             owns_posix_group = not (inherit_worker_group and os.getpid() == os.getsid(0))
-            kwargs = {"start_new_session": owns_posix_group}
+            kwargs = {"start_new_session": owns_posix_group, "env": env}
         proc = subprocess.Popen(
-            argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+            launch_argv, cwd=cwd, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, **kwargs,
         )
-        if job is not None:
+        if linux_owner is not None:
+            linux_owner.attach()
+        elif job is not None:
             job.attach_and_resume(proc)
         streams = [(proc.stdout, out), (proc.stderr, err)]
         for stream, _ in streams:
@@ -203,7 +192,11 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None,
         try:
             if proc is not None:
                 cleanup_deadline = time.monotonic() + 5
-                _stop_tree(proc, job, cleanup_deadline, owns_posix_group=owns_posix_group)
+                if linux_owner is not None:
+                    returncode = linux_owner.finish(proc, cleanup_deadline)
+                else:
+                    _stop_tree(proc, job, cleanup_deadline, owns_posix_group=owns_posix_group)
+                    returncode = proc.returncode
                 if ready_to_drain:
                     while not all(stream.closed for stream, _ in streams):
                         remaining = cleanup_deadline - time.monotonic()
@@ -212,6 +205,8 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None,
                         if not _drain_available(streams):
                             time.sleep(min(.05, remaining))
         finally:
+            if linux_owner is not None:
+                linux_owner.close()
             if job is not None:
                 job.close()
             if proc is not None:
@@ -219,7 +214,7 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None,
                 proc.stderr.close()
 
     timed_out = deadline is not None and time.monotonic() >= deadline
-    return ProcessRun(proc.returncode, out.text(), err.text(), timed_out=timed_out)
+    return ProcessRun(returncode, out.text(), err.text(), timed_out=timed_out)
 
 
 def run_process(

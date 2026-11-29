@@ -132,6 +132,22 @@ class SupervisorTests(unittest.IsolatedAsyncioTestCase):
                        {'payload':self.payload(resultDigest='d'*64)},{'payload':self.payload(ok=1)}):
             with self.subTest(kwargs=kwargs),self.assertRaises(GoalContractError):await self.invoke(**kwargs)
 
+    async def test_unavailable_tree_ownership_rejects_before_spawn_or_grant_consumption(self):
+        with patch.object(process, "supports_owned_process_tree", return_value=False), \
+             patch.object(process, "run_process_async", new=AsyncMock()) as launch:
+            with self.assertRaises(GoalContractError) as caught:
+                await process.supervised_current_read(*self.ids, self.reg)
+        self.assertEqual(caught.exception.code, "PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
+        launch.assert_not_called()
+
+        with patch.object(parent, "_completed_replay", return_value=None), \
+             patch.object(parent, "supports_owned_process_tree", return_value=False), \
+             patch.object(parent, "load_final_grant") as grant:
+            result = await parent.apply_goal_candidate(*self.ids)
+        self.assertEqual(result["error"]["code"], "PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
+        self.assertFalse(result["fullAcceptance"])
+        grant.assert_not_called()
+
     async def test_expired_operation_rejects_before_spawn(self):
         with patch.object(process,'run_process_async',new=AsyncMock()) as launch:
             with self.assertRaises(GoalContractError):

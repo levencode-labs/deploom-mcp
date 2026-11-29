@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -300,26 +301,54 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
         cancel = asyncio.Event() if cooperative else None
         loop = asyncio.get_running_loop()
 
-        def wait_for_cancellation(proc, job, deadline, **kwargs):
+        def wait_for_cancellation():
             loop.call_soon_threadsafe(cleanup_entered.set)
+            if not release_cleanup.wait(3):
+                raise AssertionError("test did not release cleanup")
+
+        def stop_tree(proc, job, deadline, **kwargs):
             try:
-                if not release_cleanup.wait(3):
-                    raise AssertionError("test did not release cleanup")
+                wait_for_cancellation()
             finally:
                 _stop_tree(proc, job, deadline, **kwargs)
 
         with subprocess.Popen([sys.executable, "-c", SLEEP_CODE]) as control:
             try:
-                with patch("deploom_mcp.process_runner._stop_tree", side_effect=wait_for_cancellation):
+                with ExitStack() as stack:
+                    linux = sys.platform == "linux"
+                    if linux:
+                        from deploom_mcp._linux_owned_process import LinuxOwnedProcess
+                        finish = LinuxOwnedProcess.finish
+
+                        def finish_tree(owner, proc, deadline):
+                            wait_for_cancellation()
+                            return finish(owner, proc, deadline)
+
+                        stack.enter_context(patch.object(LinuxOwnedProcess, "finish", finish_tree))
+                    else:
+                        stack.enter_context(patch("deploom_mcp.process_runner._stop_tree", side_effect=stop_tree))
                     task = asyncio.create_task(self._run(EXITING_PARENT, cancel_event=cancel, args=(str(pidfile),)))
                     try:
                         await _await_tree_ready(pidfile, witness)
                         pid = int(pidfile.read_text(encoding="ascii"))
+                        if linux:
+                            metadata = json.loads(pidfile.with_suffix(".tree.json").read_text(encoding="ascii"))
+                            parent_fd, child_fd = (os.pidfd_open(p) for p in (metadata["parent"], pid))
+                            stack.callback(os.close, parent_fd)
+                            stack.callback(os.close, child_fd)
+                            parent_watch = select.poll()
+                            parent_watch.register(parent_fd, select.POLLIN)
+                            child_watch = select.poll()
+                            child_watch.register(child_fd, select.POLLIN)
+                            self.assertFalse(parent_watch.poll(0))
+                            self.assertFalse(child_watch.poll(0))
                         pidfile.with_suffix(".exit").touch()
                         await asyncio.wait_for(cleanup_entered.wait(), timeout=5)
                         if witness is not None:
                             self.assertFalse(witness.handles["parent"].alive())
                             self.assertTrue(witness.handles["child"].alive())
+                        elif linux:
+                            self.assertTrue(parent_watch.poll(0))
                         else:
                             metadata = json.loads(pidfile.with_suffix(".tree.json").read_text(encoding="ascii"))
                             if hasattr(os, "waitid"):
@@ -343,7 +372,13 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
                         else:
                             with self.assertRaises(asyncio.CancelledError):
                                 await asyncio.wait_for(task, timeout=10)
-                        self.assertFalse(_pid_alive(pid, witness))
+                        if linux:
+                            self.assertTrue(child_watch.poll(0))
+                        else:
+                            reaped = time.monotonic() + 3
+                            while witness is None and _pid_alive(pid) and time.monotonic() < reaped:
+                                await asyncio.sleep(.05)
+                            self.assertFalse(_pid_alive(pid, witness))
                         self.assertIsNone(control.poll(), "unrelated child must stay alive")
                     finally:
                         release_cleanup.set()
@@ -397,6 +432,38 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("worker still running", result.stdout)
 
+    @unittest.skipUnless(sys.platform == "linux" and hasattr(os, "pidfd_open"), "requires Linux pidfds")
+    async def test_independent_session_is_reaped_after_parent_exit(self) -> None:
+        pidfile = self._tmp / "detached.pid"
+        code = EXITING_PARENT.replace(
+            "p = subprocess.Popen([me, '-c', 'import time; time.sleep(120)'])",
+            "p = subprocess.Popen([me, '-c', 'import time; time.sleep(8)'], "
+            "start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)",
+        )
+        _watch_tree(self, pidfile)
+        task = asyncio.create_task(self._run(code, args=(str(pidfile),)))
+        pidfd = None
+        try:
+            await _await_tree_ready(pidfile, None)
+            metadata = json.loads(pidfile.with_suffix(".tree.json").read_text(encoding="ascii"))
+            child, parent = metadata["child"], metadata["parent"]
+            pidfd = os.pidfd_open(child)
+            watcher = select.poll()
+            watcher.register(pidfd, select.POLLIN)
+            self.assertFalse(watcher.poll(0))
+            self.assertEqual(os.getsid(child), child)
+            self.assertNotEqual(os.getsid(parent), child)
+            pidfile.with_suffix(".exit").touch()
+            result = await asyncio.wait_for(task, timeout=8)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(watcher.poll(0), "successful return requires the detached child to exit")
+        finally:
+            if pidfd is not None:
+                if not watcher.poll(0):
+                    signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                os.close(pidfd)
+            await _close_fixture_task(task)
+
     async def test_task_cancellation_while_worker_is_queued_does_not_spawn(self) -> None:
         queued = asyncio.Event()
 
@@ -433,15 +500,26 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
             _stop_tree(proc, job, time.monotonic() + 1)
 
-    @unittest.skipUnless(sys.platform == "linux", "requires Linux process observation")
-    def test_unconfirmed_group_observation_still_reaps_parent(self) -> None:
-        proc = Mock(pid=42)
-        with patch("deploom_mcp.process_runner._parent_exited"), \
-             patch("deploom_mcp.process_runner.os.killpg"), \
-             patch("deploom_mcp.process_runner._linux_group_alive", side_effect=OSError):
-            with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
-                _stop_tree(proc, None, time.monotonic() + 1)
-        proc.wait.assert_called_once()
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux subreaper")
+    async def test_unavailable_linux_backend_rejects_before_spawn(self) -> None:
+        with patch("deploom_mcp._linux_owned_process.os.memfd_create", side_effect=OSError), \
+             patch("deploom_mcp.process_runner.subprocess.Popen") as spawn:
+            with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_OWNERSHIP_UNAVAILABLE"):
+                await self._run(SLEEP_CODE)
+        spawn.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux subreaper")
+    def test_exit_without_an_ownership_receipt_is_not_success(self) -> None:
+        from deploom_mcp._linux_owned_process import LinuxOwnedProcess
+
+        owner = LinuxOwnedProcess([sys.executable])
+        self.addCleanup(owner.close)
+        owner.launch({"env": dict(os.environ)})
+        owner.attach()
+        helper = Mock(returncode=0)
+        with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
+            owner.finish(helper, time.monotonic() + 1)
+        helper.wait.assert_called_once()
 
     async def test_many_calls_succeed_after_previous_cancellation(self) -> None:
         cancel = asyncio.Event()
