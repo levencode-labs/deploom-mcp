@@ -261,13 +261,21 @@ def _npm_lock(project, directory, cache, budget, *, standalone=False):
 
 _EFFECTIVE = """
 const {createRequire} = require('node:module')
+const {isAbsolute, relative, sep} = require('node:path')
 const Arborist = createRequire(process.argv[1])('@npmcli/arborist')
 new Arborist({path: process.cwd(), offline: true, ignoreScripts: true}).loadVirtual().then(root => {
   const edges = []
   for (const node of root.inventory.values()) for (const edge of node.edgesOut.values()) {
     if (edges.length >= 2048) throw new Error('edge limit')
-    edges.push([node.location, edge.name, edge.type, edge.rawSpec ?? null, edge.spec ?? null,
-                edge.to?.location ?? null, edge.error ?? null])
+    let raw = edge.rawSpec ?? null, spec = edge.spec ?? null
+    if (edge.type === 'workspace') {
+      const link = edge.to
+      if (!link?.isLink || raw !== 'file:' + link.realpath || raw !== spec) throw new Error('workspace edge')
+      const owner = relative(root.path, link.realpath)
+      if (!owner || isAbsolute(owner) || owner.split(sep).includes('..')) throw new Error('workspace target')
+      raw = spec = 'file:' + owner.split(sep).join('/')
+    }
+    edges.push([node.location, edge.name, edge.type, raw, spec, edge.to?.location ?? null, edge.error ?? null])
   }
   console.log(JSON.stringify(edges))
 }).catch(() => {process.exitCode = 1})
@@ -328,6 +336,10 @@ def _override_proof(base, trial, before, after, plan, budget):
     ancestors = set(proof["consumerPaths"])
     previous, proposed = _effective(base, budget), _effective(trial, budget)
     _need(previous.keys() == proposed.keys(), "TRANSITIVE_EFFECTIVE_SCOPE_CHANGED")
+    for consumer in ancestors:
+        edge = proposed.get((consumer, issue["dependency"], "prod"))
+        _need(edge is not None and edge[1:] == [request["version"], affected, None],
+              "TRANSITIVE_EFFECTIVE_TARGET_UNPROVEN")
     pins = []
     for (consumer, name, kind), left_edge in previous.items():
         right_edge = proposed[consumer, name, kind]
@@ -400,6 +412,8 @@ def _override(base, trial, original, plan, path, cache, budget):
     policy = request.get("policy")
     _need(policy in {"IN_RANGE_ONLY", "ALLOW_OUT_OF_RANGE"}, "TRANSITIVE_OVERRIDE_POLICY_REQUIRED")
     _need("." not in plan["heldOwners"], "TRANSITIVE_OVERRIDE_ROOT_HELD")
+    held = _closure(old, _edge_rows(old), plan["heldOwners"])
+    _need(issue["affectedPath"] not in held, "TRANSITIVE_HELD_BINDING_CHANGED")
     manifest = _json(manifests["."])
     overrides = manifest.get("overrides", {})
     options = propose_npm_transitive_overrides(old, overrides, issue["dependency"], [issue["affectedPath"]],
@@ -443,7 +457,6 @@ def _bind(root, args, budget):
     raw = _read(root / "plan.json", root, 64 * 1024)
     _need(_sha(raw) == args.expected_plan_sha256, "TRANSITIVE_PLAN_APPROVAL_MISMATCH")
     plan = _plan(raw)
-    _qualified_toolchain(root, plan["toolchain"])
     base = _directory(root / "baseline")
     _need(source_snapshot_fingerprint(base, remaining_budget=budget.remaining) == plan["sourceSnapshotKey"],
           "TRANSITIVE_BASELINE_CHANGED")
@@ -539,6 +552,7 @@ def verify(args, budget):
     root, cache = _directory(args.state), _directory(args.cache)
     _disjoint(root, cache)
     plan, base, original = _bind(root, args, budget)
+    _qualified_toolchain(root, plan["toolchain"])
     path = _directory(root / args.kind)
     trial = _directory(path / "project")
     report = _json(_read(root / "comparison.json", root))

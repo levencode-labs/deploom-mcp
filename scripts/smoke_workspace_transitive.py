@@ -56,16 +56,20 @@ def run(out):
     assert invoke("npm-version", [*npm, "--version"], environment=env) == "11.16.0"
     fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/react_workspace.json"
     pins = json.loads(fixture.read_bytes())["artifacts"]
-    extra = ["mkdirp@0.5.1", "mkdirp@0.5.6", "minimist@0.0.8", "minimist@1.2.8"]
+    extra = {
+        "mkdirp@0.5.1": "sha512-SknJC52obPfGQPnjIkXbmA6+5H15E+fR+E4iR2oQ3zzCLbd7/ONua69R/Gw7AgkTLsRG+r5fzksYwWe1AgTyWA==",
+        "mkdirp@0.5.6": "sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==",
+        "minimist@0.0.8": "sha512-miQKw5Hv4NS1Psg2517mV4e4dYNaO3++hjAvLOAzKqZ61rH8NS1SK+vbfBWZ5PY/Me/bEWhUwqMghEW5Fb9T7Q==",
+        "minimist@1.2.8": "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==",
+    }
     for index, spec in enumerate([*pins, *extra]):
         name, version = spec.rsplit("@", 1)
         dist = json.loads(invoke(f"metadata-{index}", [*npm, "view", spec, "dist", "--json", *common], environment=env))
         url = f"{REGISTRY}/{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz"
         assert dist["tarball"] == url and re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", dist["integrity"]), spec
-        if spec in pins:
-            assert pins[spec]["integrity"] == dist["integrity"], spec
-        else:
-            pins[spec] = {"name": name, "version": version, "url": url, "integrity": dist["integrity"]}
+        if spec in extra:
+            pins[spec] = {"name": name, "version": version, "url": url, "integrity": extra[spec]}
+        assert pins[spec]["integrity"] == dist["integrity"] and pins[spec]["url"] == dist["tarball"], spec
         invoke(f"cache-{index}", [*npm, "cache", "add", spec, "--ignore-scripts", *common], environment=env)
     (out / "registry-inputs.json").write_bytes(dump(pins))
 
@@ -159,6 +163,13 @@ assert.equal(get('is-number')('no'), false);
     peer_conflict = refused["alternatives"]["cohort"]
     assert peer_conflict["verdict"] == "BLOCKED" and peer_conflict["conflict"]["code"] in {
         "ERESOLVE", "HELD_LOCK_PROVIDER_CHANGED", "LOCK_PEER_MISMATCH", "HELD_LOCK_ARTIFACT_CHANGED"}, peer_conflict
+
+    _state, _digest, held_control = compare("held-owner-control", {**plan, "heldOwners": [APP, HELD]})
+    assert {kind: row["conflict"]["code"] for kind, row in held_control["alternatives"].items()} == {
+        "parent": "TRANSITIVE_DECLARATION_PREIMAGE_OR_HELD",
+        "cohort": "TRANSITIVE_DECLARATION_PREIMAGE_OR_HELD",
+        "override": "TRANSITIVE_HELD_BINDING_CHANGED",
+    }, held_control
 
     def verify(kind, receipt, *, approval=None, expected=0):
         return p03(receipt[0].name + "-verify-" + kind + ("-denied" if approval else ""),
