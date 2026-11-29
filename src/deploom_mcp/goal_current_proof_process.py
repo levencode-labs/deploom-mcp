@@ -16,7 +16,7 @@ from deploom_mcp.goal_contract import GoalContractError, canonical_digest
 from deploom_mcp.goal_current_proof_budget import (
     CurrentProofBudget, registered_current_proof_spec, reserved_worker_timeout,
 )
-from deploom_mcp.process_runner import run_process_async
+from deploom_mcp.process_runner import run_process_async, supports_owned_process_tree
 
 
 @dataclass(frozen=True)
@@ -72,6 +72,8 @@ async def supervised_current_read(run_id, candidate_id, binding_digest, registra
     spec = registered_current_proof_spec(registration)
     if spec is None:
         raise GoalContractError('CURRENT_PROOF_SPEC_REQUIRED')
+    if not supports_owned_process_tree():
+        raise GoalContractError("PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
     budget = CurrentProofBudget(spec, original_deadline_utc=original_deadline_utc)
     deadline = budget.wall_deadline()
     command=[sys.executable, '-B', '-m', 'deploom_mcp.goal_final_worker',

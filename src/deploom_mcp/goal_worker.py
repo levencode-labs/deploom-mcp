@@ -58,7 +58,7 @@ def observe_goal_source(project: Path, policy_digest: str, *, exact_goal: dict |
         raise GoalContractError("TOOLCHAIN_UNAVAILABLE")
     versions = []
     for command in ([node, "--version"], [node, str(npm), "--version"]):
-        result = run_process(command, cwd=str(project), env=dict(os.environ), timeout=10)
+        result = run_process(command, cwd=str(project), env=dict(os.environ), timeout=10, inherit_worker_group=True)
         if result.returncode or result.timed_out:
             raise GoalContractError("TOOLCHAIN_UNAVAILABLE")
         versions.append(result.stdout.strip())

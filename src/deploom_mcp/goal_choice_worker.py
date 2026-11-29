@@ -22,7 +22,7 @@ def prepare_choice_plan(project,parent):
     except (KeyError,TypeError):raise GoalContractError('CURRENT_ROOT_INVENTORY_INCOMPLETE') from None
     from deploom_mcp.process_runner import run_process
     node=shutil.which('node')
-    version=run_process([node,'--version'],cwd=str(project),env=dict(os.environ),timeout=5)
+    version=run_process([node,'--version'],cwd=str(project),env=dict(os.environ),timeout=5,inherit_worker_group=True)
     if version.returncode or version.timed_out or version.stdout.strip()!='v'+parent['nodeVersion']:
         raise GoalContractError('CHOICE_NODE_CONTEXT_MISMATCH')
     model=build_model(parent,current,inputs,project)

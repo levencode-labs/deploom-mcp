@@ -4,7 +4,7 @@ from pathlib import Path
 from deploom_mcp.goal_contract import GoalContractError,canonical_digest
 from deploom_mcp.goal_final_authorization import load_final_grant,consume_final_grant
 from deploom_mcp.goal_final_checkpoint import read_final_checkpoint
-from deploom_mcp.process_runner import run_process_async
+from deploom_mcp.process_runner import run_process_async, supports_owned_process_tree
 from deploom_mcp.goal_current_proof_budget import registered_current_proof_spec
 from deploom_mcp.goal_current_proof_process import PendingCurrentReplay,supervised_current_read,final_worker_reservation,terminal_read_identity
 
@@ -67,6 +67,8 @@ async def apply_goal_candidate(run_id,candidate_id,expected_binding_digest,autho
                 raise GoalContractError('FINAL_CURRENT_WORKSPACE_CONTINUITY_UNPROVEN')
             return current
         if completed is not None:return completed
+        if not supports_owned_process_tree():
+            raise GoalContractError("PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
         context=consume_final_grant(load_final_grant(run_id,candidate_id,expected_binding_digest,authorization))
         reservation=final_worker_reservation(context,time.time())
         worker_timeout=reservation['workerTimeout'] if reservation is not None else min(600,context.registration.deadline-time.time())
