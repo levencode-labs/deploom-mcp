@@ -189,12 +189,14 @@ class GetUpgradePlanHardeningValidationTests(unittest.TestCase):
 
 
 def _tree_snapshot(root: Path) -> Dict[str, str]:
-    """Path -> sha256 for every file under root (deterministic key order)."""
+    """Record directory presence and file contents, including empty managed directories."""
     import hashlib
 
     snapshot: Dict[str, str] = {}
     for p in sorted(root.rglob("*")):
-        if p.is_file():
+        if p.is_dir():
+            snapshot[str(p.relative_to(root))] = "directory"
+        elif p.is_file():
             snapshot[str(p.relative_to(root))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return snapshot
 
@@ -223,6 +225,50 @@ class ManagedStateIsolationTests(unittest.TestCase):
         proj.mkdir(parents=True)
         (proj / "package.json").write_text(json.dumps({"name": "app", "version": "1.0.0"}), encoding="utf-8")
         return proj
+
+    def _check_fallback(self, project, temp_root):
+        state_file = self._tmp / "state-file"
+        state_file.touch()
+        os.environ[self.STATE_ENV] = str(state_file / "unwritable")
+        before = _tree_snapshot(project)
+        with patch.dict(os.environ, {"TMPDIR": str(temp_root)}), patch.object(tempfile, "tempdir", None), patch.object(
+                tempfile, "gettempdir", side_effect=AssertionError("tempfile probes write to the selected directory")):
+            result = get_upgrade_plan(project_path=str(project))
+        self.assertFalse(result["ok"])
+        self.assertEqual(before, _tree_snapshot(project))
+        self.assertEqual(result["error"]["code"], "state-inside-project")
+
+    def test_rejected_temporary_state_creates_no_project_paths(self):
+        project = self._make_project()
+        self._check_fallback(project, project)
+
+    def test_rejected_temporary_state_through_directory_link_creates_no_project_paths(self):
+        project = self._make_project()
+        link = self._tmp / "temp-link"
+        _create_dir_link(link, project)
+        self._check_fallback(project, link)
+
+    def test_unwritable_external_temp_falls_back_to_the_next_safe_directory(self):
+        project = self._make_project()
+        first, second = self._tmp / "first-temp", self._tmp / "second-temp"
+        first.mkdir()
+        second.mkdir()
+        primary = self._tmp / "no-state"
+        primary.touch()
+        os.environ[self.STATE_ENV] = str(primary / "child")
+        mkdir = Path.mkdir
+        def checked(path, *args, **kwargs):
+            if path.is_relative_to(first):
+                raise PermissionError("read-only temp")
+            return mkdir(path, *args, **kwargs)
+        generator = ROOT / "tests/fixtures/fake_core/dependency_live_roadmap_generator.py"
+        with patch.dict(os.environ, {"TMPDIR": str(first), "TEMP": str(second),
+                                     "DEPLOOM_MCP_GENERATOR_PATH": str(generator)}), patch.object(
+                tempfile, "tempdir", None), patch.object(Path, "mkdir", checked):
+            result = get_upgrade_plan(project_path=str(project), output_dir=str(self._tmp / "out"))
+        self.assertTrue(result["ok"], result)
+        self.assertTrue((second / "deploom-mcp" / "registry-metadata-cache").is_dir())
+        self.assertFalse((first / "deploom-mcp").exists())
 
     def test_state_dir_inside_project_is_rejected_without_side_effects(self) -> None:
         proj = self._make_project()
