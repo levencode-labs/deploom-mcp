@@ -34,6 +34,79 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
     def test_require_alias_not_invented_unused(self):
         self.write('alias.js',"const load = require; const x=load('strip-json-comments');")
         result=self.inspect();self.assertEqual(result['status'],'UNKNOWN');self.assertEqual(result['localCoverage']['aliasLoads'],1);self.assertEqual(result['unusedControls'],[])
+    def test_commonjs_members_follow_lexical_bindings(self):
+        self.write('usage.cjs', """
+            const V = require('vite');
+            const alias = V;
+            alias['preview']();
+            V.build();
+            const {createServer: start} = alias;
+            const {resolveConfig: resolve} = require('vite');
+            const command = require('vite')['defineConfig'];
+            function nested(V, require) {
+                V.transform();
+                require('vite').loadEnv();
+            }
+            const Vite = { build() {} };
+            Vite.build();
+            Vite.require = unrelated; // A property write does not replace the CommonJS loader.
+        """)
+        result = self.inspect()
+        self.assertEqual(result['status'], 'OBSERVED_SYNTAX_ONLY')
+        self.assertEqual(
+            {(row['form'], symbol) for row in result['observations'] for symbol in row.get('knownImportedSymbols', [])},
+            {('REQUIRED_MEMBER_ACCESS', 'preview'), ('REQUIRED_MEMBER_ACCESS', 'build'),
+             ('REQUIRED_DESTRUCTURE', 'createServer'), ('REQUIRE_LITERAL', 'resolveConfig'),
+             ('REQUIRE_LITERAL', 'defineConfig')},
+        )
+
+    def test_commonjs_export_write_invalidates_repeated_requires_of_the_same_specifier(self):
+        self.write('repeat.cjs', """
+            const first = require('vite');
+            first.build = localImplementation;
+            const again = require('vite');
+            again.build();
+            const { build: buildAgain } = require('vite');
+            require('vite').build();
+            require('strip-json-comments').unrelated();
+        """)
+        result = self.inspect()
+        seen = {(row['specifier'], name) for row in result['observations']
+                for name in row.get('knownImportedSymbols', [])}
+        self.assertEqual(seen, {('strip-json-comments', 'unrelated')})
+        self.assertEqual(result['status'], 'UNKNOWN')
+        self.assertEqual(result['unusedControls'], [])
+
+    def test_commonjs_does_not_attribute_mutated_bindings_or_write_targets(self):
+        self.write('mutation.cjs', """
+            let V = require('vite');
+            const stable = V;
+            ({V} = unrelated);
+            V.preview();
+            stable.build();
+            let {createServer, resolveConfig: configure, loadEnv = fallback} = require('vite');
+            ++createServer;
+            for (configure of values) {}
+            const tools = require('vite');
+            const alias = tools;
+            alias.defineConfig = custom;
+            tools.defineConfig();
+            require('vite').transform = custom;
+            delete (require('vite')['ssrLoadModule']);
+            function nested(require) { require('vite').shadowed(); }
+        """)
+        result = self.inspect()
+        self.assertEqual(result['status'], 'UNKNOWN')
+        self.assertEqual(len(result['observations']), 5)
+        self.assertTrue(all(row['form'] == 'REQUIRE_LITERAL' for row in result['observations']))
+        self.assertTrue(all(row['knownImportedSymbols'] == [] for row in result['observations']))
+
+    def test_assignment_to_global_require_blocks_literal_attribution(self):
+        self.write('usage.cjs', "require = bootstrap; require('vite').build();")
+        result = self.inspect()
+        self.assertEqual(result['observations'], [])
+        self.assertEqual(result['status'], 'UNKNOWN')
+
     def test_nested_spread_config_is_unknown(self):
         self.write('vite.config.js',"import {defineConfig} from 'vite'; export default defineConfig({css:{preprocessorOptions:{scss:{...options,api:'legacy'}}}})")
         result=self.inspect();self.assertEqual(result['status'],'UNKNOWN');self.assertGreater(result['localCoverage']['dynamicConfigs'],0)
