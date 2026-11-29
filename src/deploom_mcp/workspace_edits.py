@@ -393,7 +393,12 @@ def main() -> int:
         patch_command.add_argument("inventory_digest")
         patch_command.add_argument("patch", type=Path)
         patch_command.add_argument("sha256")
+    from deploom_mcp.workspace_campaign import add_campaign_parser, campaign_command
+
+    add_campaign_parser(commands)
     args = parser.parse_args()
+    if args.operation == "campaign":
+        return campaign_command(args)
     project = Path(os.path.abspath(args.project))
     try:
         if args.operation == "plan":
