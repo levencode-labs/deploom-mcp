@@ -39,7 +39,9 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
 
         with patch.object(usage, 'run_process', side_effect=trace):
             first = inspect(['mode'])
-            self.assertEqual(inspect(['mode'])['observations'], first['observations'])
+            with patch.object(usage, '_node_digest', wraps=usage._node_digest) as toolchain:
+                self.assertEqual(inspect(['mode'])['observations'], first['observations'])
+                toolchain.assert_called_once()
             self.assertEqual(batches, [['a.cjs', 'b.js', 'tool.json']])
             (self.project / 'b.js').rename(self.project / 'c.js')
             changed = inspect(['other'])

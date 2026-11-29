@@ -55,7 +55,7 @@ def _node_digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def _parse_files(files, packages, state, node, helper, parser, env, deadline):
+def _parse_files(payload, state, node, helper, parser, env, deadline):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise GoalContractError('USAGE_DEADLINE')
@@ -66,7 +66,7 @@ def _parse_files(files, packages, state, node, helper, parser, env, deadline):
         state.mkdir(parents=True, exist_ok=True)
         with input_path.open('xb') as stream:
             created = True
-            stream.write(encoded({'packages': packages, 'files': files}))
+            stream.write(payload)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise GoalContractError('USAGE_DEADLINE')
@@ -158,7 +158,8 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
     except (OSError,RuntimeError):
         return _app(reason='USAGE_NODE_UNAVAILABLE')
     try:
-        if len(encoded({'packages': packages, 'files': files})) > 2 * 1024 * 1024:
+        full_payload = encoded({'packages': packages, 'files': files})
+        if len(full_payload) > 2 * 1024 * 1024:
             return _app(reason='USAGE_PARSER_INCOMPLETE')
         env = {k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}}
         node_digest = _node_digest(node)
@@ -167,15 +168,22 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                                   str(parser), expected, _PARSER_VERSION, str(helper), helper_digest,
                                   str(node), node_digest, digest(encoded(env))]))
         keys, hits, missing = syntax_cache.select(files, identities, context)
+        parser_started = False
+
         def parse(batch):
-            return _parse_files(batch, packages, state, node, helper, parser, env, deadline)
+            nonlocal parser_started
+            parser_started = True
+            payload = full_payload if len(batch) == len(files) else encoded({'packages': packages, 'files': batch})
+            return _parse_files(payload, state, node, helper, parser, env, deadline)
+
         parsed = parse(missing) if missing or not hits else syntax_cache.empty(_PARSER_VERSION)
         combined = syntax_cache.combine(files, hits, parsed)
         if combined is None:
             combined = parse(files)
             combined['parserReportedCpuSeconds'] = (parsed.get('parserReportedCpuSeconds') or 0) + (combined.get('parserReportedCpuSeconds') or 0)
         parsed = combined
-        if digest(parser.read_bytes())!=expected or digest(helper.read_bytes())!=helper_digest or _node_digest(node)!=node_digest:
+        if (digest(parser.read_bytes()) != expected or digest(helper.read_bytes()) != helper_digest
+                or (parser_started and _node_digest(node) != node_digest)):
             return _app(status='STALE',reason='USAGE_IMPLEMENTATION_CHANGED')
         for parent, inputs in groupby(identities, key=lambda row: (project / row[0]).parent):
             with bound_directory(project, parent, root_handle) as binding:
