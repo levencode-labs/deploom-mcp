@@ -86,7 +86,7 @@ assert.equal(get('react-dom/server').renderToString(React.createElement('main', 
         "held.cjs": b"""const assert = require('node:assert/strict');
 const get = require('node:module').createRequire(require('node:path').resolve('packages/legacy/package.json'));
 assert.equal(get('js-tokens/package.json').version, '4.0.0');
-assert.deepEqual('const value = 7'.match(get('js-tokens')), ['const', ' ', 'value', ' ', '=', ' ', '7']);
+assert.deepEqual('const value = 7'.match(get('js-tokens').default), ['const', ' ', 'value', ' ', '=', ' ', '7']);
 """,
         "tools.cjs": b"""const assert = require('node:assert/strict');
 const get = require('node:module').createRequire(require('node:path').resolve('packages/tools/package.json'));
