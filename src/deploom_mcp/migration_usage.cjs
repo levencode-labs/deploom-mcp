@@ -10,6 +10,7 @@ const targets=new Set(payload.packages),observations=[];
 const esmSourceOptions={languageVersion:ts.ScriptTarget.Latest,impliedNodeFormat:ts.ModuleKind.ESNext,
  setExternalModuleIndicator:ts.getSetExternalModuleIndicator({moduleDetection:ts.ModuleDetectionKind.Auto})};
 const counts=new Map();
+const observationLimits={perPackage:16,total:48};
 let parseErrors=0,dynamicLoads=0,aliasLoads=0,dynamicConfigs=0,omittedObservations=0,omittedSymbols=0;
 function targetOf(specifier){
  const parts=specifier.split('/');
@@ -202,7 +203,7 @@ for(const file of payload.files){
  }
  function add(node,packageName,form,extra={}){
   const count=counts.get(packageName)||0;
-  if(count>=16||observations.length>=48||file.path.length>512||extra.specifier?.length>240){
+  if(count>=observationLimits.perPackage||observations.length>=observationLimits.total||file.path.length>512||extra.specifier?.length>240){
    omittedObservations++;return;
   }
   counts.set(packageName,count+1);
@@ -407,5 +408,5 @@ for(const file of payload.files){
  visit(source);
 }
 const cpu=process.cpuUsage();
-process.stdout.write(JSON.stringify({parserVersion:ts.version,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,
+process.stdout.write(JSON.stringify({parserVersion:ts.version,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,
  sourceEvaluationPerformed:false,projectImportsResolved:false}));
