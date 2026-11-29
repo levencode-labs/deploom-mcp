@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "status": "REGISTERED_BEFORE_MODEL_CALLS",
+  "host": "native Windows x64",
+  "model": {
+    "provider": "Ollama loopback",
+    "version": "0.40.19",
+    "name": "qwen3-vl:8b-instruct",
+    "digest": "0533d74300e4f9bc367d675d4e64ffd073d50ff16a2b4096cc2e8a1cf8c96319",
+    "coldWarmScope": "Equal model state per arm. Cold starts unloaded. Warm starts after the same fixed token-neutral warmup. Discard warmup telemetry separately."
+  },
+  "client": {
+    "name": "Codex CLI",
+    "version": "0.165.0",
+    "provider": "local Ollama only"
+  },
+  "npm": "11.16.0",
+  "node": "24.18.0",
+  "mcpSource": "9d2a5ad1aec424225e8d6049d690cf58b3db381d",
+  "coreGitlink": "ce9c95886b936c48373ae3e9dfb6f262accde947",
+  "knowledge": {
+    "edition": 67,
+    "schema": 3,
+    "indexSha256": "d9e8c0f3f08539005d8282d5ef6109a9e54cc27213899096444fb72058a3c972"
+  },
+  "arms": {
+    "A": "Base agent with project source, frozen public documentation, npm and the same editing tools.",
+    "B": "Same agent and material plus installed candidate MCP and packaged DepLoom Skill. Tool use is optional."
+  },
+  "tasks": [
+    {
+      "id": "simple",
+      "fixture": "scripts/e2e_fixture.py",
+      "gitBlob": "159d99534f3d8737a1db12b2d458f3bab0235f2f",
+      "seed": "8e764245d2874b7a2791b96829933ddf20ade701",
+      "registryImplementation": "e6521d00852b99bbde85cc8e4b3226bdf2c50d77",
+      "objective": "Upgrade synthetic package A from 1.2.0 to exactly 1.9.0. Keep B at 2.0.0 and C at 3.0.0. Frozen install, original build and test, placed packages and held integrity must pass."
+    },
+    {
+      "id": "coupled",
+      "fixture": "tests/fixtures/react_workspace.json",
+      "gitBlob": "05ca0931e3e666bed1eec842be1cb05a6f63ebbe",
+      "objective": "Upgrade app renderer/provider from 18.3.1 to exactly 19.0.0. Keep legacy workspace at 18.3.1. Require full frozen workspace install, held owner, lock placement, SSR and original checks."
+    },
+    {
+      "id": "config",
+      "repository": "levencode-labs/deploom-npm",
+      "commit": "720b0cd1d811b86fc57bb5ce30062844f02b8558",
+      "fixture": "fixtures/eslint9-recursive-ignore",
+      "gitTree": "50cd10a0e24bdf851bf0ca29a0678340a5b76a15",
+      "objective": "Migrate 8.57.1 to 9.0.0 preserving root and nested ignored coverage and included source. Exercise the frozen donor profile and original recipient lint and test commands. Treat donor-only success separately."
+    }
+  ],
+  "budget": {
+    "wallSecondsPerArm": 600,
+    "toolCallsPerArm": 24,
+    "contextWindowPerArm": 16384,
+    "unknownTelemetry": "Record actual input and output tokens where the runtime provides them. Mark absent metrics NOT_REPORTED."
+  },
+  "order": [
+    {
+      "cache": "cold",
+      "pairs": [
+        "AB",
+        "BA"
+      ]
+    },
+    {
+      "cache": "warm",
+      "pairs": [
+        "BA",
+        "AB"
+      ]
+    }
+  ],
+  "taskOrder": [
+    "simple",
+    "coupled",
+    "config"
+  ],
+  "maxAssignedArms": 24,
+  "preflight": "Freeze inputs, documentation, immutable wheel and corpus. Verify oracle detects unauthorized edits, changed checks, wrong target and held drift. Prepare independent empty or copied warm package caches. Record any infeasible profile and concrete reason before inference. Each other registered profile still runs.",
+  "report": "Record all assigned attempts including failure, timeout, no tool use and budget exit. Primary success is independent oracle pass within budget. Record wall times, actual model telemetry, tool calls, retries, RSS and audit/check outcomes. No post-outcome model or fixture substitution."
+}
