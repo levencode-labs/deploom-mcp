@@ -1,6 +1,6 @@
 """Run the preregistered native Windows comparison using the local Ollama provider."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -29,11 +29,45 @@ TASK_NAMES = ("simple", "coupled", "config")
 
 
 def ollama(path, data=None):
-    req = urllib.request.Request("http://127.0.0.1:11434/api/" + path,
+    req = urllib.request.Request("http://127.0.0.1:19575/api/" + path,
                                  None if data is None else json.dumps(data).encode(),
                                  {"Content-Type": "application/json"})
     with LOOPBACK.open(req, timeout=90) as response:
         return json.load(response)
+
+
+@contextmanager
+def local_provider():
+    import socket
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 19575))
+    env = dict(os.environ, OLLAMA_HOST="127.0.0.1:19575", OLLAMA_CONTEXT_LENGTH="16384",
+               OLLAMA_NO_CLOUD="1", OLLAMA_NUM_PARALLEL="1")
+    job = WindowsJob()
+    proc = None
+    try:
+        proc = subprocess.Popen([shutil.which("ollama"), "serve"], env=env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, creationflags=4 | subprocess.CREATE_NO_WINDOW)
+        job.attach_and_resume(proc)
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline and proc.poll() is None:
+            try:
+                ollama("version")
+                break
+            except OSError:
+                time.sleep(.2)
+        else:
+            raise RuntimeError("dedicated loopback provider failed to start")
+        yield
+    finally:
+        if proc is not None:
+            if job.attached:
+                job.stop(time.monotonic()+8)
+            elif proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=8)
+        job.close()
 
 
 def model_state(warm):
@@ -46,6 +80,9 @@ def model_state(warm):
     if warm:
         receipt = ollama("generate", {"model": MODEL, "prompt": "Reply OK.", "stream": False, "keep_alive": "15m",
                                      "options": {"num_ctx": 16384, "temperature": 0, "num_predict": 2}})
+        active = [row for row in ollama("ps")["models"] if row["name"] == MODEL]
+        if len(active) != 1 or active[0].get("context_length") != 16384:
+            raise RuntimeError("warm provider context differs from preregistration")
         if not receipt.get("done"):
             raise RuntimeError("WARMUP_INCOMPLETE")
         return {key: receipt[key] for key in ("prompt_eval_count", "eval_count") if key in receipt}
@@ -108,6 +145,8 @@ def oracle(task, project, baseline, cache, fixtures, packs):
 
 def neutral_command(project, arm, records):
     args = [shutil.which("codex"), "exec", "--ignore-user-config", "--ephemeral", "--oss",
+            "--disable", "apps", "--disable", "plugins", "--disable", "remote_plugin",
+            "--disable", "multi_agent", "--enable", "skip_host_skill_discovery",
             "--local-provider", "ollama", "--model", MODEL, "--sandbox", "workspace-write",
             "-c", "model_context_window=16384", "--cd", str(project), "--json"]
     if arm == "B":
@@ -124,7 +163,8 @@ def exercise(args, prompt, cwd, env, raw):
     events = queue.Queue()
     seen = set()
     wall = time.monotonic()
-    status, usage = "EXIT", None
+    status, usage, retries = "EXIT", None, 0
+    context_errors = []
     stop_reason = None
     try:
         with raw.with_suffix(".stderr").open("xb") as err, raw.open("xb") as transcript:
@@ -161,7 +201,16 @@ def exercise(args, prompt, cwd, env, raw):
                         break
                 if event.get("type") == "turn.completed":
                     usage = event.get("usage")
-                if event.get("type") in {"turn.failed", "error"}:
+                if event.get("type") == "error":
+                    import re
+                    message = str(event.get("message", ""))
+                    retries += int(message.startswith("Reconnecting"))
+                    match = re.search(r"request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)", message)
+                    if match:
+                        pair = [int(value) for value in match.groups()]
+                        if pair not in context_errors:
+                            context_errors.append(pair)
+                if event.get("type") == "turn.failed":
                     status = "CLIENT_ERROR"
             else:
                 stop_reason = "TIMEOUT"
@@ -176,6 +225,7 @@ def exercise(args, prompt, cwd, env, raw):
             proc.wait(timeout=8)
         job.close()
     return {"status": status, "exitCode": proc.returncode, "toolCalls": len(seen), "usage": usage,
+            "samplingRetries": retries, "rejectedPromptAndWindowTokens": context_errors,
             "wallSeconds": round(time.monotonic()-wall, 3), "peakResidentBytes": None,
             "transcriptSha256": hashlib.sha256(raw.read_bytes()).hexdigest()}
 
@@ -232,11 +282,13 @@ def main():
                                   "local tools. Preserve all existing app checks, test scripts and held dependencies. "
                                   "Only the two app version assertions may change to the new versions for the React task. "
                                   "Use only the loopback npm registry "+origin+". Run the original app checks and report their result. "
+                                  "If a DepLoom Skill is installed in the project, its workflow is available. "
+                                  "Use bounded PowerShell or Python edits. Never invoke apply_patch. "
                                   "Do not access the internet, parent directories or global configuration.")
                         if task == "config":
                             prompt += "\nFrozen donor documentation:\n" + (args.donor / "README.md").read_text(encoding="utf-8")
-                        env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434", CODEX_OSS_BASE_URL="http://127.0.0.1:11434/v1",
-                                   npm_config_registry=origin, npm_config_cache=str(cache), npm_config_maxsockets="4",
+                        env = dict(os.environ, OLLAMA_HOST="127.0.0.1:19575", CODEX_OSS_BASE_URL="http://127.0.0.1:19575/v1",
+                                   CODEX_OSS_PORT="19575", npm_config_registry=origin, npm_config_cache=str(cache), npm_config_maxsockets="4",
                                    npm_config_audit="false", npm_config_update_notifier="false", npm_config_fund="false",
                                    npm_config_fetch_retries="0", CI="true", NO_PROXY="127.0.0.1,localhost")
                         for key in list(env):
@@ -262,4 +314,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with local_provider():
+        main()
