@@ -1,0 +1,64 @@
+name: Transitive workspace verification
+on:
+  push:
+    branches: ['audit/nov29-p03-transitive-actions']
+  pull_request:
+    paths:
+      - .github/workflows/p03-transitive.yml
+      - scripts/smoke_workspace_transitive.py
+      - src/deploom_mcp/workspace_transitive.py
+permissions:
+  contents: read
+jobs:
+  qualify:
+    name: P03 installed wheel (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.18.0'
+      - name: Build and install the checked-out wheel
+        shell: pwsh
+        run: |
+          python -m pip install build setuptools wheel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python typescript_bundle.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m build --wheel --no-isolation
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $wheel = @(Get-ChildItem -LiteralPath dist -Filter '*.whl')
+          if ($wheel.Count -ne 1) { throw 'Expected exactly one wheel' }
+          $runtime = Join-Path $env:RUNNER_TEMP 'p03-runtime'
+          python -m pip install --target $runtime $wheel[0].FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "PYTHONPATH=$runtime" >> $env:GITHUB_ENV
+      - name: Compare real locks and verify the selected isolated candidates
+        run: python scripts/smoke_workspace_transitive.py --out "${{ runner.temp }}/p03"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: p03-transitive-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/p03/report.json
+            ${{ runner.temp }}/p03/registry-inputs.json
+            ${{ runner.temp }}/p03/*.stdout.txt
+            ${{ runner.temp }}/p03/*.stderr.txt
+            ${{ runner.temp }}/p03/*/comparison.json
+            ${{ runner.temp }}/p03/*/*/override-resolution.json
+            ${{ runner.temp }}/p03/*/*/override-npm/npm.log
+            ${{ runner.temp }}/p03/*/*/execution.json
+            ${{ runner.temp }}/p03/*/*/verification.json
+            ${{ runner.temp }}/p03/*/*/resolver/receipt.json
+          if-no-files-found: warn
