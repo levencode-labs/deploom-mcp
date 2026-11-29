@@ -1,0 +1,98 @@
+name: Native manager workspace profiles
+on:
+  push:
+    branches: [main, 'audit/nov30-native-manager-execution']
+    paths:
+      - .github/workflows/p04-native-managers.yml
+      - scripts/smoke_native_manager.py
+      - docs/NATIVE_WORKSPACE_PROFILES.md
+      - src/deploom_mcp/workspace_edits.py
+      - src/deploom_mcp/workspace_manager_*.py
+      - src/deploom_mcp/workspace_native_manager.py
+      - tests/test_workspace_native_manager.py
+  pull_request:
+    paths:
+      - .github/workflows/p04-native-managers.yml
+      - scripts/smoke_native_manager.py
+      - docs/NATIVE_WORKSPACE_PROFILES.md
+      - src/deploom_mcp/workspace_edits.py
+      - src/deploom_mcp/workspace_manager_*.py
+      - src/deploom_mcp/workspace_native_manager.py
+      - tests/test_workspace_native_manager.py
+permissions:
+  contents: read
+jobs:
+  native-profile:
+    name: P04 ${{ matrix.manager }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+        manager: [pnpm, yarn]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.18.0'
+      - name: Build and install the wheel
+        shell: pwsh
+        run: |
+          python -m pip install build setuptools wheel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python typescript_bundle.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m build --wheel --no-isolation
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $wheel = @(Get-ChildItem -LiteralPath dist -Filter '*.whl')
+          if ($wheel.Count -ne 1) { throw 'Expected exactly one wheel' }
+          $runtime = Join-Path $env:RUNNER_TEMP 'p04-runtime'
+          python -m venv $runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p04Python = if ($IsWindows) { Join-Path $runtime 'Scripts/python.exe' } else { Join-Path $runtime 'bin/python' }
+          & $p04Python -m pip install $wheel[0].FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "P04_PYTHON=$p04Python" >> $env:GITHUB_ENV
+      - name: Check source delivery and physical graph boundaries
+        shell: pwsh
+        run: |
+          & $env:P04_PYTHON -m unittest discover -s tests -p test_workspace_native_manager.py -v
+          exit $LASTEXITCODE
+      - name: Qualify the installed native-manager CLI
+        shell: pwsh
+        run: |
+          & $env:P04_PYTHON scripts/smoke_native_manager.py --out "${{ runner.temp }}/p04" --manager "${{ matrix.manager }}"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: p04-${{ matrix.manager }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/p04/report.json
+            ${{ runner.temp }}/p04/manager-download-proof.json
+            ${{ runner.temp }}/p04/*.stdout.txt
+            ${{ runner.temp }}/p04/*.stderr.txt
+            ${{ runner.temp }}/p04/*.lock.txt
+            ${{ runner.temp }}/p04/*/receipt.json
+            ${{ runner.temp }}/p04/*/*/*.log
+            ${{ runner.temp }}/p04/*/*/*.network
+            ${{ runner.temp }}/p04/*/*/*-graph.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: p04-inputs-${{ matrix.manager }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/p04/manager-package/*.tgz
+            ${{ runner.temp }}/p04/approved-cache
+            ${{ runner.temp }}/p04/baseline
+            ${{ runner.temp }}/p04/replacement
+          include-hidden-files: true
+          if-no-files-found: ignore
