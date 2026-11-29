@@ -150,7 +150,11 @@ jobs:
       - name: Independent peer conflict, joint plan, native install and SSR
         run: python scripts/smoke_react_workspace.py --out "${{ runner.temp }}/react-workspace-smoke"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
         with:
           name: react-workspace-${{ matrix.os }}
-          path: ${{ runner.temp }}/react-workspace-smoke/report.json
+          path: |
+            ${{ runner.temp }}/react-workspace-smoke/report.json
+            ${{ runner.temp }}/react-workspace-smoke/verification.json
+            ${{ runner.temp }}/react-workspace-smoke/verification-diagnostics.json
           if-no-files-found: error

@@ -22,6 +22,52 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+VERIFY_WITH_OBSERVATIONS = """
+from pathlib import Path
+import sys
+from deploom_mcp.distribution import resolve_core_dir
+sys.path.insert(0, str(resolve_core_dir()))
+from verification_observability import configure_observability_path
+configure_observability_path(Path(sys.argv[1]))
+from deploom_mcp.workspace_acceptance import main
+raise SystemExit(main(sys.argv[2:]))
+"""
+
+
+def verification_diagnostics(out):
+    """Retain bounded guard facts, never paths, raw command output or authority."""
+    events = []
+    allowed = {
+        "filesystem.watcher.armed": ("backend", "outcome", "bufferBytes"),
+        "source.snapshot.live-continuity": (
+            "outcome", "failureReason", "deliveredEventCount", "relevantEventCount",
+            "watchedRootsCount", "rootIdentityMatches", "projectIdentityMatches",
+            "watcherThreadAlive", "finalManifestComparison", "continuityRestored",
+        ),
+    }
+    raw = out / "verification-observations.jsonl"
+    if raw.is_file():
+        with raw.open(encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or row.get("event") not in allowed:
+                    continue
+                clean = {"event": row["event"]}
+                for key in allowed[row["event"]]:
+                    value = row.get(key)
+                    if (type(value) in (int, bool)
+                            or isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value)):
+                        clean[key] = value
+                events.append(clean)
+                events = events[-64:]
+    result = {"schemaVersion": 1, "authority": "DIAGNOSTIC_ONLY", "events": events}
+    (out / "verification-diagnostics.json").write_bytes(dump(result))
+    return result
+
+
 def check_pinned_artifacts(packages, artifacts, registry):
     public = "https://registry.npmjs.org"
     for slot, row in packages.items():
@@ -123,6 +169,10 @@ def main():
                                 errors="replace", timeout=120)
         for stream in ("stdout", "stderr"):
             (out / f"{name}.{stream}.txt").write_text(getattr(result, stream).replace(registry, "<npm-registry>"), encoding="utf-8")
+        if name == "verify":
+            diagnostics = verification_diagnostics(out)
+            if result.returncode != 0:
+                print(json.dumps(diagnostics))
         if name == "verify" and result.returncode != 0:
             receipt = out / "verification.json"
             code = json.loads(receipt.read_bytes()).get("error", "") if receipt.is_file() else result.stderr.strip()
@@ -135,6 +185,11 @@ def main():
         return result.stdout.strip()
 
     def cli(name, *argv):
+        if name == "verify":
+            # The normal installed entry point and exit code remain unchanged.
+            # The sink is outside the measured workspace and is not a proof input.
+            return run(name, [sys.executable, "-c", VERIFY_WITH_OBSERVATIONS,
+                              str(out / "verification-observations.jsonl"), *map(str, argv)])
         return run(name, [sys.executable, "-m", "deploom_mcp.workspace_acceptance", *map(str, argv)])
 
     node_version = run("node-version", [npm[0], "--version"]).lstrip("v")
