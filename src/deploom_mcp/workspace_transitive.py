@@ -144,7 +144,7 @@ def _finding(packages, advisory):
     return consumers, ranges
 
 
-def _held_and_target(before, after, plan):
+def _held_and_target(before, after, plan, manifest_owners):
     from semantic_version import Version
 
     advisory = plan["advisory"]
@@ -164,6 +164,21 @@ def _held_and_target(before, after, plan):
         _need(not any(rule.match(Version(version)) for rule in ranges), "TRANSITIVE_AFFECTED_VERSION_REMAINS")
         proof.append({"consumer": consumer, "beforePath": advisory["affectedPath"],
                       "afterPath": provider, "version": version})
+    affected_parents = {path for path, _ in consumers}
+    for owner in sorted(manifest_owners):
+        owner_path = "" if owner == "." else owner
+        for declaration, (_, old_parent) in sorted(old_edges[owner_path].items()):
+            if not old_parent or old_parent[0] not in affected_parents:
+                continue
+            edge = new_edges.get(owner_path, {}).get(declaration)
+            _need(edge is not None and edge[1] is not None, "TRANSITIVE_OWNER_PARENT_UNPROVEN")
+            new_parent = edge[1][0]
+            edge = new_edges.get(new_parent, {}).get(("dependencies", advisory["dependency"]))
+            _need(edge is not None and edge[1] is not None, "TRANSITIVE_OWNER_TARGET_BINDING_UNPROVEN")
+            provider, version = edge[1]
+            _need(not any(rule.match(Version(version)) for rule in ranges), "TRANSITIVE_OWNER_AFFECTED_VERSION_REMAINS")
+            proof.append({"owner": owner, "declaration": list(declaration), "consumer": new_parent,
+                          "beforePath": advisory["affectedPath"], "afterPath": provider, "version": version})
     return {"bindings": proof, "heldPathCount": len(held)}
 
 
@@ -453,7 +468,33 @@ def _copy(source, output, expected, budget):
     trial, snapshot, _ = materialize_source_for_verification(source, output, timeout_seconds=budget.remaining())
     require_complete_source_policy(snapshot.input_policy)
     _need(snapshot.key == expected and trial == output, "TRANSITIVE_SOURCE_KEY_MISMATCH")
-    return trial
+    return trial, snapshot
+
+
+def _candidate_source_key(trial, baseline, original, candidate, budget):
+    from source_snapshot import capture_source_snapshot, sealed_source_manifest_entries
+    from verification_source_closure import require_complete_source_policy
+
+    changed = {Path(owner, "package.json").as_posix(): raw for owner, raw in candidate[3].items()
+               if raw != original[3][owner]}
+    if candidate[4] != original[4]:
+        changed["package-lock.json"] = candidate[4]
+    snapshot = capture_source_snapshot(trial, timeout_seconds=budget.remaining())
+    budget.remaining()
+    require_complete_source_policy(snapshot.input_policy)
+    _need(snapshot.policy_key == baseline.policy_key and snapshot.project_relative == baseline.project_relative,
+          "TRANSITIVE_SOURCE_POLICY_CHANGED")
+    before = {item["path"]: item for item in sealed_source_manifest_entries(baseline)}
+    after = {item["path"]: item for item in sealed_source_manifest_entries(snapshot)}
+    _need(before.keys() == after.keys() and changed.keys() <= before.keys(), "TRANSITIVE_FOREIGN_SOURCE_CHANGED")
+    for name, entry in before.items():
+        if name in changed:
+            raw = changed[name]
+            expected = {**entry, "sha256": _sha(raw), "size": len(raw)}
+            _need(entry["kind"] == "file" and expected == after[name], "TRANSITIVE_SOURCE_EDIT_MISMATCH")
+        else:
+            _need(entry == after[name], "TRANSITIVE_FOREIGN_SOURCE_CHANGED")
+    return snapshot.key
 
 
 def _bind(root, args, budget):
@@ -469,13 +510,12 @@ def _bind(root, args, budget):
 
 
 def _row(kind, root, base, original, plan, cache, budget):
-    from source_snapshot import source_snapshot_fingerprint
     from workspace_npm_obligations import compile_npm_workspace_obligations
     from deploom_mcp.workspace_acceptance import _candidate_manifests
 
     path = root / kind
     path.mkdir()
-    trial = _copy(base, path / "project", plan["sourceSnapshotKey"], budget)
+    trial, baseline = _copy(base, path / "project", plan["sourceSnapshotKey"], budget)
     changes = [] if kind == "override" else plan["alternatives"][kind]
     proof, reauthor = (_override(base, trial, original, plan, path, cache, budget)
                        if kind == "override" else (None, None))
@@ -501,14 +541,14 @@ def _row(kind, root, base, original, plan, cache, budget):
     if proof is not None:
         _need((candidate[3], candidate[4]) == (start[3], start[4]), "TRANSITIVE_OVERRIDE_PHYSICAL_ADMISSION_DRIFT")
     delta = _resolver_delta(start, candidate, plan, changes, resolver)
-    evidence = _held_and_target(original[2], candidate[2], plan)
+    evidence = _held_and_target(original[2], candidate[2], plan, original[3])
     in_range = proof is None or proof["lock"]["declaredRange"] == "MATCH"
     eligibility = {"status": "APPROVAL_REQUIRED"} if in_range else {
         "status": "UNSUPPORTED", "code": "TRANSITIVE_OVERRIDE_OUT_OF_RANGE_PROFILE_UNSUPPORTED"}
     return {"kind": kind, "verdict": "LOCK_ADMISSIBLE", "authority": "LOCKFILE_ONLY",
             "verificationEligibility": eligibility,
-            "installation": "NOT_RUN", "runtime": "NOT_RUN", "sourceKey": source_snapshot_fingerprint(
-                trial, remaining_budget=budget.remaining),
+            "installation": "NOT_RUN", "runtime": "NOT_RUN",
+            "sourceKey": _candidate_source_key(trial, baseline, original, candidate, budget),
             "proposalLockSha256": _sha(lock), "originalLockSha256": _sha(original[4]),
             "rootManifestSha256": _sha(candidate[3]["."]),
             "physicalResolverBaseline": "CANDIDATE_SELF" if proof else "ORIGINAL_PREIMAGE",
@@ -537,7 +577,7 @@ def compare(args, budget):
     _finding(original[2], plan["advisory"])
     state.mkdir()
     (state / "plan.json").write_bytes(raw)
-    base = _copy(project, state / "baseline", plan["sourceSnapshotKey"], budget)
+    base, _ = _copy(project, state / "baseline", plan["sourceSnapshotKey"], budget)
     original = _inputs(base, plan, original=True)
     results = {}
     for kind in _KINDS:
@@ -574,7 +614,8 @@ def verify(args, budget):
     _need(_sha(current[4]) == row["proposalLockSha256"] and _sha(current[3]["."]) == row["rootManifestSha256"]
           and source_snapshot_fingerprint(trial, remaining_budget=budget.remaining) == row["sourceKey"],
           "TRANSITIVE_CANDIDATE_CHANGED")
-    _need(_held_and_target(original[2], current[2], plan) == row["target"], "TRANSITIVE_TARGET_PROOF_CHANGED")
+    _need(_held_and_target(original[2], current[2], plan, original[3]) == row["target"],
+          "TRANSITIVE_TARGET_PROOF_CHANGED")
     if args.kind == "override":
         proof = _override_proof(base, trial, original, current, plan, budget)
         _need(proof == row["overrideProof"], "TRANSITIVE_OVERRIDE_PROOF_CHANGED")
@@ -615,7 +656,7 @@ def recover(args, budget):
     _need(not output.exists(), "TRANSITIVE_RECOVERY_DESTINATION_EXISTS")
     # Do not perform a write to an arbitrary project path during recovery.
     _need(output.parent == root.parent, "TRANSITIVE_RECOVERY_DESTINATION_UNSUPPORTED")
-    copied = _copy(base, output, plan["sourceSnapshotKey"], budget)
+    copied, _ = _copy(base, output, plan["sourceSnapshotKey"], budget)
     _inputs(copied, plan, original=True)
     journal = read_workspace_attempt(root / args.kind / "verification.json")
     return {"status": "TRANSITIVE_EXACT_PREIMAGE_COPIED", "sourceSnapshotKey": plan["sourceSnapshotKey"],

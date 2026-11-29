@@ -1,12 +1,18 @@
 name: Transitive workspace verification
 on:
   push:
-    branches: ['audit/nov29-p03-transitive-actions']
+    branches: [main, 'audit/nov29-p03-transitive-actions']
+    paths:
+      - .github/workflows/p03-transitive.yml
+      - scripts/smoke_workspace_transitive.py
+      - src/deploom_mcp/workspace_transitive.py
+      - tests/test_workspace_transitive.py
   pull_request:
     paths:
       - .github/workflows/p03-transitive.yml
       - scripts/smoke_workspace_transitive.py
       - src/deploom_mcp/workspace_transitive.py
+      - tests/test_workspace_transitive.py
 permissions:
   contents: read
 jobs:
@@ -44,6 +50,8 @@ jobs:
           python -m pip install --target $runtime $wheel[0].FullName
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "PYTHONPATH=$runtime" >> $env:GITHUB_ENV
+      - name: Check source closure and shared parent split on the installed wheel
+        run: python -m unittest discover -s tests -p test_workspace_transitive.py -v
       - name: Compare real locks and verify the selected isolated candidates
         run: python scripts/smoke_workspace_transitive.py --out "${{ runner.temp }}/p03"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
