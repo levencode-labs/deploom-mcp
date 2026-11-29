@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from mcp_types import ToolAnnotations
 from deploom_mcp.goal_contract import GoalContractError, canonical_digest
+from deploom_mcp.host_evidence_policy import private_scopes
 from deploom_mcp.workspace_inventory import safe_spec, validate_workspace_targets
 from deploom_mcp.process_runner import run_process_async
 
@@ -167,6 +168,20 @@ async def plan_workspace_snapshot_v1(project_path: str, request: dict, *, model_
             if {"preflight", "packuments"} & request.keys() or "registry" not in request:
                 raise GoalContractError("WORKSPACE_MODEL_ONLY_REQUIRES_APPROVED_REGISTRY")
             env["DEPLOOM_MCP_DISABLE_EXTERNAL_EVIDENCE"] = "1"
+        if "packuments" not in request:
+            try:
+                scopes = private_scopes()
+            except ValueError:
+                raise GoalContractError("INVALID_PRIVATE_SCOPES") from None
+            if scopes:
+                # Core checks the package at fetch time, including discovered workspace names.
+                from deploom_mcp.planning_registry import private_metadata_registry
+
+                env["DEPLOOM_DRAFT_PRIVATE_SCOPES"] = ",".join(sorted(scopes))
+                env.pop("DEPLOOM_DRAFT_PRIVATE_METADATA_REGISTRY", None)
+                if approved := private_metadata_registry(env.get("DEPLOOM_WORKSPACE_POLICY_REGISTRY")):
+                    env["DEPLOOM_DRAFT_PRIVATE_METADATA_REGISTRY"] = approved
+                    env["DEPLOOM_DRAFT_DISABLE_EXTERNAL_EVIDENCE"] = "1"
         child = await run_process_async(
             argv, cwd=str(trusted_parent), env=env,
             timeout=75 if "preflight" in request or "packuments" not in request else 15, max_output_bytes=600 * 1024)
