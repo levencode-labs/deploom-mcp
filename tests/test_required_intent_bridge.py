@@ -31,10 +31,7 @@ class RequiredLegacyIntentTests(unittest.TestCase):
             approved_version_lines={"pkg-a": [5]},
         )
         args.update(kwargs)
-        with patch("deploom_mcp.server._state_dir", return_value=self.state), patch(
-            "deploom_mcp.server._ensure_state_dir",
-            side_effect=lambda: self.state.mkdir(exist_ok=True) or self.state,
-        ):
+        with patch("deploom_mcp.server._state_dir", return_value=self.state):
             return _build_request(**args)
 
     def test_requested_required_intent_crosses_core_subprocess_boundary(self):

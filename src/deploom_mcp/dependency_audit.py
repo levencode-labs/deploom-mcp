@@ -17,12 +17,22 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from deploom_mcp.audit_evidence import AuditError
-from deploom_mcp.host_evidence_policy import external_network_evidence_disabled
+from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, mirror_knowledge_only, private_scopes
 from deploom_mcp.proxy_settings import ProxySettingError, resolve_system_proxy
 
 LOCKS = ("npm-shrinkwrap.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml")
 MAX_REPORT_BYTES = 8 * 1024 * 1024
 AUDIT_EGRESS_CONFIGURATION = "HOST_CONFIGURED_EGRESS_AND_NO_REDIRECT_ENDPOINT"
+
+
+def audit_private_scopes(*, candidate: bool) -> frozenset[str]:
+    if (os.environ.get("DEPLOOM_MCP_LOCAL_CACHE_ONLY") == "1" or mirror_knowledge_only()
+            or (external_network_evidence_disabled() and not candidate)):
+        raise AuditError("standalone-audit-external-evidence-disabled", "Host policy disables this network audit")
+    try:
+        return private_scopes()
+    except ValueError as exc:
+        raise AuditError("invalid-private-scopes", str(exc)) from None
 
 
 def checked_registry(value: str | None) -> str | None:
@@ -40,6 +50,21 @@ def checked_registry(value: str | None) -> str | None:
     if any(c in value for c in '\\"\'<>|&^%!'):
         raise AuditError("invalid-registry", "registry URL contains unsafe command characters")
     return value.rstrip("/")
+
+
+def is_corporate_registry_url(value: str) -> bool:
+    try:
+        url = checked_registry(value)
+        if url is None or any(c in url for c in "`$;{}"):
+            return False
+        parsed = urlsplit(url)
+    except (AuditError, ValueError):
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return (parsed.scheme == "https" and bool(host) and host.isascii()
+            and not any(part in {".", ".."} for part in parsed.path.split("/"))
+            and not any(host == domain or host.endswith("." + domain)
+                        for domain in ("npmjs.org", "npmjs.com", "yarnpkg.com")))
 
 
 def lock_root(project: Path) -> Path:
@@ -149,11 +174,7 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
     """
     try:
         restricted_host = external_network_evidence_disabled()
-        if restricted_host and _candidate_binding is None:
-            raise AuditError(
-                "standalone-audit-external-evidence-disabled",
-                "The host blocks standalone network audits. Use host-authorized exact-candidate auditing.",
-            )
+        audit_private_scopes(candidate=_candidate_binding is not None)
         request = validate_request(project_path, package_manager=package_manager, registry=registry,
             deadline_seconds=deadline_seconds, include_lag=include_lag, lag_months=lag_months,
             use_system_proxy=use_system_proxy)

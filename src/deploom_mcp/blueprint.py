@@ -38,10 +38,10 @@ import tempfile
 import time
 import uuid
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from deploom_mcp.host_evidence_policy import external_network_evidence_disabled
+from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, private_scopes
 from deploom_mcp.process_runner import ProcessRun, run_process, run_process_async
 from deploom_mcp.decisions import (
     MAX_DRAFT_CANDIDATES, enrich_decisions, normalize_decision_contract,
@@ -662,8 +662,8 @@ def _exec_env(policy: BlueprintPolicy, run_id: str, workspace_id: str, project_i
         if os.environ.get("DEPLOOM_MCP_PUBLIC_ADVISORY_FALLBACK") == "1":
             env["DEPLOOM_DRAFT_PUBLIC_ADVISORY_FALLBACK"] = "1"
         env["DEPLOOM_DRAFT_PUBLIC_NAMES"] = os.environ.get("DEPLOOM_MCP_PUBLIC_NAMES", "")
-    if scopes := os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES"):
-        env["DEPLOOM_DRAFT_PRIVATE_SCOPES"] = scopes
+    if scopes := private_scopes():
+        env["DEPLOOM_DRAFT_PRIVATE_SCOPES"] = ",".join(sorted(scopes))
         from deploom_mcp.planning_registry import private_metadata_registry
         if private_registry := private_metadata_registry(options.registry):
             env["DEPLOOM_DRAFT_PRIVATE_METADATA_REGISTRY"] = private_registry
@@ -674,7 +674,7 @@ def _exec_env(policy: BlueprintPolicy, run_id: str, workspace_id: str, project_i
             env["DEPLOOM_DRAFT_REGISTRY_ADVISORY_SOURCE"] = approved_registry
             corporate = os.environ.get("DEPLOOM_MCP_CORPORATE_ADVISORY_SOURCE")
             if offline and corporate and corporate.rstrip("/") == approved_registry.rstrip("/"):
-                from deploom_mcp.planning_registry import is_corporate_registry_url
+                from deploom_mcp.dependency_audit import is_corporate_registry_url
                 if is_corporate_registry_url(corporate):
                     env["DEPLOOM_DRAFT_CORPORATE_ADVISORY_SOURCE"] = corporate
     env["DEPLOOM_MODE"] = "draft"
@@ -778,6 +778,22 @@ def resolve_output_outside(project: Path, out: Path) -> Optional[Path]:
             if _paths_overlap(p_form, o_form):
                 return None
     return Path(_path_forms(out)[1])
+
+
+def temporary_output_roots():
+    # gettempdir() probes candidates by writing a file before the isolation guard.
+    configured = tempfile.tempdir
+    if configured is not None:
+        candidates = [os.fsdecode(configured)]
+    else:
+        candidates = [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")]
+        if os.name == "nt":
+            candidates.append(str(Path.home() / "AppData" / "Local" / "Temp"))
+        else:
+            candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
+    for candidate in candidates:
+        if candidate and Path(candidate).is_absolute() and Path(candidate).is_dir():
+            yield Path(candidate)
 
 
 def _make_unique_run_dir(base: Path, run_id: str) -> Tuple[Path, str]:
@@ -897,31 +913,8 @@ def _prepare_generation(
 
     # --- output isolation (fail-closed at the write boundary) -------------
     run_id = run_id or f"run-{uuid.uuid4().hex[:12]}"
-    if opts.output_dir:
-        base_raw = Path(opts.output_dir).expanduser()
-        base = resolve_output_outside(purl, base_raw)
-        if base is None:
-            return (
-                _error(
-                    "output-inside-project",
-                    f"output_dir {base_raw} must not be inside or above the analysed project {purl}",
-                ),
-                None,
-            )
-    else:
-        base = resolve_output_outside(purl, Path(tempfile.gettempdir()) / f"deploom-blueprint-{run_id}")
-        if base is None:
-            return (
-                _error(
-                    "output-inside-project",
-                    f"managed output overlaps the analysed project {purl}",
-                ),
-                None,
-            )
-    try:
-        run_root, run_id = _make_unique_run_dir(base, run_id)
-    except BlueprintError as exc:
-        return _error(exc.code, str(exc)), None
+    if (PureWindowsPath(run_id).parts != (run_id,) or ":" in run_id or run_id.endswith((" ", "."))):
+        return _error("invalid-run-id", "Run id must be a single directory name"), None
 
     if opts.registry_metadata_cache:
         cache_raw = Path(opts.registry_metadata_cache).expanduser()
@@ -934,6 +927,23 @@ def _prepare_generation(
                 ),
                 None,
             )
+
+    candidates = ([Path(opts.output_dir).expanduser()] if opts.output_dir else
+                  (root / f"deploom-blueprint-{run_id}" for root in temporary_output_roots()))
+    for candidate in candidates:
+        base = resolve_output_outside(purl, candidate)
+        if base is None or resolve_output_outside(purl, candidate / run_id) is None:
+            return _error("output-inside-project", f"Output overlaps the analysed project {purl}"), None
+        try:
+            run_root, run_id = _make_unique_run_dir(base, run_id)
+            break
+        except BlueprintError as exc:
+            return _error(exc.code, str(exc)), None
+        except OSError:
+            if opts.output_dir:
+                return _error("output-unavailable", "Cannot create the selected output directory"), None
+    else:
+        return _error("output-unavailable", "No writable temporary output directory"), None
 
     workspace_id = opts.workspace_id or f"ws-{project_name}-{run_id[4:]}"
     project_id = project_name

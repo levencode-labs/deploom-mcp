@@ -3,15 +3,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - 'src/deploom_mcp/**'
-      - 'tests/test_*audit*.py'
-      - 'scripts/smoke_audit_wheel.py'
-      - 'build_support.py'
-      - 'pyproject.toml'
-      - 'release-manifest.json'
-      - 'upstream/deploom'
-      - '.github/workflows/audit.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,7 +10,34 @@ concurrency:
   group: audit-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      required: ${{ steps.paths.outputs.required }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: paths
+        shell: bash
+        run: |
+          required=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git rev-parse --verify 'HEAD^2' > /dev/null
+            if git diff --quiet --no-renames HEAD^1 HEAD -- src/deploom_mcp 'tests/test_*audit*.py' scripts/smoke_audit_wheel.py build_support.py pyproject.toml release-manifest.json upstream/deploom .github/workflows/audit.yml; then
+              required=false
+            else
+              status=$?
+              [[ "$status" == 1 ]] || exit "$status"
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   native:
+    needs: select
+    if: needs.select.outputs.required == 'true'
     name: native-audit (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -54,3 +72,18 @@ jobs:
           python -m build
       - name: Installed wheel, real npm/Yarn, localhost audit evidence, real MCP stdio
         run: python scripts/smoke_audit_wheel.py
+
+  gate:
+    name: Native audit gate
+    needs: [select, native]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      SELECTION: ${{ needs.select.result }}
+      REQUIRED: ${{ needs.select.outputs.required }}
+      NATIVE: ${{ needs.native.result }}
+    steps:
+      - shell: bash
+        run: |
+          [[ "$SELECTION" == success ]]
+          [[ "$REQUIRED:$NATIVE" == true:success || "$REQUIRED:$NATIVE" == false:skipped ]]
