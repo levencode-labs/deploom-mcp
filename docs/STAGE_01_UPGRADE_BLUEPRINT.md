@@ -281,10 +281,12 @@ HTTP-deadlock (~0.75 c/пакет), а не в кэш. Числа честно �
   `{"components": [...]}` из `solver-components.json`.
 - **inputFiles**: относительные имена резолвятся от корня проекта, не от CWD.
 - **Async + отмена**: `generate_upgrade_blueprint_async(..., cancel_event)`;
-  отмена/таймаут убивают всё дерево процессов и возвращают `DRAFT_PARTIAL`
-  (если часть плана уже есть) вместо ложной ошибки. Общий runner —
-  `src/deploom_mcp/process_runner.py` (Windows `taskkill /T /F`, POSIX killpg,
-  bounded output).
+  При отмене или таймауте `src/deploom_mcp/process_runner.py` завершает
+  процессы своего Job Object на Windows или своей группы на POSIX и забирает
+  вывод в пределах заданного объёма. `DRAFT_PARTIAL` возможен, если планировщик
+  успел опубликовать часть плана. Если завершение процессов или закрытие
+  каналов подтвердить не удалось, runner возвращает ошибку
+  `PROCESS_TREE_STOP_UNCONFIRMED`.
 
 Новые коды ошибок границы: `plan-missing`, `plan-invalid`, `contract-violation`,
 `hash-mismatch`, `schema-missing`, `schema-validator-unavailable`,

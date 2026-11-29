@@ -4,9 +4,7 @@
 Both the synchronous CLI/unit path and the asynchronous MCP path run the
 planner through this module so every caller gets the same guarantees:
 
-* the whole process tree of the child is killed on timeout, external
-  cancellation or task cancellation (Windows: process group + ``taskkill
-  /T /F``; POSIX: ``killpg``);
+* the owned Windows Job or POSIX process group is stopped before returning;
 * stdout/stderr are captured with a hard memory budget (tail kept, overflow
   discarded) so a noisy child can never exhaust the host;
 * a timeout is reported explicitly (``timed_out``) and never surfaces as a
@@ -19,16 +17,11 @@ import os
 import signal
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 _DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024
-
-_CREATION_FLAGS = 0
-if os.name == "nt":
-    _CREATION_FLAGS = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
-        subprocess, "CREATE_NO_WINDOW", 0
-    )
 
 
 @dataclass(frozen=True)
@@ -70,71 +63,127 @@ class _TailBuffer:
         return text
 
 
-def _popen_kwargs() -> Dict[str, Any]:
-    kwargs: Dict[str, Any] = {}
+def _parent_exited(proc) -> bool:
     if os.name == "nt":
-        kwargs["creationflags"] = _CREATION_FLAGS
-    else:
-        kwargs["start_new_session"] = True
-    return kwargs
+        return proc.poll() is not None
+    # Keep the leader waitable until after signalling its private group.
+    # Reaping it first would allow a later killpg to target a recycled PGID.
+    if hasattr(os, "waitid"):
+        return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    # Python 3.12 on macOS exposes kqueue but has no os.waitid.
+    import select
+
+    with select.kqueue() as watcher:
+        event = select.kevent(
+            proc.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+            fflags=select.KQ_NOTE_EXIT,
+        )
+        try:
+            return bool(watcher.control([event], 1, 0))
+        except ProcessLookupError:
+            return True
 
 
-def _drain(stream, buffer: _TailBuffer) -> None:
-    try:
-        while True:
-            chunk = stream.read(65536)
-            if not chunk:
-                break
+def _drain_available(streams) -> bool:
+    activity = False
+    for stream, buffer in streams:
+        if stream.closed:
+            continue
+        chunk = stream.read(65536)
+        if chunk is None:
+            continue
+        activity = True
+        if chunk:
             buffer.append(chunk)
-    except (OSError, ValueError):  # pragma: no cover - broken pipe after kill
-        pass
+        else:
+            stream.close()
+    return activity
+
+
+def _stop_tree(proc, job, deadline) -> None:
+    if job is None:
+        try:
+            _parent_exited(proc)
+        except ChildProcessError as exc:
+            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader reaped externally") from exc
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif job.attached:
+        try:
+            job.stop(deadline)
+        except OSError as exc:
+            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: Windows job stop failed") from exc
+    else:
+        # Assignment failed before any child code executed.
+        proc.kill()
+    try:
+        proc.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: parent still running") from exc
+
+
+def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None) -> ProcessRun:
+    out = _TailBuffer(max_output_bytes)
+    err = _TailBuffer(max_output_bytes)
+    if stop is not None and stop.is_set():
+        return ProcessRun(-1, "", "")
+
+    deadline = None if timeout is None else time.monotonic() + timeout
+    proc = None
+    job = None
+    streams = []
+    ready_to_drain = False
+    try:
+        if os.name == "nt":
+            from ._windows_job import WindowsJob
+
+            job = WindowsJob()
+            kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW | 0x00000004}  # CREATE_SUSPENDED
+        else:
+            # shortcut: only the private POSIX group is owned, use a namespace if detached workers are needed.
+            kwargs = {"start_new_session": True}
+        proc = subprocess.Popen(
+            argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, **kwargs,
+        )
+        if job is not None:
+            job.attach_and_resume(proc)
+        streams = [(proc.stdout, out), (proc.stderr, err)]
+        for stream, _ in streams:
+            os.set_blocking(stream.fileno(), False)
+        ready_to_drain = True
+        while not _parent_exited(proc):
+            delay = .05 if deadline is None else min(.05, deadline - time.monotonic())
+            if delay <= 0 or (stop is not None and stop.is_set()):
+                break
+            if not _drain_available(streams):
+                if stop is None:
+                    time.sleep(delay)
+                elif stop.wait(delay):
+                    break
     finally:
         try:
-            stream.close()
-        except OSError:  # pragma: no cover
-            pass
+            if proc is not None:
+                cleanup_deadline = time.monotonic() + 5
+                _stop_tree(proc, job, cleanup_deadline)
+                if ready_to_drain:
+                    while not all(stream.closed for stream, _ in streams):
+                        remaining = cleanup_deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: output pipes still open")
+                        if not _drain_available(streams):
+                            time.sleep(min(.05, remaining))
+        finally:
+            if job is not None:
+                job.close()
+            if proc is not None:
+                proc.stdout.close()
+                proc.stderr.close()
 
-
-def kill_process_tree(proc) -> None:
-    """Kill the child and every descendant (the whole process tree).
-
-    Works for both ``subprocess.Popen`` (exposes ``poll()``) and the asyncio
-    ``Process`` (exposes ``returncode`` only)."""
-    if proc is None:
-        return
-    if getattr(proc, "returncode", None) is not None:
-        return
-    poll = getattr(proc, "poll", None)
-    if poll is not None and callable(poll):
-        try:
-            if proc.poll() is not None:
-                return
-        except (OSError, ProcessLookupError):  # pragma: no cover
-            return
-    pid = int(getattr(proc, "pid", 0) or 0)
-    if pid <= 0:
-        return
-    if os.name == "nt":
-        try:
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                capture_output=True,
-                check=True,
-                timeout=10,
-            )
-            return
-        except (OSError, subprocess.SubprocessError):  # pragma: no cover
-            pass
-    else:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-            return
-        except (OSError, ProcessLookupError):  # pragma: no cover
-            pass
-    try:
-        proc.kill()
-    except (OSError, ProcessLookupError):  # pragma: no cover
-        pass
+    timed_out = deadline is not None and time.monotonic() >= deadline
+    return ProcessRun(proc.returncode, out.text(), err.text(), timed_out=timed_out)
 
 
 def run_process(
@@ -145,108 +194,10 @@ def run_process(
     timeout: Optional[float] = None,
     max_output_bytes: int = _DEFAULT_MAX_OUTPUT_BYTES,
 ) -> ProcessRun:
-    """Run one child synchronously with tree-kill and bounded output."""
-    proc = subprocess.Popen(
-        argv,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        **_popen_kwargs(),
+    """Run one child synchronously with tree ownership and bounded output."""
+    return _run_process(
+        argv, cwd=cwd, env=env, timeout=timeout, max_output_bytes=max_output_bytes,
     )
-    out = _TailBuffer(max_output_bytes)
-    err = _TailBuffer(max_output_bytes)
-    threads = [
-        threading.Thread(target=_drain, args=(proc.stdout, out), daemon=True),
-        threading.Thread(target=_drain, args=(proc.stderr, err), daemon=True),
-    ]
-    for thread in threads:
-        thread.start()
-    timed_out = False
-    try:
-        returncode = proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        kill_process_tree(proc)
-        try:
-            returncode = proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:  # pragma: no cover - tree-kill failed
-            returncode = proc.poll() if proc.poll() is not None else -1
-            kill_process_tree(proc)
-    for thread in threads:
-        thread.join(timeout=10)
-    return ProcessRun(
-        returncode=returncode,
-        stdout=out.text(),
-        stderr=err.text(),
-        timed_out=timed_out,
-    )
-
-
-async def _async_drain(stream, buffer: _TailBuffer) -> None:
-    try:
-        while True:
-            chunk = await stream.read(65536)
-            if chunk in (b"", None):
-                break
-            buffer.append(chunk)
-    except (
-        OSError, ValueError, asyncio.CancelledError,
-    ):  # pragma: no cover - broken pipe after kill
-        pass
-
-
-async def _wait_with_cancel(proc, cancel_event) -> int:
-    while True:
-        returncode = proc.returncode
-        if returncode is not None:
-            return returncode
-        if cancel_event is not None and cancel_event.is_set():
-            kill_process_tree(proc)
-            return await _wait_killed_process(proc)
-        await asyncio.sleep(0.05)
-
-
-async def _stop_readers(readers, timeout: float = 5.0) -> None:
-    """Wait for the reader tasks, then force-stop any that never reach EOF.
-
-    A child killed externally (timeout/cancellation) may never deliver a final
-    EOF to its pipes on Windows, so the drain must not block forever; a healthy
-    run drains fully within the timeout."""
-    try:
-        await asyncio.wait_for(asyncio.gather(*readers), timeout=timeout)
-    except (asyncio.TimeoutError, asyncio.CancelledError):
-        for task in readers:
-            task.cancel()
-        await asyncio.gather(*readers, return_exceptions=True)
-
-
-def _close_async_process(proc) -> None:
-    """Best-effort close of the async subprocess transport so a killed child's
-    pipes do not leak unclosed Proactor transports (and their ResourceWarnings)."""
-    transport = getattr(proc, "_transport", None)
-    if transport is None:
-        return
-    for stream in (proc.stdout, proc.stderr):
-        if stream is None:
-            continue
-        try:
-            stream.feed_eof()
-        except Exception:  # pragma: no cover - defensive
-            pass
-    try:
-        transport.close()
-    except Exception:  # pragma: no cover - already closed
-        pass
-
-
-async def _wait_killed_process(proc):
-    """A kill request is not proof of termination; bound the follow-up wait."""
-    try:
-        return await asyncio.wait_for(proc.wait(), timeout=10.0)
-    except asyncio.TimeoutError as exc:
-        raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED") from exc
 
 
 async def run_process_async(
@@ -258,56 +209,53 @@ async def run_process_async(
     max_output_bytes: int = _DEFAULT_MAX_OUTPUT_BYTES,
     cancel_event: Optional[asyncio.Event] = None,
 ) -> ProcessRun:
-    """Run one child asynchronously with tree-kill, bounded output and
-    cooperative cancellation via ``cancel_event`` or task cancellation."""
-    proc = await asyncio.create_subprocess_exec(
-        argv[0],
-        *argv[1:],
-        cwd=cwd,
-        env=env,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        **_popen_kwargs(),
-    )
-    out = _TailBuffer(max_output_bytes)
-    err = _TailBuffer(max_output_bytes)
-    readers = [
-        asyncio.create_task(_async_drain(proc.stdout, out)),
-        asyncio.create_task(_async_drain(proc.stderr, err)),
-    ]
-    timed_out = False
+    """Run one owned child off the event loop, waiting for cleanup on cancellation."""
+    if cancel_event is not None and cancel_event.is_set():
+        return ProcessRun(-1, "", "")
+    stop = threading.Event()
+    launch_lock = threading.Lock()
+    started = False
+
+    def execute():
+        nonlocal started
+        with launch_lock:
+            if stop.is_set():
+                return ProcessRun(-1, "", "")
+            started = True
+        return _run_process(
+            argv, cwd=cwd, env=env, timeout=timeout, max_output_bytes=max_output_bytes, stop=stop,
+        )
+
+    def request_stop() -> bool:
+        with launch_lock:
+            stop.set()
+            return started
+
+    worker = asyncio.create_task(asyncio.to_thread(execute))
+    cancel_wait = None
     try:
-        if timeout is not None:
-            returncode = await asyncio.wait_for(
-                _wait_with_cancel(proc, cancel_event), timeout=timeout
-            )
-        else:
-            returncode = await _wait_with_cancel(proc, cancel_event)
-    except asyncio.TimeoutError:
-        timed_out = True
-        kill_process_tree(proc)
-        try:
-            returncode = await _wait_killed_process(proc)
-        except BaseException:
-            await _stop_readers(readers)
-            _close_async_process(proc)
+        if cancel_event is not None:
+            cancel_wait = asyncio.create_task(cancel_event.wait())
+            await asyncio.wait((worker, cancel_wait), return_when=asyncio.FIRST_COMPLETED)
+            if cancel_event.is_set() and not request_stop():
+                worker.cancel()
+                return ProcessRun(-1, "", "")
+        result = await asyncio.shield(worker)
+        if cancel_event is not None and cancel_event.is_set() and result.returncode == 0:
+            return ProcessRun(-1, result.stdout, result.stderr, result.timed_out)
+        return result
+    except asyncio.CancelledError:
+        if not request_stop():
+            worker.cancel()
             raise
-    except BaseException:
-        kill_process_tree(proc)
-        try:
-            await _wait_killed_process(proc)
-        except (OSError, ProcessLookupError):  # pragma: no cover
-            pass
-        finally:
-            await _stop_readers(readers)
-            _close_async_process(proc)
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                # Repeated cancellation still cannot release ownership early.
+                pass
+        worker.result()  # A cleanup failure is surfaced independently of cancellation.
         raise
-    await _stop_readers(readers)
-    _close_async_process(proc)
-    return ProcessRun(
-        returncode=returncode,
-        stdout=out.text(),
-        stderr=err.text(),
-        timed_out=timed_out,
-    )
+    finally:
+        if cancel_wait is not None:
+            cancel_wait.cancel()

@@ -14,17 +14,18 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from deploom_mcp.process_runner import (  # noqa: E402
-    _wait_with_cancel,
+    _stop_tree,
     run_process,
     run_process_async,
 )
@@ -46,6 +47,11 @@ GRANDCHILD_CODE = (
     "os.replace(temp, f.with_suffix('.tree.json'))\n"
     "f.write_text(str(p.pid), encoding='ascii')\n"
     "time.sleep(120)\n"
+)
+EXITING_PARENT = GRANDCHILD_CODE.rsplit("time.sleep(120)", 1)[0] + (
+    "deadline = time.monotonic() + 10\n"
+    "while not f.with_suffix('.exit').exists() and time.monotonic() < deadline:\n"
+    "    time.sleep(.01)\n"
 )
 
 
@@ -178,12 +184,20 @@ class ProcessRunnerSyncTests(unittest.TestCase):
         self.assertTrue(result.timed_out)
         pid = pidfile.read_text().strip()
         self.assertTrue(pid.isdigit())
-        # Give the OS a moment to reap after taskkill.
+        # Give POSIX a moment to reap after the group signal.
         for _ in range(50):
             if not _pid_alive(int(pid), witness):
                 break
             time.sleep(0.1)
         self.assertFalse(_pid_alive(int(pid), witness), "grandchild must not outlive the killed tree")
+
+    @unittest.skipUnless(os.name == "nt", "requires native Windows Job Object")
+    def test_job_assignment_failure_prevents_child_execution(self) -> None:
+        marker = self._tmp / "executed"
+        with patch("deploom_mcp._windows_job.WindowsJob.attach_and_resume", side_effect=OSError("fixture")):
+            with self.assertRaisesRegex(OSError, "fixture"):
+                self._run("from pathlib import Path; Path('executed').touch()")
+        self.assertFalse(marker.exists())
 
     def test_output_is_bounded_tail(self) -> None:
         result = self._run(LONG_LINE_CODE, max_output_bytes=4096)
@@ -271,38 +285,105 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.1)
         self.assertFalse(_pid_alive(int(pid), witness), "task cancellation must kill the whole tree")
 
-    async def test_cancelling_before_spawn_has_no_tree_death_claim(self) -> None:
-        # This is a pre-spawn coroutine boundary, not proof of killing descendants.
-        from unittest.mock import patch
-        entered = asyncio.Event()
-        never = asyncio.Event()
+    async def test_cancel_after_parent_exit_during_cleanup(self) -> None:
+        for cooperative in (False, True):
+            with self.subTest(cooperative=cooperative):
+                await self._cancel_after_parent_exit(cooperative)
 
-        async def before_spawn(*args, **kwargs):
-            entered.set()
-            await never.wait()
-            raise AssertionError('cancelled pre-spawn gate unexpectedly resumed')
+    async def _cancel_after_parent_exit(self, cooperative):
+        pidfile = self._tmp / f"exiting-{cooperative}.pid"
+        witness = _watch_tree(self, pidfile)
+        cleanup_entered = asyncio.Event()
+        release_cleanup = threading.Event()
+        cancel = asyncio.Event() if cooperative else None
+        loop = asyncio.get_running_loop()
 
-        with patch('deploom_mcp.process_runner.asyncio.create_subprocess_exec', side_effect=before_spawn) as spawn, \
-             patch('deploom_mcp.process_runner.kill_process_tree') as kill:
+        def wait_for_cancellation(proc, job, deadline):
+            loop.call_soon_threadsafe(cleanup_entered.set)
+            try:
+                if not release_cleanup.wait(3):
+                    raise AssertionError("test did not release cleanup")
+            finally:
+                _stop_tree(proc, job, deadline)
+
+        with subprocess.Popen([sys.executable, "-c", SLEEP_CODE]) as control:
+            try:
+                with patch("deploom_mcp.process_runner._stop_tree", side_effect=wait_for_cancellation):
+                    task = asyncio.create_task(self._run(EXITING_PARENT, cancel_event=cancel, args=(str(pidfile),)))
+                    try:
+                        await _await_tree_ready(pidfile, witness)
+                        pid = int(pidfile.read_text(encoding="ascii"))
+                        pidfile.with_suffix(".exit").touch()
+                        await asyncio.wait_for(cleanup_entered.wait(), timeout=5)
+                        if witness is not None:
+                            self.assertFalse(witness.handles["parent"].alive())
+                            self.assertTrue(witness.handles["child"].alive())
+                        else:
+                            metadata = json.loads(pidfile.with_suffix(".tree.json").read_text(encoding="ascii"))
+                            if hasattr(os, "waitid"):
+                                self.assertIsNotNone(os.waitid(
+                                    os.P_PID, metadata["parent"], os.WEXITED | os.WNOHANG | os.WNOWAIT,
+                                ))
+                            self.assertTrue(_pid_alive(pid))
+                        if cancel is not None:
+                            cancel.set()
+                        else:
+                            task.cancel()
+                            await asyncio.sleep(0)
+                            task.cancel()
+                        await asyncio.sleep(0)
+                        self.assertFalse(task.done(), "ownership must survive cancellation")
+                        release_cleanup.set()
+                        if cancel is not None:
+                            result = await asyncio.wait_for(task, timeout=10)
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertFalse(result.timed_out)
+                        else:
+                            with self.assertRaises(asyncio.CancelledError):
+                                await asyncio.wait_for(task, timeout=10)
+                        self.assertFalse(_pid_alive(pid, witness))
+                        self.assertIsNone(control.poll(), "unrelated child must stay alive")
+                    finally:
+                        release_cleanup.set()
+                        await _close_fixture_task(task)
+            finally:
+                control.kill()
+
+    async def test_task_cancellation_while_worker_is_queued_does_not_spawn(self) -> None:
+        queued = asyncio.Event()
+
+        async def wait_for_executor(*args, **kwargs):
+            queued.set()
+            await asyncio.Future()
+
+        with patch("deploom_mcp.process_runner.asyncio.to_thread", side_effect=wait_for_executor), \
+             patch("deploom_mcp.process_runner.subprocess.Popen") as spawn:
             task = asyncio.create_task(self._run(SLEEP_CODE))
             try:
-                await asyncio.wait_for(entered.wait(), timeout=5)
+                await asyncio.wait_for(queued.wait(), timeout=5)
                 task.cancel()
+                await asyncio.sleep(0)
+                self.assertTrue(task.done(), "cancellation must not await an executor slot")
                 with self.assertRaises(asyncio.CancelledError):
                     await task
             finally:
                 await _close_fixture_task(task)
-        self.assertEqual(spawn.call_count, 1)
-        kill.assert_not_called()
+        spawn.assert_not_called()
 
-    async def test_cancel_with_unconfirmed_stop_has_explicit_error(self) -> None:
+    async def test_pre_cancelled_event_does_not_spawn(self) -> None:
         cancel = asyncio.Event()
         cancel.set()
-        proc = Mock(returncode=None, wait=AsyncMock(side_effect=asyncio.TimeoutError))
-        with patch("deploom_mcp.process_runner.kill_process_tree") as kill:
-            with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
-                await _wait_with_cancel(proc, cancel)
-        kill.assert_called_once_with(proc)
+        with patch("deploom_mcp.process_runner.subprocess.Popen") as spawn:
+            result = await self._run(SLEEP_CODE, cancel_event=cancel)
+        spawn.assert_not_called()
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_unconfirmed_stop_has_explicit_error(self) -> None:
+        proc = Mock()
+        proc.wait.side_effect = subprocess.TimeoutExpired("fixture", 1)
+        job = Mock(attached=True)
+        with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
+            _stop_tree(proc, job, time.monotonic() + 1)
 
     async def test_many_calls_succeed_after_previous_cancellation(self) -> None:
         cancel = asyncio.Event()

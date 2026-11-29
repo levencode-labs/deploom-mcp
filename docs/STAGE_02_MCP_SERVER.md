@@ -79,9 +79,11 @@ can end without a final `DRAFT_READY` plan must not be confused:
   `partial.replanRequired=true`.
 * **Client cancellation (interrupt)** — the client abandons the request (the
   MCP SDK's per-request `read_timeout_seconds` sends `notifications/cancelled`).
-  The boundary responds to the cancel event by killing the whole Core process
-  tree (Windows: `taskkill /T /F`; POSIX: `killpg`) and draining output. A
-  client interrupt does **not** manufacture a `DRAFT_PARTIAL` plan: a partial
+  On cancel, the boundary stops the invocation's Windows Job Object or POSIX
+  process group and drains its output, even if the direct child has exited.
+  If cleanup cannot be confirmed, the runner raises
+  `PROCESS_TREE_STOP_UNCONFIRMED`. A client interrupt does **not** manufacture
+  a `DRAFT_PARTIAL` plan: a partial
   blueprint is returned only if the planner published one before the interrupt
   was handled. If planning never started, the client receives `cancelled`;
   otherwise the abandoned handler raises `CancelledError`. The server session
