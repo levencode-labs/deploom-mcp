@@ -16,6 +16,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from . import knowledge_freshness as freshness
 from .host_evidence_policy import mirror_knowledge_only
 from .knowledge_contract_v2 import PKG, VERSION, validate_record, query_match, projection
 from .public_cache import get
@@ -109,6 +110,28 @@ def _read(db, *, domain=DOMAIN, schema=SCHEMA):
         return None
 
 
+def verified_freshness(raw, signature, index_raw, index):
+    statement = freshness.verified(raw, signature, index["schema"], public_key_file)
+    if statement["revision"] != index["revision"] or statement["indexSha256"] != digest(index_raw):
+        raise freshness.FreshnessError(freshness.INVALID)
+    return statement
+
+
+def _statement(db, index, index_raw):
+    pair = freshness.stored_pair(db)
+    if pair is None:
+        if index["revision"] >= freshness.MIN_REVISION:
+            raise freshness.FreshnessError(freshness.MISSING)
+        return None
+    if pair == (None, None):
+        raise freshness.FreshnessError(freshness.MISSING)
+    return verified_freshness(*pair, index_raw, index)
+
+
+def read_freshness(db, index, index_raw):
+    return freshness.current(_statement(db, index, index_raw), time.time())
+
+
 def _tables(db):
     db.execute("CREATE TABLE IF NOT EXISTS edition "
                "(id INTEGER PRIMARY KEY CHECK(id=1),raw BLOB NOT NULL,sig BLOB NOT NULL,checked INTEGER NOT NULL)")
@@ -142,15 +165,36 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
             db.commit()
             db.execute("BEGIN IMMEDIATE")
             old = _read(db, domain=domain, schema=schema)
+            previous_pair = freshness.stored_pair(db)
             if old and if_due and 0 <= time.time() - old[1][2] < 86400:
-                db.rollback()
-                return True
+                try:
+                    read_freshness(db, old[0], old[1][0])
+                except freshness.FreshnessError:
+                    pass
+                else:
+                    db.rollback()
+                    return True
             raw = read("index.json", INDEX_LIMIT)
             signature = read("index.sig", 64)
             index = verified_index(raw, signature, domain=domain, schema=schema)
             if old and (index["revision"] < old[0]["revision"]
                         or index["revision"] == old[0]["revision"] and raw != old[1][0]):
                 raise ValueError("Signed revision rollback or substitution")
+            pair = freshness.fetch_pair(read, required=previous_pair is not None
+                                        or index["revision"] >= freshness.MIN_REVISION)
+            statement = verified_freshness(*pair, raw, index) if pair is not None else None
+            freshness.current(statement, time.time())
+            if previous_pair is not None:
+                # A legacy process can update the index without advancing this proof.
+                try:
+                    previous = freshness.verified(*previous_pair, schema, public_key_file)
+                except freshness.FreshnessError:
+                    if old is None or index["revision"] <= old[0]["revision"]:
+                        raise
+                else:
+                    if (statement["revision"] < previous["revision"]
+                            or statement["issuedAt"] < previous["issuedAt"]):
+                        raise freshness.FreshnessError(freshness.INVALID)
             shards = {}
             all_ids = set()
             count = 0
@@ -174,6 +218,12 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
                     count += len(records)
             if count != index["recordCount"]:
                 raise ValueError("Incomplete knowledge edition")
+            freshness.current(statement, time.time())
+            if pair is not None:
+                db.execute("CREATE TABLE IF NOT EXISTS freshness "
+                           "(id INTEGER PRIMARY KEY CHECK(id=1),raw BLOB NOT NULL,sig BLOB NOT NULL)")
+                db.execute("INSERT INTO freshness(id,raw,sig) VALUES (1,?,?) "
+                           "ON CONFLICT(id) DO UPDATE SET raw=excluded.raw,sig=excluded.sig", pair)
             db.execute("DELETE FROM shard")
             db.executemany("INSERT INTO shard(path,data) VALUES (?,?)", shards.items())
             db.execute("INSERT INTO edition(id,raw,sig,checked) VALUES (1,?,?,?) "
@@ -212,7 +262,12 @@ def lookup(root, package, from_version, to_version, *, manager="npm", database=D
                     if strength:
                         result["knowledge"].append(projection(record, strength))
                         result["status"] = "found"
+            result.update(read_freshness(db, index, old[1][0]))
             return result
+    except freshness.FreshnessError as exc:
+        return {"ok": True, "authority": "ADVISORY_ONLY", "status": "snapshot-unavailable",
+                "snapshotSource": "none", "snapshotSchema": schema,
+                "knowledge": [], "observations": [], "recipes": [], **exc.details()}
     except ERRORS:
         return None
 

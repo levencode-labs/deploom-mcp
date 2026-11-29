@@ -70,6 +70,8 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
 
     def fetch(self, url, limit, etag=None):
         self.calls.append(url)
+        if url not in self.resources:
+            raise FileNotFoundError(url)
         raw = self.resources[url]
         if len(raw) > limit:
             raise ValueError("oversized")

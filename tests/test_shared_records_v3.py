@@ -118,7 +118,8 @@ class SignedKnowledgeV3Tests(unittest.TestCase):
         thread.assert_not_called()
 
     def test_each_domain_enforces_its_own_revision(self):
-        self.fixture.index["revision"] = 100
+        # Distinct legacy revision histories are valid independently.
+        self.fixture.index["revision"] = 32
         self.fixture._update()
         self.assertTrue(v2.refresh(self.fixture.root, self.fixture.fetch))
         self.assertTrue(self.v3.refresh(self.fixture.root, self.fetch))
@@ -127,7 +128,7 @@ class SignedKnowledgeV3Tests(unittest.TestCase):
         with sqlite3.connect(self.fixture.root / self.v3.DB) as db:
             self.assertEqual(30, self.v3._read(db)[0]["revision"])
         with sqlite3.connect(self.fixture.root / v2.DB) as db:
-            self.assertEqual(100, v2._read(db)[0]["revision"])
+            self.assertEqual(32, v2._read(db)[0]["revision"])
 
     def test_bad_new_v3_keeps_last_trusted_v3_and_v2_independent(self):
         self.assertTrue(self.v3.refresh(self.fixture.root, self.fetch))

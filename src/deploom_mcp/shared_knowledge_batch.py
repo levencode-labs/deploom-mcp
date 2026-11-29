@@ -14,6 +14,7 @@ from pathlib import Path
 
 from deploom_mcp.host_evidence_policy import cached_knowledge_disabled, private_package as _private_package
 
+from . import knowledge_freshness
 from . import private_knowledge_snapshot as private
 from . import shared_records_v2 as signed
 from . import shared_records_v3 as scoped
@@ -198,11 +199,13 @@ def lookup_batch(root, requests, *, project_path=None):
 
 
 def _lookup_public(root, requests, observation=None):
-    for reader in (scoped, signed):
-        result = _lookup_edition(root, requests, reader, observation)
-        if result["status"] == "ready":
-            return result
-    return _status_only(requests, "snapshot-unavailable")
+    scoped_result = _lookup_edition(root, requests, scoped, observation)
+    if knowledge_freshness.is_bound(scoped_result):
+        return scoped_result
+    signed_result = _lookup_edition(root, requests, signed, observation)
+    if scoped_result["status"] == "ready" and not knowledge_freshness.is_bound(signed_result):
+        return scoped_result
+    return signed_result
 
 
 def _stable_file(path):
@@ -244,6 +247,7 @@ def read_edition(root, packages, reader):
                         raise ValueError("Duplicate IDs in local shard")
                     seen.add(record["id"])
                     records.append(record)
+        snapshot.update(reader.read_freshness(db, index, trusted[1][0]))
         if _stable_file(path) != before:
             raise ValueError("Local snapshot changed during read")
         return snapshot, records
@@ -259,7 +263,9 @@ def _lookup_edition(root, requests, reader, observation=None):
                     if row["status"] not in {"skipped-private-scope", "duplicate-query"}}
         snapshot, records = read_edition(root, packages, reader)
         response.update(snapshotRevision=snapshot["revision"], snapshotSha256=snapshot["sha256"],
-                        sourceSha256=snapshot["sourceSha256"])
+                        sourceSha256=snapshot["sourceSha256"], freshness=snapshot["freshness"])
+        if "issuedAt" in snapshot:
+            response.update(issuedAt=snapshot["issuedAt"], expiresAt=snapshot["expiresAt"])
         by_package = {}
         for record in records:
             by_package.setdefault(record["package"], []).append(record)
@@ -267,6 +273,8 @@ def _lookup_edition(root, requests, reader, observation=None):
             if row["status"] in {"skipped-private-scope", "duplicate-query"}:
                 continue
             _set_findings(row, by_package.get(row["package"], ()), SOURCE, snapshot, observation)
+    except knowledge_freshness.FreshnessError as exc:
+        return {**_status_only(requests, "snapshot-unavailable"), **exc.details()}
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, UnicodeError, IndexError):
         return _status_only(requests, "snapshot-unavailable")
     return response

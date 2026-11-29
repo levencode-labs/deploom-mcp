@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 
-from . import public_cache, shared_records, shared_records_v2, shared_records_v3
+from . import knowledge_freshness, public_cache, shared_records, shared_records_v2, shared_records_v3
 
 
 def unknown(reason):
@@ -106,6 +106,14 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                        "publicationFreshness": "NOT_CHECKED"}
             if not legacy:
                 details["sourceSha256"] = edition["sourceSha256"]
+                try:
+                    details.update(module.read_freshness(db, edition, row[0]))
+                    if details["freshness"] == "FRESH":
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                except knowledge_freshness.FreshnessError as exc:
+                    details.update(status="UNKNOWN", **exc.details())
+                    if exc.statement is not None:
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
             if _stable_file(path) != before:
                 raise _SnapshotBusy("Snapshot changed during verification")
             return details
@@ -123,7 +131,10 @@ def status_all(osv_root, records_root):
                "knowledgeV2": knowledge_status(Path(records_root)),
                "knowledgeV1": knowledge_status(Path(records_root), legacy=True)}
     # v1 is a compatibility fallback; prefer v3 while retaining usable v2.
-    schema = 3 if sources["knowledgeV3"]["status"] == "READY" else 2
+    scoped = sources["knowledgeV3"]
+    schema = 3 if (knowledge_freshness.is_bound(scoped)
+                   or scoped["status"] == "READY"
+                   and not knowledge_freshness.is_bound(sources["knowledgeV2"])) else 2
     required = (sources["osv"], sources["knowledgeV" + str(schema)])
     ready = sum(row["status"] == "READY" for row in required)
     return {"schemaVersion": 1, "status": "READY" if ready == 2 else "PARTIAL" if ready else "UNKNOWN",

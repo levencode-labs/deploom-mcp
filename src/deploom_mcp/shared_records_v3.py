@@ -10,6 +10,8 @@ DOMAIN = b"DepLoom public migration records v3\x00"
 DB = "signed-records-v3.sqlite"
 SCHEMA = 3
 ERRORS = v2.ERRORS
+verified_freshness = v2.verified_freshness
+read_freshness = v2.read_freshness
 
 
 def verified_shard(raw, desc, bucket):
