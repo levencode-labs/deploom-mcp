@@ -354,6 +354,8 @@ def _override_proof(base, trial, before, after, plan, budget):
         if parent_pin:
             pins.append({"consumer": consumer, "dependency": name, "from": left_edge[1], "to": right_edge[1]})
     return {"kind": "SCOPED_LEAF_OVERRIDE_PROOF", "lock": proof, "effectiveAncestorPins": pins,
+            "changedPackageCount": int(old[affected] != new[affected]),
+            "changedEffectiveEdgeCount": sum(previous[key] != proposed[key] for key in previous),
             "rootBeforeSha256": _sha(manifests["."]), "rootAfterSha256": _sha(candidate["."]),
             "lockBeforeSha256": _sha(lock), "lockAfterSha256": _sha(new_lock),
             "policy": request["policy"]}
@@ -496,7 +498,11 @@ def _row(kind, root, base, original, plan, cache, budget):
         _need((candidate[3], candidate[4]) == (start[3], start[4]), "TRANSITIVE_OVERRIDE_PHYSICAL_ADMISSION_DRIFT")
     delta = _resolver_delta(start, candidate, plan, changes, resolver)
     evidence = _held_and_target(original[2], candidate[2], plan)
+    in_range = proof is None or proof["lock"]["declaredRange"] == "MATCH"
+    eligibility = {"status": "APPROVAL_REQUIRED"} if in_range else {
+        "status": "UNSUPPORTED", "code": "TRANSITIVE_OVERRIDE_OUT_OF_RANGE_PROFILE_UNSUPPORTED"}
     return {"kind": kind, "verdict": "LOCK_ADMISSIBLE", "authority": "LOCKFILE_ONLY",
+            "verificationEligibility": eligibility,
             "installation": "NOT_RUN", "runtime": "NOT_RUN", "sourceKey": source_snapshot_fingerprint(
                 trial, remaining_budget=budget.remaining),
             "proposalLockSha256": _sha(lock), "originalLockSha256": _sha(original[4]),
@@ -568,6 +574,7 @@ def verify(args, budget):
     if args.kind == "override":
         proof = _override_proof(base, trial, original, current, plan, budget)
         _need(proof == row["overrideProof"], "TRANSITIVE_OVERRIDE_PROOF_CHANGED")
+        _need(proof["lock"]["declaredRange"] == "MATCH", "TRANSITIVE_OVERRIDE_OUT_OF_RANGE_PROFILE_UNSUPPORTED")
     resolver, lock = _resolver(path)
     baseline = current if args.kind == "override" else original
     changes = [] if args.kind == "override" else plan["alternatives"][args.kind]

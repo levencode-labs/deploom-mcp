@@ -41,8 +41,11 @@ Compare records changed owners, package and edge counts, the effective repaired
 binding, and conflicts. A direct parent upgrade changes its declared version.
 A cohort can satisfy peer ranges together and expands what the application must
 test. A scoped override preserves direct declarations and adds a root rule
-that pins the selected parent version. An out-of-range override may break that
-parent's compatibility and requires explicit policy. Where npm reports success
+that can pin the selected parent version. `ALLOW_OUT_OF_RANGE` permits
+lock comparison for an out-of-range rule. The supported installed profile
+requires the installed leaf to satisfy the parent's declared range, so
+`verificationEligibility` reports `TRANSITIVE_OVERRIDE_OUT_OF_RANGE_PROFILE_UNSUPPORTED`
+for that row. Where npm reports success
 but retains the exact original lock, the override route can reauthor the matching
 leaf with npm and repeat npm normalization. Its separate proof requires the same
 slot, unchanged unrelated bindings and unchanged effective peers.

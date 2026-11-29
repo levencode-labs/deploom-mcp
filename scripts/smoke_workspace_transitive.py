@@ -58,8 +58,10 @@ def run(out):
     pins = json.loads(fixture.read_bytes())["artifacts"]
     extra = {
         "mkdirp@0.5.1": "sha512-SknJC52obPfGQPnjIkXbmA6+5H15E+fR+E4iR2oQ3zzCLbd7/ONua69R/Gw7AgkTLsRG+r5fzksYwWe1AgTyWA==",
+        "mkdirp@0.5.5": "sha512-NKmAlESf6jMGym1++R0Ra7wvhV+wFW63FaSOFPwRahvea0gMUcGUhVeAg/0BC0wiv9ih5NYPB1Wn1UEI1/L+xQ==",
         "mkdirp@0.5.6": "sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==",
         "minimist@0.0.8": "sha512-miQKw5Hv4NS1Psg2517mV4e4dYNaO3++hjAvLOAzKqZ61rH8NS1SK+vbfBWZ5PY/Me/bEWhUwqMghEW5Fb9T7Q==",
+        "minimist@1.2.5": "sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==",
         "minimist@1.2.8": "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==",
     }
     for index, spec in enumerate([*pins, *extra]):
@@ -77,10 +79,10 @@ def run(out):
     def owner(name, deps):
         return dump({"name": name, "version": "1.0.0", "private": True, "dependencies": deps})
 
-    place(project, {
+    files = {
         "package.json": dump({"name": "p03-workspace-fixture", "version": "1.0.0", "private": True,
                               "workspaces": ["packages/*"], "dependencies": {"react": "18.3.1"}}),
-        f"{APP}/package.json": owner("p03-app", {"mkdirp": "0.5.1", "react": "18.3.1", "react-dom": "18.3.1"}),
+        f"{APP}/package.json": owner("p03-app", {"mkdirp": "0.5.5", "react": "18.3.1", "react-dom": "18.3.1"}),
         f"{HELD}/package.json": owner("p03-held", {"is-number": "7.0.0"}),
         "app.cjs": b"""const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
@@ -116,16 +118,27 @@ assert.equal(get('is-number')('17'), true);
 assert.equal(get('is-number')('no'), false);
 """,
         "unrelated.txt": b"original text\n",
-    })
-    invoke("baseline-lock", [*npm, "install", "--package-lock-only", *WORKSPACE_NPM_POLICY, *common],
-           cwd=project, environment=env)
+    }
+    place(project, files)
+    lock_only = [*npm, "install", "--package-lock-only", *WORKSPACE_NPM_POLICY, *common]
+    # Let npm author the historical compatible leaf, then remove the transient
+    # direct pin. The finished preimage has only the published parent's caret edge.
+    root_manifest = project / "package.json"
+    historical = json.loads(files["package.json"])
+    historical["dependencies"]["minimist"] = "1.2.5"
+    root_manifest.write_bytes(dump(historical))
+    invoke("historical-lock", lock_only, cwd=project, environment=env)
+    root_manifest.write_bytes(files["package.json"])
+    invoke("baseline-lock", lock_only, cwd=project, environment=env)
     original = hashes(project)
     baseline_lock = json.loads((project / "package-lock.json").read_bytes())["packages"]
     check_pinned_artifacts(baseline_lock, pins, REGISTRY)
-    assert baseline_lock["node_modules/minimist"]["version"] == "0.0.8"
+    assert baseline_lock["node_modules/minimist"]["version"] == "1.2.5"
+    assert "minimist" not in baseline_lock[""]["dependencies"]
+    assert baseline_lock["node_modules/mkdirp"]["dependencies"]["minimist"] == "^1.2.5"
     edit = lambda label, name, old, new: {
         "owner": label, "section": "dependencies", "name": name, "fromSpec": old, "toVersion": new}
-    parent = edit(APP, "mkdirp", "0.5.1", "0.5.6")
+    parent = edit(APP, "mkdirp", "0.5.5", "0.5.6")
     peers = [edit(".", "react", "18.3.1", "19.0.0"), edit(APP, "react", "18.3.1", "19.0.0"),
              edit(APP, "react-dom", "18.3.1", "19.0.0")]
     checks = ["npm ls --all", "node app.cjs", "node held.cjs"]
@@ -136,19 +149,19 @@ assert.equal(get('is-number')('no'), false);
             "checks": checks, "heldOwners": [HELD],
             "advisory": {"dependency": "minimist", "affectedPath": "node_modules/minimist",
                          "ranges": ["<0.2.4", ">=1.0.0 <1.2.6"]},
-            "alternatives": {"parent": [parent], "override": {"version": "1.2.8", "policy": "ALLOW_OUT_OF_RANGE"},
+            "alternatives": {"parent": [parent], "override": {"version": "1.2.8", "policy": "IN_RANGE_ONLY"},
                              "cohort": [parent, *peers]}}
 
     def p03(label, *args, expected=0):
         return json.loads(invoke(label, [sys.executable, "-m", "deploom_mcp.workspace_transitive", *args],
                                  expected=expected))
 
-    def compare(label, data, *, expected=0):
+    def compare(label, data, *, source=project, expected=0):
         path = out / (label + ".json")
         path.write_bytes(dump(data))
         digest = sha256(path.read_bytes()).hexdigest()
         state = out / label
-        result = p03(label + "-compare", "compare", project, state, path, "--cache", cache,
+        result = p03(label + "-compare", "compare", source, state, path, "--cache", cache,
                      "--expected-plan-sha256", digest, expected=expected)
         return state, digest, result
 
@@ -176,6 +189,30 @@ assert.equal(get('is-number')('no'), false);
                    "verify", receipt[0], "--kind", kind, "--expected-plan-sha256", receipt[1], "--cache", cache,
                    "--approve", approval or receipt[2]["alternatives"][kind]["approvalSha256"], expected=expected)
 
+    out_of_range = out / "preimage-out-of-range"
+    old_app = json.loads(files[f"{APP}/package.json"])
+    old_app["dependencies"]["mkdirp"] = "0.5.1"
+    place(out_of_range, {**files, f"{APP}/package.json": dump(old_app)})
+    invoke("out-of-range-lock", lock_only, cwd=out_of_range, environment=env)
+    old_hashes = hashes(out_of_range)
+    old_lock = json.loads((out_of_range / "package-lock.json").read_bytes())["packages"]
+    check_pinned_artifacts(old_lock, pins, REGISTRY)
+    assert old_lock["node_modules/minimist"]["version"] == "0.0.8"
+    old_parent = edit(APP, "mkdirp", "0.5.1", "0.5.6")
+    blocked = compare("out-of-range", {
+        **plan, "inventoryDigest": observe_npm_workspace(out_of_range)["inventoryDigest"],
+        "sourceSnapshotKey": source_snapshot_fingerprint(out_of_range),
+        "rootManifestSha256": old_hashes["package.json"], "lockSha256": old_hashes["package-lock.json"],
+        "alternatives": {"parent": [old_parent], "override": {"version": "1.2.8", "policy": "ALLOW_OUT_OF_RANGE"},
+                         "cohort": [old_parent, *peers]},
+    }, source=out_of_range)
+    out_of_range_row = blocked[2]["alternatives"]["override"]
+    assert out_of_range_row["verdict"] == "LOCK_ADMISSIBLE" and out_of_range_row["runtime"] == "NOT_RUN"
+    unsupported = "TRANSITIVE_OVERRIDE_OUT_OF_RANGE_PROFILE_UNSUPPORTED"
+    assert out_of_range_row["verificationEligibility"] == {"status": "UNSUPPORTED", "code": unsupported}
+    assert verify("override", blocked, expected=1)["error"]["code"] == unsupported
+    assert not (blocked[0] / "override" / "verification.json").exists()
+
     denied = verify("parent", (state, digest, comparison), approval="0" * 64, expected=1)
     assert denied["error"]["code"] == "TRANSITIVE_CANDIDATE_APPROVAL_MISMATCH"
     failure = compare("app-failure", {**plan, "checks": [*checks, 'node -e "process.exit(17)"']})
@@ -186,11 +223,12 @@ assert.equal(get('is-number')('no'), false);
         row = alternatives[kind]
         if row["verdict"] != "LOCK_ADMISSIBLE":
             continue
-        assert row["runtime"] == "NOT_RUN"
+        assert row["runtime"] == "NOT_RUN" and row["verificationEligibility"]["status"] == "APPROVAL_REQUIRED"
         assert row["target"]["bindings"][0]["version"] == "1.2.8"
         assert row["physicalResolverBaseline"] == ("CANDIDATE_SELF" if kind == "override" else "ORIGINAL_PREIMAGE")
         if kind == "override":
             assert row["overrideProof"]["kind"] == "SCOPED_LEAF_OVERRIDE_PROOF"
+            assert row["overrideProof"]["lock"]["declaredRange"] == "MATCH"
         result = verify(kind, (state, digest, comparison))
         receipt = result["verification"]
         assert result["authority"] == "ISOLATED_CHECKED_SOURCE"
@@ -202,6 +240,10 @@ assert.equal(get('is-number')('no'), false);
 
     unproven = verify("parent", failure, expected=1)
     assert unproven["status"] == "TRANSITIVE_PROFILE_UNPROVEN" and not unproven["liveCheckoutWritten"]
+    failed_receipt = unproven["verification"]
+    assert failed_receipt["error"] == "CURRENT_WORKSPACE_COMMAND_FAILED"
+    assert [(item["operation"], item["returnCode"]) for item in failed_receipt["operations"]] == [
+        ("strict-frozen-install", 0), *[("project-command", 0)] * len(checks), ("project-command", 17)]
     recovered = out / "recovered"
     proof = p03("recovered", "recover", failure[0], recovered, "--kind", "parent",
                 "--expected-plan-sha256", failure[1])
@@ -210,7 +252,8 @@ assert.equal(get('is-number')('no'), false);
     assert set(verified) == {"parent", "cohort", "override"}, comparison
     (out / "report.json").write_bytes(dump({"status": "P03_FIXTURE_PASS", "alternatives": alternatives,
                                             "verificationReceipts": verified, "peerConflict": peer_conflict,
-                                            "recovery": proof, "scope": "EXACT_SELECTED_INSTANCE_ONLY"}))
+                                            "outOfRange": out_of_range_row, "recovery": proof,
+                                            "scope": "EXACT_SELECTED_INSTANCE_ONLY"}))
 
 
 if __name__ == "__main__":
