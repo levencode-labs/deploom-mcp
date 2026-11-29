@@ -193,6 +193,8 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
                         raise
                 else:
                     if (statement["revision"] < previous["revision"]
+                            or (statement["revision"] == previous["revision"]
+                                and statement["indexSha256"] != previous["indexSha256"])
                             or statement["issuedAt"] < previous["issuedAt"]):
                         raise freshness.FreshnessError(freshness.INVALID)
             shards = {}
@@ -249,6 +251,7 @@ def lookup(root, package, from_version, to_version, *, manager="npm", database=D
             if not old:
                 return None
             index = old[0]
+            read_freshness(db, index, old[1][0])
             bucket = hashlib.sha256(package.encode("ascii")).hexdigest()[:2]
             result = {"ok": True, "authority": "ADVISORY_ONLY", "status": "no-matching-record",
                       "snapshotSource": "verified-pages", "snapshotSchema": schema,

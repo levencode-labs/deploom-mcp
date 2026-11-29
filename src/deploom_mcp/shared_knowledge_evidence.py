@@ -193,11 +193,25 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
             return _legacy_only(root, package, from_version, to_version)
         return _result("snapshot-unavailable", snapshotSource="none",
                        nextAction="Refresh the approved data source explicitly, then repeat the batch query.")
-    if pinned and (snapshot["schema"], snapshot["revision"], snapshot["sha256"]) != (
-            snapshot_schema, snapshot_revision, snapshot_sha256):
-        return _result("snapshot-changed", snapshotSource=source,
-                       expectedSnapshot={"schema": snapshot_schema, "revision": snapshot_revision, "sha256": snapshot_sha256},
-                       actualSnapshot=snapshot, nextAction="Repeat the batch query and inspect its new snapshot pin.")
+    if pinned:
+        identity = (snapshot["schema"], snapshot["revision"], snapshot["sha256"])
+        expected = (snapshot_schema, snapshot_revision, snapshot_sha256)
+        if identity == expected and snapshot.get("freshness") == "NOT_TIME_BOUNDED":
+            sibling = batch.scoped if snapshot_schema == 2 else batch.signed
+            try:
+                sibling_snapshot, _ = batch.read_edition(root, (), sibling)
+            except knowledge_freshness.FreshnessError as exc:
+                return _result("snapshot-unavailable", snapshotSource="none", **exc.details())
+            except (*batch.signed.ERRORS, TypeError, KeyError, UnicodeError, IndexError):
+                pass
+            else:
+                if knowledge_freshness.is_bound(sibling_snapshot):
+                    snapshot = sibling_snapshot
+                    identity = (snapshot["schema"], snapshot["revision"], snapshot["sha256"])
+        if identity != expected:
+            return _result("snapshot-changed", snapshotSource=source,
+                           expectedSnapshot={"schema": snapshot_schema, "revision": snapshot_revision, "sha256": snapshot_sha256},
+                           actualSnapshot=snapshot, nextAction="Repeat the batch query and inspect its new snapshot pin.")
 
     originals = {record["id"]: record for record in records}
     findings = batch._findings(query, records, source_pattern)

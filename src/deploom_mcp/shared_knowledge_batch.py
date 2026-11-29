@@ -232,6 +232,7 @@ def read_edition(root, packages, reader):
         if trusted is None:
             raise ValueError("Unverified edition")
         index = trusted[0]
+        reader.read_freshness(db, index, trusted[1][0])
         snapshot = {"schema": reader.SCHEMA, "revision": index["revision"],
                     "sha256": hashlib.sha256(trusted[1][0]).hexdigest(),
                     "sourceSha256": index["sourceSha256"]}

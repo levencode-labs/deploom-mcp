@@ -78,35 +78,38 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                 if not row:
                     return unknown("KNOWLEDGE_SNAPSHOT_INACTIVE")
                 edition = module.verified(row[0], row[1])
-                count = sum(len(edition[k]) for k in module.KINDS)
             else:
                 row = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
                 if not row:
                     return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
                 edition = module.verified_index(row[0], row[1])
-                ids = set()
-                for bucket, descriptors in edition["buckets"].items():
-                    for desc in descriptors:
-                        shard = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
-                        if shard is None:
-                            raise ValueError("Missing signed shard")
-                        for record in module.verified_shard(shard[0], desc, bucket):
-                            if record["id"] in ids:
-                                raise ValueError("Duplicate record")
-                            ids.add(record["id"])
-                count = len(ids)
-                if count != edition["recordCount"]:
-                    raise ValueError("Incomplete signed edition")
-            details = {"status": "READY", "revision": edition["revision"], "records": count,
+            details = {"status": "READY", "revision": edition["revision"],
                        "checkedAt": datetime.fromtimestamp(row[2], timezone.utc).isoformat(),
                        "signatureVerified": True, "authority": "ADVISORY_ONLY",
                        "sha256": hashlib.sha256(row[0]).hexdigest(),
                        "signatureDomain": module.DOMAIN.decode("ascii").rstrip("\x00"),
                        "freshness": "NOT_TIME_BOUNDED",
                        "publicationFreshness": "NOT_CHECKED"}
-            if not legacy:
+            if legacy:
+                details["records"] = sum(len(edition[k]) for k in module.KINDS)
+            else:
                 details["sourceSha256"] = edition["sourceSha256"]
                 try:
+                    module.read_freshness(db, edition, row[0])
+                    ids = set()
+                    for bucket, descriptors in edition["buckets"].items():
+                        for desc in descriptors:
+                            shard = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
+                            if shard is None:
+                                raise ValueError("Missing signed shard")
+                            for record in module.verified_shard(shard[0], desc, bucket):
+                                if record["id"] in ids:
+                                    raise ValueError("Duplicate record")
+                                ids.add(record["id"])
+                    count = len(ids)
+                    if count != edition["recordCount"]:
+                        raise ValueError("Incomplete signed edition")
+                    details["records"] = count
                     details.update(module.read_freshness(db, edition, row[0]))
                     if details["freshness"] == "FRESH":
                         details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
