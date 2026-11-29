@@ -55,6 +55,7 @@ for(const file of payload.files){
    };
    checker=ts.createProgram([file.path],options,host).getTypeChecker();
   }
+  if(isLocalExportReference(node))return checker.getExportSpecifierLocalTargetSymbol(node.parent);
   if(ts.isShorthandPropertyAssignment(node.parent)&&node.parent.name===node)
    return checker.getShorthandAssignmentValueSymbol(node.parent);
   return checker.getSymbolAtLocation(node);
@@ -62,6 +63,20 @@ for(const file of payload.files){
  const assigned=new Set(),memberWrites=new Set();
  let globalRequireAssigned=false;
  function isMember(node){return ts.isPropertyAccessExpression(node)||ts.isElementAccessExpression(node);}
+ function outerExpression(node){
+  while(ts.isOuterExpression(node.parent))node=node.parent;
+  return node;
+ }
+ function isLocalExportReference(node){
+  const entry=node.parent;
+  if(!ts.isExportSpecifier(entry)||(entry.propertyName||entry.name)!==node)return false;
+  const declaration=entry.parent.parent;
+  return !declaration.moduleSpecifier&&!declaration.isTypeOnly&&!entry.isTypeOnly;
+ }
+ function isValueReference(node){
+  return (node.parent.name!==node||ts.isShorthandPropertyAssignment(node.parent))
+   &&(ts.isInExpressionContext(node)||ts.isShorthandPropertyAssignment(node.parent));
+ }
  function memberName(node){return ts.isPropertyAccessExpression(node)?node.name.text:literal(node.argumentExpression);}
  function checkAssignments(node){
   if(ts.isIdentifier(node)&&ts.isWriteAccess(node)
@@ -71,41 +86,57 @@ for(const file of payload.files){
    else if(node.text==='require')globalRequireAssigned=true;
   }
   if(isMember(node)){
-   let outer=node;
-   while(ts.isOuterExpression(outer.parent))outer=outer.parent;
+   const outer=outerExpression(node);
    if(ts.isWriteAccess(outer)||ts.isDeleteExpression(outer.parent))memberWrites.add(node);
   }
   ts.forEachChild(node,checkAssignments);
  }
  // Escaped identifiers can still resolve to the CommonJS loader.
  const mayRequire=file.text.includes('require')||file.text.includes('\\');
- if(mayRequire||(file.text.includes('import')&&file.text.includes('await')))checkAssignments(source);
+ const mayAwaitImport=file.text.includes('import')&&file.text.includes('await');
+ if(mayRequire||mayAwaitImport)checkAssignments(source);
+ function isDynamicImport(node){return ts.isCallExpression(node)&&node.expression.kind===ts.SyntaxKind.ImportKeyword;}
  function isUnshadowedRequire(node){
   return ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&node.expression.text==='require'
    &&!localSymbol(node.expression)?.declarations?.length;
  }
- function requiredBinding(expression){
+ function moduleBinding(expression){
   // shortcut: lexical aliases only, use control-flow analysis for indirect loads or mutable aliases.
-  let stable=true;
+  let stable=true,ordered=true;
   for(let hops=0;expression&&hops<32;hops++){
    expression=ts.skipOuterExpressions(expression);
-   if(!globalRequireAssigned&&isUnshadowedRequire(expression)&&expression.arguments.length===1){
-    const specifier=literal(expression.arguments[0]),packageName=specifier&&targetOf(specifier);
-    return packageName?{call:expression,packageName,specifier,stable}:null;
+   const awaited=ts.isAwaitExpression(expression)?ts.skipOuterExpressions(expression.expression):null;
+   const imported=awaited!==null&&isDynamicImport(awaited);
+   if(imported||(!globalRequireAssigned&&isUnshadowedRequire(expression)&&expression.arguments.length===1)){
+    const call=imported?awaited:expression;
+    const specifier=literal(call.arguments[0]),packageName=specifier&&targetOf(specifier);
+    return packageName&&(ordered||imported)?{call,packageName,specifier,stable:stable&&ordered,imported}:null;
    }
    if(!ts.isIdentifier(expression))break;
    const symbol=localSymbol(expression);
    // TypeScript may attach an expando declaration to a JS variable with a member write.
    const declarations=symbol?.declarations?.filter(ts.isVariableDeclaration);
    const declaration=declarations?.length===1?declarations[0]:null;
-   if(!declaration||declaration.getEnd()>expression.getStart(source))break;
+   if(!declaration)break;
+   ordered&&=declaration.getEnd()<=expression.getStart(source);
    stable&&=!assigned.has(symbol);
    expression=declaration.initializer;
   }
   return null;
  }
- // Requiring the same specifier again returns the cached CommonJS export object.
- const modifiedModules=new Set(Array.from(memberWrites,node=>requiredBinding(node.expression)?.specifier).filter(Boolean));
+ // Loads of the same form and specifier can share the same export object.
+ function moduleKey(binding){return (binding.imported?'import:':'require:')+binding.specifier;}
+ const modifiedModules=new Set();
+ for(const member of memberWrites){
+  let receiver=ts.skipOuterExpressions(member.expression);
+  const binding=moduleBinding(receiver);
+  if(binding)modifiedModules.add(moduleKey(binding));
+  else if(mayAwaitImport&&isMember(receiver)){
+   while(isMember(receiver))receiver=ts.skipOuterExpressions(receiver.expression);
+   const root=moduleBinding(receiver);
+   if(root?.imported)modifiedModules.add(moduleKey(root));
+  }
+ }
  function destructuredSymbols(pattern){
   const elements=pattern.elements.filter(element=>ts.isIdentifier(element.name)
    &&!element.initializer&&!element.dotDotDotToken);
@@ -118,17 +149,26 @@ for(const file of payload.files){
   omittedSymbols+=names.length-selected.length;
   return selected;
  }
- function awaitedImportNames(node){
-  while(ts.isOuterExpression(node.parent))node=node.parent;
-  if(!ts.isAwaitExpression(node.parent))return [];
-  node=node.parent;
-  while(ts.isOuterExpression(node.parent))node=node.parent;
-  const declaration=node.parent;
-  return ts.isVariableDeclaration(declaration)&&ts.isObjectBindingPattern(declaration.name)
-   ?destructuredSymbols(declaration.name):[];
+ function importUseNames(value,binding){
+  const parent=value.parent;
+  if(isMember(parent)&&parent.expression===value)return bindingNames(parent,binding);
+  if(ts.isVariableDeclaration(parent)&&parent.initializer===value){
+   if(ts.isObjectBindingPattern(parent.name))return bindingNames(parent,binding);
+   if(ts.isIdentifier(parent.name)&&binding.stable&&!parent.parent.parent.modifiers?.some(
+     modifier=>modifier.kind===ts.SyntaxKind.ExportKeyword))return [];
+  }
+  if(!isIgnoredLoad(value))aliasLoads++;
+  return [];
  }
- function requiredNames(node,binding){
-  if(!binding.stable||modifiedModules.has(binding.specifier)){
+ function isIgnoredLoad(value){return ts.isExpressionStatement(value.parent)||ts.isVoidExpression(value.parent);}
+ function awaitedImportNames(node,binding){
+  const call=outerExpression(node);
+  if(ts.isAwaitExpression(call.parent))return importUseNames(outerExpression(call.parent),binding);
+  if(!isIgnoredLoad(call))aliasLoads++;
+  return [];
+ }
+ function bindingNames(node,binding){
+  if(!binding.stable||modifiedModules.has(moduleKey(binding))){
    aliasLoads++;
    return [];
   }
@@ -232,9 +272,7 @@ for(const file of payload.files){
   if(jest&&!ext.endsWith('.json')){
    // Unhandled references can write, alias, or pass the exported object to a caller.
    function checkExportReferences(node){
-    if(ts.isIdentifier(node)&&!coveredCommonJS.has(node)
-      &&(node.parent.name!==node||ts.isShorthandPropertyAssignment(node.parent))
-      &&(ts.isInExpressionContext(node)||ts.isShorthandPropertyAssignment(node.parent))){
+    if(ts.isIdentifier(node)&&!coveredCommonJS.has(node)&&isValueReference(node)){
      if((node.text==='module'||node.text==='exports')&&isCommonJSBinding(node))dynamicConfigs++;
      if(node.text==='eval'&&!localSymbol(node)?.declarations?.length)dynamicConfigs++;
     }
@@ -298,10 +336,20 @@ for(const file of payload.files){
   }
   const initializer=isMember(node)?node.expression
    :ts.isVariableDeclaration(node)&&ts.isObjectBindingPattern(node.name)?node.initializer:null;
+  if(mayAwaitImport&&ts.isIdentifier(node)
+    &&(isValueReference(node)||isLocalExportReference(node)||ts.isExportAssignment(node.parent))){
+   const binding=moduleBinding(node);
+   if(binding?.imported){
+    const value=outerExpression(node);
+    const names=importUseNames(value,binding);
+    if(names.length)add(value.parent,binding.packageName,isMember(value.parent)?'IMPORTED_MEMBER_ACCESS':'IMPORTED_DESTRUCTURE',
+     {specifier:binding.specifier,knownImportedSymbols:names,bindingOrRuntimeResolution:'UNKNOWN'});
+   }
+  }
   if(mayRequire&&initializer){
-   const binding=requiredBinding(initializer);
-   if(binding&&binding.call!==initializer){
-    const names=requiredNames(node,binding);
+   const binding=moduleBinding(initializer);
+   if(binding&&!binding.imported&&binding.call!==initializer){
+    const names=bindingNames(node,binding);
     if(names.length)add(node,binding.packageName,isMember(node)?'REQUIRED_MEMBER_ACCESS':'REQUIRED_DESTRUCTURE',
      {specifier:binding.specifier,knownImportedSymbols:names,bindingOrRuntimeResolution:'UNKNOWN'});
    }
@@ -310,7 +358,7 @@ for(const file of payload.files){
    const unshadowedRequire=isUnshadowedRequire(node);
    if(unshadowedRequire&&globalRequireAssigned)aliasLoads++;
    const isRequire=unshadowedRequire&&!globalRequireAssigned;
-   const isImport=node.expression.kind===ts.SyntaxKind.ImportKeyword;
+   const isImport=isDynamicImport(node);
    if(isRequire||isImport){
     const specifier=literal(node.arguments[0]);
     if(specifier===null||(!isImport&&node.arguments.length!==1))dynamicLoads++;
@@ -318,7 +366,8 @@ for(const file of payload.files){
      const packageName=targetOf(specifier);
      if(packageName){
       const parent=node.parent;
-      const names=isRequire?requiredNames(parent,{specifier,stable:true}):awaitedImportNames(node);
+      const binding={specifier,stable:true,imported:isImport};
+      const names=isRequire?bindingNames(parent,binding):awaitedImportNames(node,binding);
       const editable=isRequire&&packageName==='@testing-library/jest-dom'&&ts.isExpressionStatement(parent)
        ?{specifierSpan:byteSpan(node.arguments[0])}:null;
       add(node,packageName,isImport?'DYNAMIC_IMPORT_LITERAL':'REQUIRE_LITERAL',

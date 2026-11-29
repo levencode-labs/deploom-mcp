@@ -201,6 +201,39 @@ class TypedWorkspaceRecipeTests(unittest.TestCase):
                 recipe, = self.inspect(requested)["transitions"][0]["typedRecipes"]
                 self.assertEqual(recipe["status"], expected)
 
+    def test_msw_awaited_literal_import_tracks_namespace_members(self):
+        requested = target("msw", "1.3.0", "2.13.4")
+        load = "const api = await import('msw'); "
+        controls = [
+            ("(await import('msw')).rest.get('/');", "APPLICABLE"),
+            (load + "api.rest.get('/');", "APPLICABLE"),
+            (load + "const handlers = api; handlers['rest'].get('/');", "APPLICABLE"),
+            (load + "const {rest} = api; rest.get('/');", "APPLICABLE"),
+            ("let api = await import('msw'); api = local; api.rest.get('/');", "UNKNOWN"),
+            (load + "api.rest = local; api.rest.get('/');", "UNKNOWN"),
+            (load + "api.rest.get = local;", "UNKNOWN"),
+            (load + "function handlers(api) { return api.rest.get('/'); }", "NOT_APPLICABLE"),
+            (load + "api.http.get('/');", "NOT_APPLICABLE"),
+            (load + "const unused = api;", "NOT_APPLICABLE"),
+            ("await import('msw'); import('msw');", "NOT_APPLICABLE"),
+            (load + "api[key].get('/');", "UNKNOWN"),
+            (load + "consume(api);", "UNKNOWN"),
+            (load + "export {api as exposed};", "UNKNOWN"),
+            (load + "export default api;", "UNKNOWN"),
+            ("export const api = await import('msw');", "UNKNOWN"),
+            ("function handlers() { return api.rest.get('/'); } " + load + "handlers();", "UNKNOWN"),
+            ("consume(await import('msw'));", "UNKNOWN"),
+            ("import('msw').then(api => api.rest.get('/'));", "UNKNOWN"),
+            ("const promise = import('msw'); const api = await promise; api.rest.get('/');", "UNKNOWN"),
+            ("(await import('other')).rest.get('/'); const api = await import('msw/native'); api.rest.get('/');",
+             "NOT_APPLICABLE"),
+        ]
+        for source, expected in controls:
+            with self.subTest(source=source):
+                self.write("handlers.mjs", source)
+                recipe, = self.inspect(requested)["transitions"][0]["typedRecipes"]
+                self.assertEqual(recipe["status"], expected)
+
     def test_negative_and_unknown_observations_remain_distinct(self):
         self.write("entry-client.js", "import Router from 'vue-router';")
         self.write("unrelated-server.ts", "import {createRenderer} from 'vue-server-renderer';")
