@@ -17,6 +17,7 @@ from deploom_mcp.shared_knowledge_batch import REQUIRED, _private_package, looku
 from deploom_mcp.shared_records import directory as knowledge_directory
 from deploom_mcp.migration_usage import inspect_usage
 from deploom_mcp.workspace_inventory import _read_bytes
+from deploom_mcp.workspace_recipes import localize_recipes, preview_recipe_patches, related_recipe_packages
 
 _SCRIPT = r"\.[cm]?[jt]s"
 _CONFIGS = {
@@ -24,7 +25,7 @@ _CONFIGS = {
     "vite": (re.compile(r"vite\.config" + _SCRIPT), ()),
     "vitest": (re.compile(r"(?:vitest|vite)\.config" + _SCRIPT), ("test.poolOptions",)),
     "eslint": (re.compile(r"eslint\.config" + _SCRIPT), ()),
-    "jest": (re.compile(r"jest\.config(?:" + _SCRIPT + r"|\.json)"), ()),
+    "jest": (re.compile(r"jest\.config(?:" + _SCRIPT + r"|\.json)"), ("testEnvironment",)),
 }
 
 # One rule is a version threshold and a positive syntax selector. Findings
@@ -236,6 +237,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
     transitions = defaultdict(set)
     integrities = defaultdict(set)
     scripts = {}
+    recipe_peers = {}
     unresolved = 0
     for row in targets:
         owner, _, package = row["declaration"]
@@ -252,13 +254,16 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         integrities[package, str(old), str(new)].add(row.get("publicNpmIntegrity"))
         if "scriptPatterns" in row:
             scripts[package, old, new, owner] = row
+        if "recipePeer" in row:
+            recipe_peers[package, old, new, owner] = row["recipePeer"]
     selected = list(transitions.items())[:8]
     result = {"authority": "RECOMMENDATION_ONLY", "coverage": None, "transitions": [],
               "inventoryDigest": inventory_digest, "omittedTransitions": len(transitions) - len(selected),
               "unresolvedTransitions": unresolved}
     if not selected:
         return result
-    packages = sorted({package for (package, _, _), _ in selected})
+    related = related_recipe_packages(key for key, _ in selected)
+    packages = sorted({package for (package, _, _), _ in selected} | related)
     state = configured_state_root()
     deadline = time.monotonic() + 5
     coverage = inspect_usage(project, packages, state, deadline=deadline, source_identity=inventory_digest,
@@ -282,6 +287,8 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             "workspace": owner,
         })
 
+    patch_inputs = defaultdict(list)
+    related_rows = [row for name in related for row in observations_by_package[name]]
     for (package, before, after), declarations in selected:
         current = observations_by_package[package]
         owners_with_scripts = [(owner, scripts[package, before, after, owner]) for owner in sorted(declarations)
@@ -296,6 +303,11 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         matching_owner = [row for row in current if row["workspace"] in declarations]
         rows = matching_owner[:12] + command_matches[:4]
         outside_owners = sorted({row["workspace"] for row in current if row["workspace"] not in declarations})
+        omitted = len(matching_owner) + len(command_matches) - len(rows)
+        typed_recipes = localize_recipes(
+            (package, str(before), str(after)), rows, omitted, coverage["status"], related_rows,
+            {owner: recipe_peers.get((package, before, after, owner)) for owner in declarations}, patch_inputs,
+        )
         changes = _signals(rows, before, after, package)
         render_symbols = {"render", "hydrate", "unmountComponentAtNode"}
         codemods = []
@@ -318,8 +330,9 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             "dependencyOwners": sorted(declarations),
             "affectedWorkspaces": sorted({row["workspace"] for row in rows}),
             "affectedFiles": sorted({row["path"] for row in rows}),
-            "matchedPatterns": rows, "omittedPatterns": len(matching_owner) + len(command_matches) - len(rows),
-            "applicableChanges": changes,
+            "matchedPatterns": [{key: value for key, value in row.items() if key != "editable"} for row in rows],
+            "omittedPatterns": omitted, "applicableChanges": changes,
+            **({"typedRecipes": typed_recipes} if typed_recipes else {}),
             "potentialConsumersOutsideDeclarationOwners": outside_owners,
             "availableCodemods": codemods,
             "confidence": "STATIC_ONLY" if rows else "UNKNOWN",
@@ -328,6 +341,10 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
                                     "Review the indicated npm scripts and compare the affected CLI behavior in the normal project checks."}]}
                if command_matches else {}),
         })
+    if patch_inputs:
+        previews = preview_recipe_patches(project, patch_inputs, deadline)
+        result["recipePatchPreviews"] = previews
+        result["omittedRecipePatchPreviews"] = len(patch_inputs) - len(previews)
     result["evidenceMetrics"] = _transition_evidence(project, state, result["transitions"], integrities, registry, evidence_mode)
     return result
 
