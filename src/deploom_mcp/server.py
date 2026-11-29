@@ -1196,7 +1196,8 @@ async def explain_conflict_tool(
         "Returns source-backed breaking changes, codemod guidance, incompatibilities, "
         "playbooks and failure modes, with negative controls and exact-vs-candidate "
         "strength, distinct recommendation counts, ranking reasons and snapshot-bound evidence pages. "
-        "Optional project_path observes local package-manager conditions only. "
+        "Large batches include a summary for each match. Fetch a record by recordId, the row query, and its pinned "
+        "snapshot (row override or batch schema/revision/sha256). Optional project_path observes local manager conditions only. "
         "No network, execution, solver changes, user-data upload or cache refresh. "
         "Provide each item with package, from_version, to_version and package_manager."
     ),
@@ -1207,8 +1208,13 @@ async def get_shared_migration_knowledge_batch_tool(
     project_path: Optional[str] = None,
 ) -> CallToolResult:
     from deploom_mcp.shared_records import directory
-    from deploom_mcp.shared_knowledge_batch import lookup_batch
-    return _result(await asyncio.to_thread(lookup_batch, directory(), transitions, project_path=project_path))
+    from deploom_mcp.shared_knowledge_batch import MAX_BATCH_BYTES, compact_tool_payload, lookup_batch
+
+    payload = await asyncio.to_thread(lookup_batch, directory(), transitions, project_path=project_path)
+    def fits(value):
+        # Allow space for the JSON-RPC envelope around both MCP result representations.
+        return len(_result(value).model_dump_json(by_alias=True, exclude_none=True).encode("utf-8")) <= MAX_BATCH_BYTES - 128
+    return _result(compact_tool_payload(payload, fits))
 
 
 @server.tool(

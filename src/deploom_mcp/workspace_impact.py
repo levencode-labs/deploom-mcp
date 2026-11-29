@@ -13,7 +13,7 @@ from deploom_mcp.goal_execution_registry import configured_state_root
 from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, mirror_knowledge_only
 from deploom_mcp.knowledge_contract_v2 import PKG, VERSION
 from deploom_mcp.migration_release import PUBLIC_NPM, collect_workspace_releases
-from deploom_mcp.shared_knowledge_batch import _private_package, lookup_batch
+from deploom_mcp.shared_knowledge_batch import REQUIRED, _private_package, lookup_batch
 from deploom_mcp.shared_records import directory as knowledge_directory
 from deploom_mcp.migration_usage import inspect_usage
 from deploom_mcp.workspace_inventory import _read_bytes
@@ -131,6 +131,30 @@ def _reference_mentions(transition, reference):
     return hints
 
 
+def _impact_record(record, row):
+    if record.get("detailLevel") == "summary":
+        return {**record, "recipientApplicability": "UNKNOWN",
+                "applicabilityReason": "INSPECT_PINNED_DETAILS"}
+    return {**{k: record[k] for k in ("id", "kind", "title", "summary", "matchStrength",
+                                      "sourceCommit", "evidence", "testedTransition", "evidenceScope",
+                                      "relatedRecordCount", "relatedRecordIds", "recommendationId",
+                                      "packageManagers", "evidenceRef", "applicability") if k in record},
+            **{k: record[k] for k in ("conditions", "actions", "verification", "negativeControls")},
+            "recipientApplicability": "UNKNOWN",
+            "applicabilityReason": "CONDITIONS_NOT_MACHINE_VERIFIED",
+            "applicabilityChecks": {
+                "packageManager": {"status": "MATCHED", "observed": "npm"},
+                "transition": {
+                    "status": "EXACT_MATCH" if record["matchStrength"] == "verified-exact-transition" else "CANDIDATE",
+                    "requested": {"from": row["fromVersion"], "to": row["toVersion"]},
+                    "tested": record["testedTransition"],
+                },
+                "ownership": {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]},
+                "semanticConditions": {"status": "UNKNOWN"},
+                "runtime": {"status": "UNKNOWN", "reason": "RUNTIME_NOT_OBSERVED_BY_KNOWLEDGE_LOOKUP"},
+            }}
+
+
 def _transition_evidence(project, state, transitions, integrities, registry, mode):
     if not transitions:
         return {}
@@ -148,6 +172,12 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
         key = (row["package"], row["fromVersion"], row["toVersion"])
         matched = signed.get(key, {})
         records = matched.get("knowledge", [])
+        detail = {key: matched[key] for key in ("evidenceRequest", "evidencePagination") if key in matched}
+        if "evidencePin" in matched:
+            detail["evidenceRequest"] = {**{key: matched[key] for key in REQUIRED},
+                                         **lookup["evidencePins"][matched["evidencePin"]]}
+        if records and "evidencePagination" in lookup:
+            detail["evidencePagination"] = lookup["evidencePagination"]
         row["evidence"] = {
             "signedKnowledge": {
                 "status": matched.get("status", lookup.get("status", "UNAVAILABLE")),
@@ -155,30 +185,12 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
                 "snapshotSchema": matched.get("snapshotSchema", lookup.get("snapshotSchema")),
                 "snapshotSource": matched.get("snapshotSource", lookup.get("snapshotSource")),
                 "snapshotSha256": matched.get("snapshotSha256", lookup.get("snapshotSha256")),
-                **{key: matched[key] for key in ("evidenceRequest", "evidencePagination") if key in matched},
+                **detail,
                 "matchingCount": matched.get("matchingCount", 0),
                 "matchingRecordCount": matched.get("matchingRecordCount", matched.get("matchingCount", 0)),
                 "deduplicatedCount": matched.get("deduplicatedCount", 0),
                 "omittedCount": max(0, matched.get("matchingCount", 0) - len(records)),
-                "records": [{**{k: record[k] for k in ("id", "kind", "title", "summary", "matchStrength",
-                                                       "sourceCommit", "evidence", "testedTransition", "evidenceScope",
-                                                       "relatedRecordCount", "relatedRecordIds", "recommendationId",
-                                                       "packageManagers", "evidenceRef", "applicability") if k in record},
-                             **{k: record[k] for k in ("conditions", "actions", "verification", "negativeControls")},
-                             "recipientApplicability": "UNKNOWN",
-                             "applicabilityReason": "CONDITIONS_NOT_MACHINE_VERIFIED",
-                             "applicabilityChecks": {
-                                 "packageManager": {"status": "MATCHED", "observed": "npm"},
-                                 "transition": {
-                                     "status": "EXACT_MATCH" if record["matchStrength"] == "verified-exact-transition" else "CANDIDATE",
-                                     "requested": {"from": row["fromVersion"], "to": row["toVersion"]},
-                                     "tested": record["testedTransition"],
-                                 },
-                                 "ownership": {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]},
-                                 "semanticConditions": {"status": "UNKNOWN"},
-                                 "runtime": {"status": "UNKNOWN", "reason": "RUNTIME_NOT_OBSERVED_BY_KNOWLEDGE_LOOKUP"},
-                             }}
-                            for record in records],
+                "records": [_impact_record(record, row) for record in records],
             },
             "official": {"status": "UNAVAILABLE"},
         }
