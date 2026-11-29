@@ -3,6 +3,7 @@ import copy
 import hashlib
 import importlib
 import sqlite3
+import time
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -118,8 +119,11 @@ class SignedKnowledgeV3Tests(unittest.TestCase):
         thread.assert_not_called()
 
     def test_each_domain_enforces_its_own_revision(self):
+        from test_knowledge_freshness import publish
+
         self.fixture.index["revision"] = 100
         self.fixture._update()
+        publish(self.fixture.resources, v2.BASE, self.fixture.key, issue=int(time.time()))
         self.assertTrue(v2.refresh(self.fixture.root, self.fixture.fetch))
         self.assertTrue(self.v3.refresh(self.fixture.root, self.fetch))
         self._edition(29)

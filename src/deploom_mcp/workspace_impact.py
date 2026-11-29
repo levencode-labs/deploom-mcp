@@ -13,10 +13,11 @@ from deploom_mcp.goal_execution_registry import configured_state_root
 from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, mirror_knowledge_only
 from deploom_mcp.knowledge_contract_v2 import PKG, VERSION
 from deploom_mcp.migration_release import PUBLIC_NPM, collect_workspace_releases
-from deploom_mcp.shared_knowledge_batch import _private_package, lookup_batch
+from deploom_mcp.shared_knowledge_batch import REQUIRED, _private_package, lookup_batch
 from deploom_mcp.shared_records import directory as knowledge_directory
 from deploom_mcp.migration_usage import inspect_usage
 from deploom_mcp.workspace_inventory import _read_bytes
+from deploom_mcp.workspace_recipes import localize_recipes, preview_recipe_patches, related_recipe_packages
 
 _SCRIPT = r"\.[cm]?[jt]s"
 _CONFIGS = {
@@ -24,7 +25,7 @@ _CONFIGS = {
     "vite": (re.compile(r"vite\.config" + _SCRIPT), ()),
     "vitest": (re.compile(r"(?:vitest|vite)\.config" + _SCRIPT), ("test.poolOptions",)),
     "eslint": (re.compile(r"eslint\.config" + _SCRIPT), ()),
-    "jest": (re.compile(r"jest\.config(?:" + _SCRIPT + r"|\.json)"), ()),
+    "jest": (re.compile(r"jest\.config(?:" + _SCRIPT + r"|\.json)"), ("testEnvironment",)),
 }
 
 # One rule is a version threshold and a positive syntax selector. Findings
@@ -131,6 +132,30 @@ def _reference_mentions(transition, reference):
     return hints
 
 
+def _impact_record(record, row):
+    if record.get("detailLevel") == "summary":
+        return {**record, "recipientApplicability": "UNKNOWN",
+                "applicabilityReason": "INSPECT_PINNED_DETAILS"}
+    return {**{k: record[k] for k in ("id", "kind", "title", "summary", "matchStrength",
+                                      "sourceCommit", "evidence", "testedTransition", "evidenceScope",
+                                      "relatedRecordCount", "relatedRecordIds", "recommendationId",
+                                      "packageManagers", "evidenceRef", "applicability") if k in record},
+            **{k: record[k] for k in ("conditions", "actions", "verification", "negativeControls")},
+            "recipientApplicability": "UNKNOWN",
+            "applicabilityReason": "CONDITIONS_NOT_MACHINE_VERIFIED",
+            "applicabilityChecks": {
+                "packageManager": {"status": "MATCHED", "observed": "npm"},
+                "transition": {
+                    "status": "EXACT_MATCH" if record["matchStrength"] == "verified-exact-transition" else "CANDIDATE",
+                    "requested": {"from": row["fromVersion"], "to": row["toVersion"]},
+                    "tested": record["testedTransition"],
+                },
+                "ownership": {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]},
+                "semanticConditions": {"status": "UNKNOWN"},
+                "runtime": {"status": "UNKNOWN", "reason": "RUNTIME_NOT_OBSERVED_BY_KNOWLEDGE_LOOKUP"},
+            }}
+
+
 def _transition_evidence(project, state, transitions, integrities, registry, mode):
     if not transitions:
         return {}
@@ -148,6 +173,12 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
         key = (row["package"], row["fromVersion"], row["toVersion"])
         matched = signed.get(key, {})
         records = matched.get("knowledge", [])
+        detail = {key: matched[key] for key in ("evidenceRequest", "evidencePagination") if key in matched}
+        if "evidencePin" in matched:
+            detail["evidenceRequest"] = {**{key: matched[key] for key in REQUIRED},
+                                         **lookup["evidencePins"][matched["evidencePin"]]}
+        if records and "evidencePagination" in lookup:
+            detail["evidencePagination"] = lookup["evidencePagination"]
         row["evidence"] = {
             "signedKnowledge": {
                 "status": matched.get("status", lookup.get("status", "UNAVAILABLE")),
@@ -155,30 +186,12 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
                 "snapshotSchema": matched.get("snapshotSchema", lookup.get("snapshotSchema")),
                 "snapshotSource": matched.get("snapshotSource", lookup.get("snapshotSource")),
                 "snapshotSha256": matched.get("snapshotSha256", lookup.get("snapshotSha256")),
-                **{key: matched[key] for key in ("evidenceRequest", "evidencePagination") if key in matched},
+                **detail,
                 "matchingCount": matched.get("matchingCount", 0),
                 "matchingRecordCount": matched.get("matchingRecordCount", matched.get("matchingCount", 0)),
                 "deduplicatedCount": matched.get("deduplicatedCount", 0),
                 "omittedCount": max(0, matched.get("matchingCount", 0) - len(records)),
-                "records": [{**{k: record[k] for k in ("id", "kind", "title", "summary", "matchStrength",
-                                                       "sourceCommit", "evidence", "testedTransition", "evidenceScope",
-                                                       "relatedRecordCount", "relatedRecordIds", "recommendationId",
-                                                       "packageManagers", "evidenceRef", "applicability") if k in record},
-                             **{k: record[k] for k in ("conditions", "actions", "verification", "negativeControls")},
-                             "recipientApplicability": "UNKNOWN",
-                             "applicabilityReason": "CONDITIONS_NOT_MACHINE_VERIFIED",
-                             "applicabilityChecks": {
-                                 "packageManager": {"status": "MATCHED", "observed": "npm"},
-                                 "transition": {
-                                     "status": "EXACT_MATCH" if record["matchStrength"] == "verified-exact-transition" else "CANDIDATE",
-                                     "requested": {"from": row["fromVersion"], "to": row["toVersion"]},
-                                     "tested": record["testedTransition"],
-                                 },
-                                 "ownership": {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]},
-                                 "semanticConditions": {"status": "UNKNOWN"},
-                                 "runtime": {"status": "UNKNOWN", "reason": "RUNTIME_NOT_OBSERVED_BY_KNOWLEDGE_LOOKUP"},
-                             }}
-                            for record in records],
+                "records": [_impact_record(record, row) for record in records],
             },
             "official": {"status": "UNAVAILABLE"},
         }
@@ -224,6 +237,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
     transitions = defaultdict(set)
     integrities = defaultdict(set)
     scripts = {}
+    recipe_peers = {}
     unresolved = 0
     for row in targets:
         owner, _, package = row["declaration"]
@@ -240,13 +254,16 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         integrities[package, str(old), str(new)].add(row.get("publicNpmIntegrity"))
         if "scriptPatterns" in row:
             scripts[package, old, new, owner] = row
+        if "recipePeer" in row:
+            recipe_peers[package, old, new, owner] = row["recipePeer"]
     selected = list(transitions.items())[:8]
     result = {"authority": "RECOMMENDATION_ONLY", "coverage": None, "transitions": [],
               "inventoryDigest": inventory_digest, "omittedTransitions": len(transitions) - len(selected),
               "unresolvedTransitions": unresolved}
     if not selected:
         return result
-    packages = sorted({package for (package, _, _), _ in selected})
+    related = related_recipe_packages(key for key, _ in selected)
+    packages = sorted({package for (package, _, _), _ in selected} | related)
     state = configured_state_root()
     deadline = time.monotonic() + 5
     coverage = inspect_usage(project, packages, state, deadline=deadline, source_identity=inventory_digest,
@@ -270,6 +287,8 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             "workspace": owner,
         })
 
+    patch_inputs = defaultdict(list)
+    related_rows = [row for name in related for row in observations_by_package[name]]
     for (package, before, after), declarations in selected:
         current = observations_by_package[package]
         owners_with_scripts = [(owner, scripts[package, before, after, owner]) for owner in sorted(declarations)
@@ -284,6 +303,11 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         matching_owner = [row for row in current if row["workspace"] in declarations]
         rows = matching_owner[:12] + command_matches[:4]
         outside_owners = sorted({row["workspace"] for row in current if row["workspace"] not in declarations})
+        omitted = len(matching_owner) + len(command_matches) - len(rows)
+        typed_recipes = localize_recipes(
+            (package, str(before), str(after)), rows, omitted, coverage["status"], related_rows,
+            {owner: recipe_peers.get((package, before, after, owner)) for owner in declarations}, patch_inputs,
+        )
         changes = _signals(rows, before, after, package)
         render_symbols = {"render", "hydrate", "unmountComponentAtNode"}
         codemods = []
@@ -306,8 +330,9 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             "dependencyOwners": sorted(declarations),
             "affectedWorkspaces": sorted({row["workspace"] for row in rows}),
             "affectedFiles": sorted({row["path"] for row in rows}),
-            "matchedPatterns": rows, "omittedPatterns": len(matching_owner) + len(command_matches) - len(rows),
-            "applicableChanges": changes,
+            "matchedPatterns": [{key: value for key, value in row.items() if key != "editable"} for row in rows],
+            "omittedPatterns": omitted, "applicableChanges": changes,
+            **({"typedRecipes": typed_recipes} if typed_recipes else {}),
             "potentialConsumersOutsideDeclarationOwners": outside_owners,
             "availableCodemods": codemods,
             "confidence": "STATIC_ONLY" if rows else "UNKNOWN",
@@ -316,6 +341,10 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
                                     "Review the indicated npm scripts and compare the affected CLI behavior in the normal project checks."}]}
                if command_matches else {}),
         })
+    if patch_inputs:
+        previews = preview_recipe_patches(project, patch_inputs, deadline)
+        result["recipePatchPreviews"] = previews
+        result["omittedRecipePatchPreviews"] = len(patch_inputs) - len(previews)
     result["evidenceMetrics"] = _transition_evidence(project, state, result["transitions"], integrities, registry, evidence_mode)
     return result
 

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from deploom_mcp.host_evidence_policy import cached_knowledge_disabled, private_package as _private_package
 
+from . import knowledge_freshness
 from . import private_knowledge_snapshot as private
 from . import shared_records_v2 as signed
 from . import shared_records_v3 as scoped
@@ -23,6 +24,7 @@ from .knowledge_recommendations import EVIDENCE_ORDER, MATCH_ORDER, applicabilit
 MAX_QUERIES = 32
 MAX_INPUT_BYTES = 12_288
 MAX_OUTPUT_BYTES = 65_536
+MAX_BATCH_BYTES = 32_768
 MAX_CARDS_PER_QUERY = 8
 REQUIRED = frozenset({"package", "from_version", "to_version", "package_manager"})
 
@@ -84,33 +86,147 @@ def _status_only(requests, status, source="none"):
     }
 
 
+def _summary(card):
+    applicability = card["applicability"]
+    return {
+        "detailLevel": "summary", "recordId": card["recordId"], "title": card["title"],
+        "sourceCommit": card["sourceCommit"], "matchStrength": card["matchStrength"],
+        "relatedRecordCount": card["relatedRecordCount"],
+        "applicability": {"status": applicability["status"],
+                          "contradictedConditions": applicability["contradictedConditions"],
+                          "unknownConditionCount": len(applicability["unknownConditions"])},
+    }
+
+
+def _account(response):
+    omitted = summaries = 0
+    for row in response["results"]:
+        cards = row["knowledge"]
+        row["displayedRecommendationCount"] = len(cards)
+        row["omittedCount"] = row["matchingCount"] - len(cards)
+        row["omittedSourceRecordCount"] = max(0, row["matchingRecordCount"] - sum(
+            1 + card["relatedRecordCount"] for card in cards))
+        omitted += row["omittedCount"]
+        summaries += sum(card.get("detailLevel") == "summary" for card in cards)
+    response["truncation"].update(omittedRecords=omitted, omittedRecommendations=omitted,
+                                  summaryOnly=summaries, truncated=bool(omitted or summaries))
+    return _wire_size(response)
+
+
 def _bounded(response):
-    # Reserve the final byte counter before trimming so a full response never
-    # turns into an opaque error merely because the accounting field is added.
-    response["truncation"]["bytes"] = MAX_OUTPUT_BYTES
-    while True:
-        for row in response["results"]:
-            row["displayedRecommendationCount"] = len(row["knowledge"])
-            row["omittedCount"] = row["matchingCount"] - len(row["knowledge"])
-            row["omittedSourceRecordCount"] = max(0, row["matchingRecordCount"] - sum(
-                1 + card["relatedRecordCount"] for card in row["knowledge"]))
-        omitted = sum(row["omittedCount"] for row in response["results"])
-        response["truncation"].update(omittedRecords=omitted, omittedRecommendations=omitted,
-                                     truncated=bool(omitted))
-        if _wire_size(response) <= MAX_OUTPUT_BYTES:
-            break
-        for row in reversed(response["results"]):
-            if row["knowledge"]:
-                row["knowledge"].pop()
-                break
-        else:
+    limit = MAX_BATCH_BYTES
+    truncation = response["truncation"]
+    truncation.update(bytes=limit, maxBytes=limit)
+    if _account(response) > limit:
+        rows = response["results"]
+        ranked = [row["knowledge"] for row in rows]
+        for row, cards in zip(rows, ranked):
+            row["knowledge"] = [_summary(cards[0])] if cards else []
+            if "evidencePagination" in row:
+                response["evidencePagination"] = row.pop("evidencePagination")
+        if _account(response) > limit:
+            # A request may itself contain 12 KiB of package/version identities.
+            # Share edition pins rather than repeating the same four query fields.
+            pins = []
+            for row in rows:
+                request = row.pop("evidenceRequest", None)
+                if request is not None:
+                    pin = {k: v for k, v in request.items() if k not in REQUIRED}
+                    if pin not in pins:
+                        pins.append(pin)
+                    row["evidencePin"] = pins.index(pin)
+            response["evidencePins"] = pins
+        if _account(response) > limit:
             return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                     "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
-    # The field is self-describing; converge its digit count without removing
-    # another card or underreporting the serialized bytes.
+        # Give each matching query a usable result before spending spare bytes on detail.
+        for depth in range(max(map(len, ranked), default=0)):
+            for row, cards in zip(rows, ranked):
+                if depth >= len(cards) or len(row["knowledge"]) < depth:
+                    continue
+                displayed = row["knowledge"]
+                previous = displayed[:]
+                if depth == 0:
+                    displayed[0] = cards[0]
+                else:
+                    displayed.append(cards[depth])
+                if _account(response) > limit:
+                    displayed[:] = previous
+    _account(response)
     for _ in range(3):
-        response["truncation"]["bytes"] = _wire_size(response)
+        truncation["bytes"] = _wire_size(response)
     return response
+
+
+def compact_tool_payload(response, fits):
+    """Keep text and structured MCP clients within the same transport budget."""
+    if fits(response):
+        return response
+    result = {key: response[key] for key in ("ok", "status", "authority", "snapshotSource", "snapshotSchema",
+              "snapshotRevision", "snapshotSha256", "sourceSha256", "queryCount", "requiresProjectVerification",
+              "projectObservation", "reason", "freshness", "issuedAt", "expiresAt") if key in response}
+    result.update(results=[], evidenceTool="get_shared_migration_evidence", detailLevel="summary")
+    condition_sets = []
+    for row in response["results"]:
+        item = {key: row[key] for key in (*sorted(REQUIRED), "index", "status", "matchingCount", "duplicateOf",
+                "snapshotSource", "snapshotSchema", "snapshotSha256") if key in row}
+        if row.get("snapshotSource") == private.SOURCE:
+            item["snapshotRevision"] = None
+        if row["matchingRecordCount"] != row["matchingCount"]:
+            item["matchingRecordCount"] = row["matchingRecordCount"]
+        item["knowledge"] = []
+        for card in row["knowledge"][:1]:
+            applicability = card["applicability"]
+            observed = {"status": applicability["status"]}
+            conditions = applicability["contradictedConditions"]
+            if conditions:
+                if conditions not in condition_sets:
+                    condition_sets.append(conditions)
+                observed["contradictionSet"] = condition_sets.index(conditions)
+            item["knowledge"].append({key: card[key] for key in ("recordId", "title", "sourceCommit", "matchStrength")}
+                                     | {"applicability": observed})
+        if item["knowledge"] and row["knowledge"][0]["relatedRecordCount"]:
+            item["knowledge"][0]["relatedRecordCount"] = row["knowledge"][0]["relatedRecordCount"]
+        item["omittedCount"] = row["matchingCount"] - len(item["knowledge"])
+        result["results"].append(item)
+    if condition_sets:
+        result["contradictedConditions"] = condition_sets
+    result["truncation"] = {"truncated": True, "maxBytes": MAX_BATCH_BYTES,
+                            "omittedRecommendations": sum(row["omittedCount"] for row in result["results"])}
+    if not fits(result):
+        # Pin a source commit once when long titles or input identities consume the budget.
+        sources = []
+        for row in result["results"]:
+            for card in row["knowledge"]:
+                source = card.pop("sourceCommit")
+                if source not in sources:
+                    sources.append(source)
+                card["sourceIndex"] = sources.index(source)
+        result["sourceCommits"] = sources
+    if not fits(result):
+        return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
+                "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
+    # Keep the caller's existing copy-and-call detail request and check fields where possible.
+    for item, original in zip(result["results"], response["results"]):
+        if "evidenceRequest" in original:
+            item["evidenceRequest"] = original["evidenceRequest"]
+            if not fits(result):
+                del item["evidenceRequest"]
+        if item["knowledge"]:
+            card = original["knowledge"][0]
+            fields = {k: card[k] for k in ("id", "evidenceScope", "verification") if k in card}
+            item["knowledge"][0].update(fields)
+            if not fits(result):
+                for key in fields:
+                    del item["knowledge"][0][key]
+    # Prefer the original highest-ranked detail when it fits without displacing any summary.
+    for row, original in zip(result["results"], response["results"]):
+        if row["knowledge"] and original["knowledge"][0].get("detailLevel") != "summary":
+            summary = row["knowledge"][0]
+            row["knowledge"][0] = original["knowledge"][0]
+            if not fits(result):
+                row["knowledge"][0] = summary
+    return result
 
 
 def _findings(row, records, source_pattern):
@@ -161,7 +277,7 @@ def _attach_private(response, observation):
     if not rows:
         return
     try:
-        snapshot = private.load_snapshot(_private_package)
+        snapshot = private.load_snapshot()
     except private.SNAPSHOT_ERRORS:
         for row in rows:
             row["status"] = "private-snapshot-unavailable"
@@ -198,11 +314,13 @@ def lookup_batch(root, requests, *, project_path=None):
 
 
 def _lookup_public(root, requests, observation=None):
-    for reader in (scoped, signed):
-        result = _lookup_edition(root, requests, reader, observation)
-        if result["status"] == "ready":
-            return result
-    return _status_only(requests, "snapshot-unavailable")
+    scoped_result = _lookup_edition(root, requests, scoped, observation)
+    if knowledge_freshness.is_bound(scoped_result):
+        return scoped_result
+    signed_result = _lookup_edition(root, requests, signed, observation)
+    if scoped_result["status"] == "ready" and not knowledge_freshness.is_bound(signed_result):
+        return scoped_result
+    return signed_result
 
 
 def _stable_file(path):
@@ -229,6 +347,7 @@ def read_edition(root, packages, reader):
         if trusted is None:
             raise ValueError("Unverified edition")
         index = trusted[0]
+        window = reader.read_freshness(db, index, trusted[1][0])
         snapshot = {"schema": reader.SCHEMA, "revision": index["revision"],
                     "sha256": hashlib.sha256(trusted[1][0]).hexdigest(),
                     "sourceSha256": index["sourceSha256"]}
@@ -236,14 +355,12 @@ def read_edition(root, packages, reader):
         records, seen = [], set()
         for bucket in sorted(buckets):
             for descriptor in index["buckets"].get(bucket, []):
-                fragment = db.execute("SELECT data FROM shard WHERE path=?", (descriptor["path"],)).fetchone()
-                if fragment is None:
-                    raise ValueError("Local signed shard missing")
-                for record in reader.verified_shard(fragment[0], descriptor, bucket):
+                for record in reader.read_shard(db, descriptor, bucket, window):
                     if record["id"] in seen:
                         raise ValueError("Duplicate IDs in local shard")
                     seen.add(record["id"])
                     records.append(record)
+        snapshot.update(reader.read_freshness(db, index, trusted[1][0]))
         if _stable_file(path) != before:
             raise ValueError("Local snapshot changed during read")
         return snapshot, records
@@ -259,7 +376,9 @@ def _lookup_edition(root, requests, reader, observation=None):
                     if row["status"] not in {"skipped-private-scope", "duplicate-query"}}
         snapshot, records = read_edition(root, packages, reader)
         response.update(snapshotRevision=snapshot["revision"], snapshotSha256=snapshot["sha256"],
-                        sourceSha256=snapshot["sourceSha256"])
+                        sourceSha256=snapshot["sourceSha256"], freshness=snapshot["freshness"])
+        if "issuedAt" in snapshot:
+            response.update(issuedAt=snapshot["issuedAt"], expiresAt=snapshot["expiresAt"])
         by_package = {}
         for record in records:
             by_package.setdefault(record["package"], []).append(record)
@@ -267,6 +386,8 @@ def _lookup_edition(root, requests, reader, observation=None):
             if row["status"] in {"skipped-private-scope", "duplicate-query"}:
                 continue
             _set_findings(row, by_package.get(row["package"], ()), SOURCE, snapshot, observation)
+    except knowledge_freshness.FreshnessError as exc:
+        return {**_status_only(requests, "snapshot-unavailable"), **exc.details()}
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, UnicodeError, IndexError):
         return _status_only(requests, "snapshot-unavailable")
     return response

@@ -5,7 +5,7 @@ import json
 import shutil
 import sys
 from pathlib import Path
-from deploom_mcp.distribution import release_manifest_path, resolve_core_dir
+from deploom_mcp.distribution import release_manifest_path, resolve_core_dir, supported_host_python
 from deploom_mcp.goal_contract import GoalContractError, bind_goal, canonical_digest, validate_goal, _roots, npm_lock_format
 from deploom_mcp.process_runner import run_process
 import os
@@ -18,7 +18,7 @@ def observe_goal_source(project: Path, policy_digest: str, *, exact_goal: dict |
     """
     if not isinstance(policy_digest,str) or len(policy_digest)!=64 or any(c not in '0123456789abcdef' for c in policy_digest):
         raise GoalContractError('INVALID_IDENTITY_POLICY_DIGEST')
-    if sys.version_info[:2] not in {(3, 12), (3, 13)}:
+    if not supported_host_python(sys.version_info[:2]):
         raise GoalContractError("UNSUPPORTED_PYTHON_RUNTIME")
     if not project.is_absolute() or project.is_symlink():
         raise GoalContractError("INVALID_PROJECT_PATH")

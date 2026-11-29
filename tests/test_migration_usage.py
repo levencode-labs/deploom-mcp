@@ -18,6 +18,149 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
         self.sha=hashlib.sha256(HOST_PARSER.read_bytes()).hexdigest();self.env=patch.dict(os.environ,{'DEPLOOM_MCP_TYPESCRIPT_PATH':str(HOST_PARSER),'DEPLOOM_MCP_TYPESCRIPT_SHA256':self.sha});self.env.start();self.addCleanup(self.env.stop)
     def inspect(self):return inspect_usage(self.project,['strip-json-comments','vite'],self.state,deadline=time.monotonic()+15,source_identity='a'*64)
     def write(self,name,text):p=self.project/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text,encoding='utf-8')
+    def test_incremental_cache_reparses_changed_bindings_configs_and_paths(self):
+        from deploom_mcp import migration_usage as usage
+        self.write('a.cjs', "const v = require('vite'); v.build();")
+        self.write('b.js', "import strip from 'strip-json-comments';")
+        self.write('tool.json', '{"mode":"old"}')
+        real = usage.run_process
+        batches = []
+
+        def trace(args, **kwargs):
+            inp = json.loads(Path(args[-1]).read_bytes())
+            batches.append([row['path'] for row in inp['files']])
+            return real(args, **kwargs)
+
+        def inspect(selectors):
+            import re
+            return usage.inspect_usage(self.project, ['strip-json-comments', 'vite'], self.state,
+                                       deadline=time.monotonic() + 20, source_identity='identity',
+                                       config_keys=[(re.compile(r'tool[.]json'), 'vite', selectors)])
+
+        with patch.object(usage, 'run_process', side_effect=trace):
+            first = inspect(['mode'])
+            with patch.object(usage, '_node_digest', wraps=usage._node_digest) as toolchain:
+                self.assertEqual(inspect(['mode'])['observations'], first['observations'])
+                toolchain.assert_called_once()
+            self.assertEqual(batches, [['a.cjs', 'b.js', 'tool.json']])
+            (self.project / 'b.js').rename(self.project / 'c.js')
+            changed = inspect(['other'])
+            self.assertEqual(batches[-1], ['c.js', 'tool.json'])
+            self.assertFalse(any(row['path'] == 'b.js' for row in changed['observations']))
+            (self.project / 'c.js').unlink()
+            after = inspect(['other'])
+            self.assertFalse(any(row['path'] == 'c.js' for row in after['observations']))
+            self.assertNotEqual(after['fileManifestDigest'], changed['fileManifestDigest'])
+            self.assertEqual(len(batches), 2)
+            self.write('a.cjs', "let v = require('vite'); v = other; v.build();")
+            changed_binding = inspect(['other'])
+            self.assertEqual(batches[-1], ['a.cjs'])
+            self.assertFalse(any(row.get('knownImportedSymbols') == ['build'] for row in changed_binding['observations']))
+
+    def test_incremental_partial_output_cap_falls_back_to_full_order(self):
+        from deploom_mcp import migration_usage as usage
+
+        packages = ['alpha', 'beta', 'gamma']
+        self.write('a.ts', ''.join(f"import '{name}';\n" * 16 for name in packages))
+        self.write('b.ts', 'export const value = 1;')
+        real = usage.run_process
+        batches = []
+
+        def trace(args, **kwargs):
+            payload = json.loads(Path(args[-1]).read_bytes())
+            observed = real(args, **kwargs)
+            self.assertEqual(kwargs['max_output_bytes'], 65536)
+            self.assertLessEqual(kwargs['timeout'], 10)
+            batches.append(([row['path'] for row in payload['files']], len(observed.stdout.encode('utf-8'))))
+            return observed
+
+        def inspect():
+            return usage.inspect_usage(self.project, packages, self.state,
+                                       deadline=time.monotonic() + 20, source_identity='synthetic')
+
+        with patch.object(usage, 'run_process', side_effect=trace):
+            warm = inspect()
+            self.assertEqual(warm['status'], 'OBSERVED_SYNTAX_ONLY')
+            self.assertEqual(len(warm['observations']), 48)
+            self.assertEqual([paths for paths, _ in batches], [['a.ts', 'b.ts']])
+            members = ','.join(f'v{index:02d}' + 'x' * 77 for index in range(12))
+            self.write('b.ts', ''.join(
+                f"import {{{members}}} from '{name}/" + 'z' * 229 + "';\n"
+                for name in packages for _ in range(16)
+            ))
+            batches.clear()
+            result = inspect()
+            self.assertEqual(batches[0], (['b.ts'], 65536))
+            self.assertEqual(result['reason'], 'PARTIAL_OR_DYNAMIC_SCOPE')
+            self.assertEqual([paths for paths, _ in batches], [['b.ts'], ['a.ts', 'b.ts']])
+            self.assertLess(batches[-1][1], 65536)
+            with patch.object(usage.syntax_cache, 'select', side_effect=lambda files, *_: ({}, {}, files)):
+                reference = inspect()
+        self.assertEqual(result['status'], 'UNKNOWN')
+        self.assertEqual(len(result['observations']), 48)
+        self.assertEqual(result['observations'], reference['observations'])
+        self.assertEqual(result['localCoverage'], reference['localCoverage'])
+        self.assertEqual(result['localCoverage']['omittedObservations'], 48)
+        self.assertEqual(result['localCoverage']['omittedSymbols'], 0)
+        self.assertEqual(result['fileManifestDigest'], reference['fileManifestDigest'])
+        self.assertFalse(list(self.state.glob('migration-usage-input-*')))
+
+    def test_incremental_fallback_preserves_full_failure_and_absolute_deadline(self):
+        from deploom_mcp import migration_usage as usage
+        from deploom_mcp.process_runner import ProcessRun
+
+        self.write('a.ts', "import 'vite';")
+        self.write('b.ts', 'export const value = 1;')
+        self.assertEqual(self.inspect()['status'], 'OBSERVED_SYNTAX_ONLY')
+        self.write('b.ts', "import 'strip-json-comments';")
+        batches = []
+
+        def incomplete(args, **kwargs):
+            payload = json.loads(Path(args[-1]).read_bytes())
+            paths = [row['path'] for row in payload['files']]
+            batches.append(paths)
+            return ProcessRun(0, '[]', '') if paths == ['b.ts'] else ProcessRun(7, '', '')
+
+        deadline = time.monotonic() + 20
+        with patch.object(usage, 'run_process', side_effect=incomplete), patch.object(
+            usage, '_parse_files', wraps=usage._parse_files,
+        ) as parser:
+            result = usage.inspect_usage(self.project, ['strip-json-comments', 'vite'], self.state,
+                                         deadline=deadline, source_identity='synthetic')
+        self.assertEqual(batches, [['b.ts'], ['a.ts', 'b.ts']])
+        self.assertEqual([call.args[-1] for call in parser.call_args_list], [deadline, deadline])
+        self.assertEqual(result['status'], 'UNKNOWN')
+        self.assertEqual(result['reason'], 'USAGE_PARSER_INCOMPLETE')
+        self.assertEqual(result['observations'], [])
+
+        deadline = time.monotonic() + 20
+        failure = usage.GoalContractError('USAGE_DEADLINE')
+        with patch.object(usage, '_parse_files', side_effect=failure) as parser:
+            result = usage.inspect_usage(self.project, ['strip-json-comments', 'vite'], self.state,
+                                         deadline=deadline, source_identity='synthetic')
+        parser.assert_called_once()
+        self.assertEqual(parser.call_args.args[-1], deadline)
+        self.assertEqual(result['reason'], 'USAGE_DEADLINE')
+
+    def test_incremental_cache_revalidates_live_bytes_before_using_hit(self):
+        from deploom_mcp import migration_usage as usage
+        self.write('entry.js', "import strip from 'strip-json-comments';")
+        self.assertEqual(self.inspect()['status'], 'OBSERVED_SYNTAX_ONLY')
+        real = usage._read_bytes
+        reads = 0
+
+        def mutate(path, *args, **kwargs):
+            nonlocal reads
+            if Path(path).name == 'entry.js':
+                reads += 1
+                if reads == 2:
+                    self.write('entry.js', 'export const n = 3;')
+            return real(path, *args, **kwargs)
+
+        with patch.object(usage, '_read_bytes', side_effect=mutate), patch.object(usage, 'run_process') as run:
+            self.assertEqual(self.inspect()['reason'], 'USAGE_SOURCE_CHANGED')
+            run.assert_not_called()
+
     def test_literal_import_require_and_config_observations(self):
         self.write('entry.ts',"import strip from 'strip-json-comments'; const old = require('strip-json-comments'); import {defineConfig as cfg} from 'vite'; export default cfg({css:{preprocessorOptions:{scss:{api:'legacy'}}}});")
         result=self.inspect();forms={r['form'] for r in result['observations']}
@@ -34,6 +177,79 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
     def test_require_alias_not_invented_unused(self):
         self.write('alias.js',"const load = require; const x=load('strip-json-comments');")
         result=self.inspect();self.assertEqual(result['status'],'UNKNOWN');self.assertEqual(result['localCoverage']['aliasLoads'],1);self.assertEqual(result['unusedControls'],[])
+    def test_commonjs_members_follow_lexical_bindings(self):
+        self.write('usage.cjs', """
+            const V = require('vite');
+            const alias = V;
+            alias['preview']();
+            V.build();
+            const {createServer: start} = alias;
+            const {resolveConfig: resolve} = require('vite');
+            const command = require('vite')['defineConfig'];
+            function nested(V, require) {
+                V.transform();
+                require('vite').loadEnv();
+            }
+            const Vite = { build() {} };
+            Vite.build();
+            Vite.require = unrelated; // A property write does not replace the CommonJS loader.
+        """)
+        result = self.inspect()
+        self.assertEqual(result['status'], 'OBSERVED_SYNTAX_ONLY')
+        self.assertEqual(
+            {(row['form'], symbol) for row in result['observations'] for symbol in row.get('knownImportedSymbols', [])},
+            {('REQUIRED_MEMBER_ACCESS', 'preview'), ('REQUIRED_MEMBER_ACCESS', 'build'),
+             ('REQUIRED_DESTRUCTURE', 'createServer'), ('REQUIRE_LITERAL', 'resolveConfig'),
+             ('REQUIRE_LITERAL', 'defineConfig')},
+        )
+
+    def test_commonjs_export_write_invalidates_repeated_requires_of_the_same_specifier(self):
+        self.write('repeat.cjs', """
+            const first = require('vite');
+            first.build = localImplementation;
+            const again = require('vite');
+            again.build();
+            const { build: buildAgain } = require('vite');
+            require('vite').build();
+            require('strip-json-comments').unrelated();
+        """)
+        result = self.inspect()
+        seen = {(row['specifier'], name) for row in result['observations']
+                for name in row.get('knownImportedSymbols', [])}
+        self.assertEqual(seen, {('strip-json-comments', 'unrelated')})
+        self.assertEqual(result['status'], 'UNKNOWN')
+        self.assertEqual(result['unusedControls'], [])
+
+    def test_commonjs_does_not_attribute_mutated_bindings_or_write_targets(self):
+        self.write('mutation.cjs', """
+            let V = require('vite');
+            const stable = V;
+            ({V} = unrelated);
+            V.preview();
+            stable.build();
+            let {createServer, resolveConfig: configure, loadEnv = fallback} = require('vite');
+            ++createServer;
+            for (configure of values) {}
+            const tools = require('vite');
+            const alias = tools;
+            alias.defineConfig = custom;
+            tools.defineConfig();
+            require('vite').transform = custom;
+            delete (require('vite')['ssrLoadModule']);
+            function nested(require) { require('vite').shadowed(); }
+        """)
+        result = self.inspect()
+        self.assertEqual(result['status'], 'UNKNOWN')
+        self.assertEqual(len(result['observations']), 5)
+        self.assertTrue(all(row['form'] == 'REQUIRE_LITERAL' for row in result['observations']))
+        self.assertTrue(all(row['knownImportedSymbols'] == [] for row in result['observations']))
+
+    def test_assignment_to_global_require_blocks_literal_attribution(self):
+        self.write('usage.cjs', "require = bootstrap; require('vite').build();")
+        result = self.inspect()
+        self.assertEqual(result['observations'], [])
+        self.assertEqual(result['status'], 'UNKNOWN')
+
     def test_nested_spread_config_is_unknown(self):
         self.write('vite.config.js',"import {defineConfig} from 'vite'; export default defineConfig({css:{preprocessorOptions:{scss:{...options,api:'legacy'}}}})")
         result=self.inspect();self.assertEqual(result['status'],'UNKNOWN');self.assertGreater(result['localCoverage']['dynamicConfigs'],0)

@@ -1,5 +1,7 @@
 import hashlib
 import json
+import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,6 +72,8 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
 
     def fetch(self, url, limit, etag=None):
         self.calls.append(url)
+        if url not in self.resources:
+            raise FileNotFoundError(url)
         raw = self.resources[url]
         if len(raw) > limit:
             raise ValueError("oversized")
@@ -183,6 +187,205 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
         wrong_bucket = "ff" if self.bucket != "ff" else "ee"
         with self.assertRaises(ValueError):
             v2.verified_shard(self.shard, self.index["buckets"][self.bucket][0], wrong_bucket)
+
+    def test_custom_mirror_callback_stays_on_caller_thread_by_default(self):
+        with closing(sqlite3.connect(":memory:")) as store:
+            store.execute("CREATE TABLE payload (path TEXT, data BLOB)")
+            store.executemany("INSERT INTO payload VALUES (?,?)",
+                              [(name.removeprefix(v2.BASE), data) for name, data in self.resources.items()])
+            def read(path, limit):
+                row = store.execute("SELECT data FROM payload WHERE path=?", (path,)).fetchone()
+                if row is None:
+                    raise FileNotFoundError(path)
+                self.assertLessEqual(len(row[0]), limit)
+                return row[0]
+            self.assertTrue(v2.refresh_from_mirror(self.root, read))
+
+    def test_stalled_shard_allows_concurrent_newer_activation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        started, resume = Event(), Event()
+        def suspended(url, limit):
+            if "/shards/" in url:
+                started.set()
+                if not resume.wait(8):
+                    raise TimeoutError("Concurrent writer did not complete")
+            return self.fetch(url, limit)
+
+        newer = dict(self.resources)
+        raw = encode(dict(self.index, revision=30))
+        newer[v2.BASE + "index.json"] = raw
+        newer[v2.BASE + "index.sig"] = self.key.sign(v2.DOMAIN + hashlib.sha256(raw).digest())
+        def next_edition(url, limit):
+            if url not in newer:
+                raise FileNotFoundError(url)
+            return newer[url], None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            older = pool.submit(v2.refresh, self.root, suspended)
+            try:
+                self.assertTrue(started.wait(4))
+                active = pool.submit(v2.refresh, self.root, next_edition)
+                self.assertTrue(active.result(timeout=4), "Writer blocked by another updater's network I/O")
+            finally:
+                resume.set()
+            self.assertFalse(older.result(timeout=4), "Slower stale writer replaced the newer edition")
+        with closing(sqlite3.connect(self.root / v2.DB)) as db:
+            self.assertEqual(v2._read(db)[0]["revision"], 30)
+
+    def test_cold_downloads_four_at_a_time_and_reuses_verified_shards_on_warm_refresh(self):
+        from threading import Barrier, Lock
+
+        descriptors, payloads = [], {}
+        for i in range(8):
+            record = dict(self.record, id=f"react-dom-bounded-{i}")
+            raw = encode({"schema": 2, "records": [record]})
+            digest = hashlib.sha256(raw).hexdigest()
+            path = f"shards/{self.bucket}/{digest}.json"
+            descriptors.append({"path": path, "sha256": digest, "bytes": len(raw), "records": 1})
+            payloads[v2.BASE + path] = raw
+        self.index.update(recordCount=8, buckets={self.bucket: descriptors})
+        self._update()
+        self.resources.update(payloads)
+        started = Barrier(4, timeout=5)
+        lock = Lock()
+        active = peak = count = 0
+        def fetch(url, limit):
+            nonlocal active, peak, count
+            if url not in payloads:
+                return self.fetch(url, limit)
+            with lock:
+                active += 1
+                count += 1
+                peak = max(peak, active)
+            try:
+                started.wait()
+                return self.fetch(url, limit)
+            finally:
+                with lock:
+                    active -= 1
+        self.assertTrue(v2.refresh(self.root, fetch, parallel=True))
+        self.assertEqual((peak, count), (4, 8))
+        self.assertTrue(v2.refresh(self.root, fetch))
+        self.assertEqual(count, 8)
+        self.assertEqual(len(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1")["knowledge"]), 8)
+
+    def test_interrupted_parallel_refresh_drains_current_batch_without_committing(self):
+        from concurrent.futures import Future
+        from threading import Event, Timer
+
+        for i in range(2):
+            record = dict(self.record, id=f"react-dom-cancel-{i}")
+            raw = encode({"schema": 2, "records": [record]})
+            digest = hashlib.sha256(raw).hexdigest()
+            path = f"shards/{self.bucket}/{digest}.json"
+            self.index["buckets"][self.bucket].append({"path": path, "sha256": digest, "bytes": len(raw), "records": 1})
+            self.resources[v2.BASE + path] = raw
+        self.index["recordCount"] = 3
+        self.resources[v2.BASE + "index.json"] = encode(self.index)
+        self.resources[v2.BASE + "index.sig"] = self.key.sign(
+            v2.DOMAIN + hashlib.sha256(self.resources[v2.BASE + "index.json"]).digest())
+        active = Event()
+        finished = Event()
+
+        def read(url, limit):
+            if url == v2.BASE + self.path:
+                active.set()
+                finished.wait(4)
+            return self.fetch(url, limit)
+
+        class InterruptedFuture(Future):
+            def result(self, timeout=None):
+                if not finished.is_set():
+                    assert active.wait(2)
+                    timer.start()
+                    raise KeyboardInterrupt()
+                return super().result(timeout)
+
+        timer = Timer(0.15, finished.set)
+        try:
+            with patch.object(v2, "Future", InterruptedFuture), self.assertRaises(KeyboardInterrupt):
+                v2.refresh(self.root, read, parallel=True)
+            self.assertTrue(finished.is_set())
+            self.assertIsNone(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1"))
+        finally:
+            finished.set()
+            if timer.ident is not None:
+                timer.join()
+
+    def test_keyboard_interrupt_during_drain_preserves_cancellation_and_waits(self):
+        from threading import Event, Timer
+        from concurrent.futures import wait as real_wait
+
+        record = dict(self.record, id="react-dom-drain-held")
+        raw = encode({"schema": 2, "records": [record]})
+        digest = hashlib.sha256(raw).hexdigest()
+        path = f"shards/{self.bucket}/{digest}.json"
+        self.index["buckets"][self.bucket].append({"path": path, "sha256": digest, "bytes": len(raw), "records": 1})
+        self.index["recordCount"] = 2
+        self._update()
+        self.resources[v2.BASE + path] = raw
+        active = Event()
+        release = Event()
+        complete = Event()
+        def fetch(url, limit):
+            if url == v2.BASE + self.path:
+                assert active.wait(2)
+                raise OSError("First shard refused")
+            if url == v2.BASE + path:
+                active.set()
+                try:
+                    assert release.wait(4)
+                    return self.fetch(url, limit)
+                finally:
+                    complete.set()
+            return self.fetch(url, limit)
+
+        timer = Timer(0.15, release.set)
+        def interrupt_on_first_wait(results):
+            if timer.ident is None:
+                timer.start()
+                raise KeyboardInterrupt()
+            return real_wait(results)
+
+        try:
+            with patch.object(v2, "wait", side_effect=interrupt_on_first_wait), self.assertRaises(KeyboardInterrupt):
+                v2.refresh(self.root, fetch, parallel=True)
+            self.assertTrue(complete.is_set())
+        finally:
+            release.set()
+            if timer.ident is not None:
+                timer.join()
+        self.assertIsNone(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1"))
+
+    def test_background_shard_read_does_not_delay_process_exit(self):
+        import subprocess
+        import sys
+
+        script = """
+import sys
+from pathlib import Path
+from threading import Event, Thread
+sys.path[:0] = [str(Path('src').resolve()), str(Path('tests').resolve())]
+from test_shared_records_v2 import SharedKnowledgeV2Tests, v2
+f = SharedKnowledgeV2Tests()
+f.setUp()
+started = Event()
+def wait_for_shard(url, limit):
+    if '/shards/' in url:
+        started.set()
+        Event().wait(30)
+    return f.fetch(url, limit)
+Thread(target=v2.refresh, args=(f.root, wait_for_shard), daemon=True).start()
+assert started.wait(5)
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            import os
+            child = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1],
+                                   env={**os.environ, "TEMP": temp, "TMP": temp, "TMPDIR": temp},
+                                   capture_output=True, text=True, timeout=10)
+            self.assertEqual(child.returncode, 0, child.stderr)
 
     def test_private_mode_has_no_external_fetches(self):
         with patch.dict("os.environ", {"DEPLOOM_MCP_LOCAL_CACHE_ONLY": "1"}):

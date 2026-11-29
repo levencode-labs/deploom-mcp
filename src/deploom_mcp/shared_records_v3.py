@@ -10,10 +10,16 @@ DOMAIN = b"DepLoom public migration records v3\x00"
 DB = "signed-records-v3.sqlite"
 SCHEMA = 3
 ERRORS = v2.ERRORS
+verified_freshness = v2.verified_freshness
+read_freshness = v2.read_freshness
 
 
 def verified_shard(raw, desc, bucket):
     return v2.verified_shard(raw, desc, bucket, require_scope=True)
+
+
+def read_shard(db, desc, bucket, window):
+    return v2.read_shard(db, desc, bucket, window, require_scope=True)
 
 
 def verified_index(raw, signature):
@@ -28,8 +34,8 @@ def refresh(root, fetch=v2.get, *, if_due=False):
     return v2.refresh(root, fetch, if_due=if_due, base=BASE, database=DB, domain=DOMAIN, schema=SCHEMA)
 
 
-def refresh_from_mirror(root, read, *, if_due=False):
-    return v2.refresh_from_mirror(root, read, if_due=if_due, database=DB, domain=DOMAIN, schema=SCHEMA)
+def refresh_from_mirror(root, read, *, if_due=False, parallel=False):
+    return v2.refresh_from_mirror(root, read, if_due=if_due, database=DB, domain=DOMAIN, schema=SCHEMA, parallel=parallel)
 
 
 def refresh_preferred(root, fetch=v2.get, *, if_due=False):

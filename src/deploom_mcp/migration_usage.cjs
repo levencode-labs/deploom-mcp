@@ -7,7 +7,10 @@ if(fs.statSync(input).size>2*1024*1024)throw Error('USAGE_INPUT_TOO_LARGE');
 const payload=JSON.parse(fs.readFileSync(input,'utf8'));
 if(!Array.isArray(payload.files)||payload.files.length>256||!Array.isArray(payload.packages))throw Error('INVALID_USAGE_INPUT');
 const targets=new Set(payload.packages),observations=[];
+const esmSourceOptions={languageVersion:ts.ScriptTarget.Latest,impliedNodeFormat:ts.ModuleKind.ESNext,
+ setExternalModuleIndicator:ts.getSetExternalModuleIndicator({moduleDetection:ts.ModuleDetectionKind.Auto})};
 const counts=new Map();
+const observationLimits={perPackage:16,total:48};
 let parseErrors=0,dynamicLoads=0,aliasLoads=0,dynamicConfigs=0,omittedObservations=0,omittedSymbols=0;
 function targetOf(specifier){
  const parts=specifier.split('/');
@@ -36,7 +39,8 @@ function propertyPath(node){
 for(const file of payload.files){
  const ext=file.path.toLowerCase();
  const kind=ext.endsWith('.tsx')?ts.ScriptKind.TSX:ext.endsWith('.jsx')?ts.ScriptKind.JSX:/\.(?:[cm]?ts)$/.test(ext)?ts.ScriptKind.TS:ts.ScriptKind.JS;
- const source=ext.endsWith('.json')?ts.parseJsonText(file.path,file.text):ts.createSourceFile(file.path,file.text,ts.ScriptTarget.Latest,true,kind);
+ const sourceOptions=/\.(?:mjs|mts)$/.test(ext)?esmSourceOptions:ts.ScriptTarget.Latest;
+ const source=ext.endsWith('.json')?ts.parseJsonText(file.path,file.text):ts.createSourceFile(file.path,file.text,sourceOptions,true,kind);
  if(source.parseDiagnostics.length){parseErrors+=source.parseDiagnostics.length;continue;}
  const viteConfigNames=new Map(),moduleBindings=new Map();
  let checker;
@@ -52,7 +56,144 @@ for(const file of payload.files){
    };
    checker=ts.createProgram([file.path],options,host).getTypeChecker();
   }
+  if(isLocalExportReference(node))return checker.getExportSpecifierLocalTargetSymbol(node.parent);
+  if(ts.isShorthandPropertyAssignment(node.parent)&&node.parent.name===node)
+   return checker.getShorthandAssignmentValueSymbol(node.parent);
   return checker.getSymbolAtLocation(node);
+ }
+ const assigned=new Set(),memberWrites=new Set();
+ let globalRequireAssigned=false;
+ function isMember(node){return ts.isPropertyAccessExpression(node)||ts.isElementAccessExpression(node);}
+ function outerExpression(node){
+  while(ts.isOuterExpression(node.parent))node=node.parent;
+  return node;
+ }
+ function isLocalExportReference(node){
+  const entry=node.parent;
+  if(!ts.isExportSpecifier(entry)||(entry.propertyName||entry.name)!==node)return false;
+  const declaration=entry.parent.parent;
+  return !declaration.moduleSpecifier&&!declaration.isTypeOnly&&!entry.isTypeOnly;
+ }
+ function isValueReference(node){
+  return (node.parent.name!==node||ts.isShorthandPropertyAssignment(node.parent))
+   &&(ts.isInExpressionContext(node)||ts.isShorthandPropertyAssignment(node.parent));
+ }
+ function memberName(node){return ts.isPropertyAccessExpression(node)?node.name.text:literal(node.argumentExpression);}
+ function checkAssignments(node){
+  if(ts.isIdentifier(node)&&ts.isWriteAccess(node)
+    &&(node.parent.name!==node||ts.isShorthandPropertyAssignment(node.parent))){
+   const symbol=localSymbol(node);
+   if(symbol?.declarations?.length)assigned.add(symbol);
+   else if(node.text==='require')globalRequireAssigned=true;
+  }
+  if(isMember(node)){
+   const outer=outerExpression(node);
+   if(ts.isWriteAccess(outer)||ts.isDeleteExpression(outer.parent))memberWrites.add(node);
+  }
+  ts.forEachChild(node,checkAssignments);
+ }
+ // Escaped identifiers can still resolve to the CommonJS loader.
+ const mayRequire=file.text.includes('require')||file.text.includes('\\');
+ const mayAwaitImport=file.text.includes('import')&&file.text.includes('await');
+ if(mayRequire||mayAwaitImport)checkAssignments(source);
+ function isDynamicImport(node){return ts.isCallExpression(node)&&node.expression.kind===ts.SyntaxKind.ImportKeyword;}
+ function isUnshadowedRequire(node){
+  return ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&node.expression.text==='require'
+   &&!localSymbol(node.expression)?.declarations?.length;
+ }
+ function moduleBinding(expression){
+  // shortcut: lexical aliases only, use control-flow analysis for indirect loads or mutable aliases.
+  let stable=true,ordered=true;
+  for(let hops=0;expression&&hops<32;hops++){
+   expression=ts.skipOuterExpressions(expression);
+   const awaited=ts.isAwaitExpression(expression)?ts.skipOuterExpressions(expression.expression):null;
+   const imported=awaited!==null&&isDynamicImport(awaited);
+   if(imported||(!globalRequireAssigned&&isUnshadowedRequire(expression)&&expression.arguments.length===1)){
+    const call=imported?awaited:expression;
+    const specifier=literal(call.arguments[0]),packageName=specifier&&targetOf(specifier);
+    return packageName&&(ordered||imported)?{call,packageName,specifier,stable:stable&&ordered,imported}:null;
+   }
+   if(!ts.isIdentifier(expression))break;
+   const symbol=localSymbol(expression);
+   // TypeScript may attach an expando declaration to a JS variable with a member write.
+   const declarations=symbol?.declarations?.filter(ts.isVariableDeclaration);
+   const declaration=declarations?.length===1?declarations[0]:null;
+   if(!declaration)break;
+   ordered&&=declaration.getEnd()<=expression.getStart(source);
+   stable&&=!assigned.has(symbol);
+   expression=declaration.initializer;
+  }
+  return null;
+ }
+ // Loads of the same form and specifier can share the same export object.
+ function moduleKey(binding){return (binding.imported?'import:':'require:')+binding.specifier;}
+ const modifiedModules=new Set();
+ for(const member of memberWrites){
+  let receiver=ts.skipOuterExpressions(member.expression);
+  const binding=moduleBinding(receiver);
+  if(binding)modifiedModules.add(moduleKey(binding));
+  else if(mayAwaitImport&&isMember(receiver)){
+   while(isMember(receiver))receiver=ts.skipOuterExpressions(receiver.expression);
+   const root=moduleBinding(receiver);
+   if(root?.imported)modifiedModules.add(moduleKey(root));
+  }
+ }
+ function destructuredSymbols(pattern){
+  const elements=pattern.elements.filter(element=>ts.isIdentifier(element.name)
+   &&!element.initializer&&!element.dotDotDotToken);
+  const names=elements.filter(element=>{
+   const symbol=localSymbol(element.name);
+   return symbol?.declarations?.length===1&&!assigned.has(symbol);
+  }).map(element=>nameOf(element.propertyName||element.name)).filter(name=>name!==null);
+  if(names.length!==pattern.elements.length)aliasLoads++;
+  const selected=names.filter(name=>name.length<=80).slice(0,12);
+  omittedSymbols+=names.length-selected.length;
+  return selected;
+ }
+ function importUseNames(value,binding){
+  const parent=value.parent;
+  if(isMember(parent)&&parent.expression===value)return bindingNames(parent,binding);
+  if(ts.isVariableDeclaration(parent)&&parent.initializer===value){
+   if(ts.isObjectBindingPattern(parent.name))return bindingNames(parent,binding);
+   if(ts.isIdentifier(parent.name)&&binding.stable&&!parent.parent.parent.modifiers?.some(
+     modifier=>modifier.kind===ts.SyntaxKind.ExportKeyword))return [];
+  }
+  if(!isIgnoredLoad(value))aliasLoads++;
+  return [];
+ }
+ function isIgnoredLoad(value){return ts.isExpressionStatement(value.parent)||ts.isVoidExpression(value.parent);}
+ function awaitedImportNames(node,binding){
+  const call=outerExpression(node);
+  if(ts.isAwaitExpression(call.parent))return importUseNames(outerExpression(call.parent),binding);
+  if(!isIgnoredLoad(call))aliasLoads++;
+  return [];
+ }
+ function bindingNames(node,binding){
+  if(!binding.stable||modifiedModules.has(moduleKey(binding))){
+   aliasLoads++;
+   return [];
+  }
+  if(isMember(node)){
+   const name=memberName(node);
+   if(name&&name.length<=80)return [name];
+   if(name===null)aliasLoads++;
+  }
+  if(ts.isVariableDeclaration(node)&&ts.isObjectBindingPattern(node.name))return destructuredSymbols(node.name);
+  return [];
+ }
+ function byteSpan(node){
+  return [node.getStart(source),node.getEnd()].map(offset=>Buffer.byteLength(file.text.slice(0,offset)));
+ }
+ function isCommonJSBinding(identifier){
+  localSymbol(identifier);
+  // getSymbolAtLocation sees the synthetic property assignment even with a lexical shadow.
+  const binding=checker.resolveName(identifier.text,identifier,ts.SymbolFlags.Value,true);
+  return !binding?.declarations?.some(node=>!ts.isIdentifier(node)||!isMember(node.parent)||node.parent.expression!==node);
+ }
+ function commonJSExportOwner(node){
+  if(isMember(node)&&memberName(node)==='exports'&&ts.isIdentifier(node.expression)
+     &&node.expression.text==='module'&&isCommonJSBinding(node.expression))return node.expression;
+  return null;
  }
  function isViteConfigCall(node){
   const expression=node.expression;
@@ -62,7 +203,7 @@ for(const file of payload.files){
  }
  function add(node,packageName,form,extra={}){
   const count=counts.get(packageName)||0;
-  if(count>=16||observations.length>=48||file.path.length>512||extra.specifier?.length>240){
+  if(count>=observationLimits.perPackage||observations.length>=observationLimits.total||file.path.length>512||extra.specifier?.length>240){
    omittedObservations++;return;
   }
   counts.set(packageName,count+1);
@@ -72,33 +213,75 @@ for(const file of payload.files){
  }
  for(const [packageName,keys] of Object.entries(file.configKeys||{})){
   add(source,packageName,'CONFIG_FILE');
-  function visitConfig(node,prefix=[]){
+  const jest=packageName==='jest';
+  const coveredCommonJS=new Set();
+  let jestEnvironment;
+  function observeEnvironment(node,initializer,shape){
+   const value=literal(initializer);
+   if(value===null)dynamicConfigs++;
+   jestEnvironment={node,extra:{key:'testEnvironment',configShape:shape,value:value==='jsdom'?'jsdom':'UNCONFIRMED'}};
+  }
+  function visitConfig(node,shape,prefix=[]){
    if(!ts.isObjectLiteralExpression(node))return;
+   const seen=new Set();
    for(const property of node.properties){
     if(!ts.isPropertyAssignment(property)||nameOf(property.name)===null){dynamicConfigs++;continue;}
     const part=nameOf(property.name);
     if(part.includes('.'))continue;
     const path=[...prefix,part],key=path.join('.');
-    if(keys.includes(key))add(property,packageName,'CONFIG_KEY',{key});
+    if(seen.has(part)||(packageName==='typescript'&&key==='extends')||(jest&&part==='__proto__'))dynamicConfigs++;
+    seen.add(part);
+    if(keys.includes(key)){
+     if(jest&&key==='testEnvironment')observeEnvironment(property,property.initializer,shape);
+     else add(property,packageName,'CONFIG_KEY',{key,configShape:shape});
+    }
     if(keys.some(selector=>selector.startsWith(key+'.'))){
-     if(ts.isObjectLiteralExpression(property.initializer))visitConfig(property.initializer,path);
+     if(ts.isObjectLiteralExpression(property.initializer))visitConfig(property.initializer,shape,path);
      else dynamicConfigs++;
     }
    }
   }
   if(!keys.length)continue;
+  let explicitConfigs=0,directCommonJSObject=false;
   for(const statement of source.statements){
    let expression=statement.expression;
-   if(ts.isExpressionStatement(statement)&&expression&&ts.isBinaryExpression(expression)
-     &&expression.operatorToken.kind===ts.SyntaxKind.EqualsToken&&ts.isPropertyAccessExpression(expression.left)
-     &&ts.isIdentifier(expression.left.expression)&&expression.left.expression.text==='module'&&expression.left.name.text==='exports'){
-    expression=expression.right;
+   if(ts.isExpressionStatement(statement)&&ts.isBinaryExpression(expression)
+     &&expression.operatorToken.kind===ts.SyntaxKind.EqualsToken){
+    const owner=jest||ts.isPropertyAccessExpression(expression.left)?commonJSExportOwner(expression.left):null;
+    if(owner){
+     coveredCommonJS.add(owner);
+     directCommonJSObject=ts.isObjectLiteralExpression(expression.right);
+     expression=expression.right;
+    }else{
+     if(jest&&directCommonJSObject&&isMember(expression.left)&&memberName(expression.left)==='testEnvironment'){
+      const owner=commonJSExportOwner(expression.left.expression);
+      if(owner){
+       coveredCommonJS.add(owner);
+       observeEnvironment(expression.left,expression.right,'DIRECT_OBJECT');
+      }
+     }
+     continue;
+    }
    }else if(!ext.endsWith('.json')&&!ts.isExportAssignment(statement))continue;
    if(!expression)continue;
-   if(ts.isCallExpression(expression))expression=expression.arguments[0];
-   if(expression&&ts.isObjectLiteralExpression(expression))visitConfig(expression);
+   if(++explicitConfigs>1)dynamicConfigs++;
+   const shape=ts.isCallExpression(expression)?'CALL_ARGUMENT':'DIRECT_OBJECT';
+   if(shape==='CALL_ARGUMENT'){dynamicConfigs++;expression=expression.arguments[0];}
+   if(expression&&ts.isObjectLiteralExpression(expression))visitConfig(expression,shape);
    else dynamicConfigs++;
   }
+  if(jest&&!ext.endsWith('.json')){
+   // Unhandled references can write, alias, or pass the exported object to a caller.
+   function checkExportReferences(node){
+    if(ts.isIdentifier(node)&&!coveredCommonJS.has(node)&&isValueReference(node)){
+     if((node.text==='module'||node.text==='exports')&&isCommonJSBinding(node))dynamicConfigs++;
+     if(node.text==='eval'&&!localSymbol(node)?.declarations?.length)dynamicConfigs++;
+    }
+    ts.forEachChild(node,checkExportReferences);
+   }
+   checkExportReferences(source);
+  }
+  if(jestEnvironment)add(jestEnvironment.node,packageName,'CONFIG_KEY',jestEnvironment.extra);
  }
  for(const statement of source.statements){
   if(ts.isImportDeclaration(statement)&&!statement.importClause?.isTypeOnly){
@@ -129,35 +312,67 @@ for(const file of payload.files){
     const isImport=ts.isImportDeclaration(node);
     const bindings=isImport?node.importClause?.namedBindings:node.exportClause;
     const names=importedNames(bindings);
-    add(node,packageName,isImport?(node.importClause?.name?'DEFAULT_IMPORT':'MODULE_IMPORT'):'MODULE_REEXPORT',
-     {specifier,typeOnly:!!(isImport?node.importClause?.isTypeOnly:node.isTypeOnly),knownImportedSymbols:names,executionOrUseProven:false});
+    const clause=isImport?node.importClause:null;
+    const typeOnly=!!((isImport?clause?.isTypeOnly:node.isTypeOnly)
+     ||(!clause?.name&&bindings?.elements?.length&&bindings.elements.every(element=>element.isTypeOnly)));
+    let editable;
+    if(!node.attributes&&packageName==='@testing-library/jest-dom'&&isImport&&!clause)
+     editable={specifierSpan:byteSpan(node.moduleSpecifier)};
+    if(!node.attributes&&packageName==='date-fns'&&clause?.name&&!clause.namedBindings&&!clause.isTypeOnly)
+     editable={specifierSpan:byteSpan(node.moduleSpecifier),defaultSpan:byteSpan(clause.name)};
+    add(node,packageName,isImport?(clause?.name?'DEFAULT_IMPORT':'MODULE_IMPORT'):'MODULE_REEXPORT',
+     {specifier,typeOnly,knownImportedSymbols:names,executionOrUseProven:false,
+      ...(editable?{editable}:{})});
    }
   }
   if(ts.isImportEqualsDeclaration(node)&&ts.isExternalModuleReference(node.moduleReference)){
    const specifier=literal(node.moduleReference.expression),packageName=specifier&&targetOf(specifier);
    if(packageName)add(node,packageName,'IMPORT_EQUALS_REQUIRE',{specifier,typeOnly:!!node.isTypeOnly,executionOrUseProven:false});
   }
-  if(moduleBindings.size&&(ts.isPropertyAccessExpression(node)||ts.isElementAccessExpression(node))
-    &&ts.isIdentifier(node.expression)){
-   const binding=moduleBindings.get(localSymbol(node.expression));
-   const symbol=ts.isPropertyAccessExpression(node)?node.name.text:literal(node.argumentExpression);
-   if(binding&&symbol&&symbol.length<=80)
-    add(node,binding.packageName,'IMPORTED_MEMBER_ACCESS',{specifier:binding.specifier,knownImportedSymbols:[symbol],executionOrUseProven:false});
+  if(isMember(node)&&ts.isIdentifier(node.expression)){
+   const imported=moduleBindings.size?moduleBindings.get(localSymbol(node.expression)):null;
+   const symbol=memberName(node);
+   if(imported&&symbol&&symbol.length<=80)
+    add(node,imported.packageName,'IMPORTED_MEMBER_ACCESS',{specifier:imported.specifier,knownImportedSymbols:[symbol],executionOrUseProven:false});
+  }
+  const initializer=isMember(node)?node.expression
+   :ts.isVariableDeclaration(node)&&ts.isObjectBindingPattern(node.name)?node.initializer:null;
+  if(mayAwaitImport&&ts.isIdentifier(node)
+    &&(isValueReference(node)||isLocalExportReference(node)||ts.isExportAssignment(node.parent))){
+   const binding=moduleBinding(node);
+   if(binding?.imported){
+    const value=outerExpression(node);
+    const names=importUseNames(value,binding);
+    if(names.length)add(value.parent,binding.packageName,isMember(value.parent)?'IMPORTED_MEMBER_ACCESS':'IMPORTED_DESTRUCTURE',
+     {specifier:binding.specifier,knownImportedSymbols:names,bindingOrRuntimeResolution:'UNKNOWN'});
+   }
+  }
+  if(mayRequire&&initializer){
+   const binding=moduleBinding(initializer);
+   if(binding&&!binding.imported&&binding.call!==initializer){
+    const names=bindingNames(node,binding);
+    if(names.length)add(node,binding.packageName,isMember(node)?'REQUIRED_MEMBER_ACCESS':'REQUIRED_DESTRUCTURE',
+     {specifier:binding.specifier,knownImportedSymbols:names,bindingOrRuntimeResolution:'UNKNOWN'});
+   }
   }
   if(ts.isCallExpression(node)){
-   const isRequire=ts.isIdentifier(node.expression)&&node.expression.text==='require';
-   const isImport=node.expression.kind===ts.SyntaxKind.ImportKeyword;
+   const unshadowedRequire=isUnshadowedRequire(node);
+   if(unshadowedRequire&&globalRequireAssigned)aliasLoads++;
+   const isRequire=unshadowedRequire&&!globalRequireAssigned;
+   const isImport=isDynamicImport(node);
    if(isRequire||isImport){
     const specifier=literal(node.arguments[0]);
     if(specifier===null||(!isImport&&node.arguments.length!==1))dynamicLoads++;
     else{
      const packageName=targetOf(specifier);
-     if(packageName&&(!isRequire||!localSymbol(node.expression)?.declarations?.length)){
+     if(packageName){
       const parent=node.parent;
-      const names=ts.isVariableDeclaration(parent)&&ts.isObjectBindingPattern(parent.name)?importedNames(parent.name):[];
-      if(ts.isPropertyAccessExpression(parent)&&parent.expression===node)names.push(parent.name.text);
+      const binding={specifier,stable:true,imported:isImport};
+      const names=isRequire?bindingNames(parent,binding):awaitedImportNames(node,binding);
+      const editable=isRequire&&packageName==='@testing-library/jest-dom'&&ts.isExpressionStatement(parent)
+       ?{specifierSpan:byteSpan(node.arguments[0])}:null;
       add(node,packageName,isImport?'DYNAMIC_IMPORT_LITERAL':'REQUIRE_LITERAL',
-       {specifier,knownImportedSymbols:names,bindingOrRuntimeResolution:'UNKNOWN'});
+       {specifier,knownImportedSymbols:names,bindingOrRuntimeResolution:'UNKNOWN',...(editable?{editable}:{})});
      }
     }
    }
@@ -178,7 +393,8 @@ for(const file of payload.files){
    if(context&&isViteConfigCall(context.call)
      &&context.parts[0]==='css'&&(ts.isIdentifier(node.initializer)||ts.isCallExpression(node.initializer)||ts.isPropertyAccessExpression(node.initializer)))dynamicConfigs++;
   }
-  if(ts.isVariableDeclaration(node)&&node.initializer&&ts.isIdentifier(node.initializer)&&node.initializer.text==='require')aliasLoads++;
+  if(ts.isVariableDeclaration(node)&&node.initializer&&ts.isIdentifier(node.initializer)&&node.initializer.text==='require'
+    &&!localSymbol(node.initializer)?.declarations?.length)aliasLoads++;
   if(ts.isPropertyAssignment(node)&&nameOf(node.name)==='api'&&ts.isStringLiteral(node.initializer)&&targets.has('vite')){
    const context=propertyPath(node);
    if(context&&isViteConfigCall(context.call)
@@ -192,5 +408,5 @@ for(const file of payload.files){
  visit(source);
 }
 const cpu=process.cpuUsage();
-process.stdout.write(JSON.stringify({parserVersion:ts.version,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,
+process.stdout.write(JSON.stringify({parserVersion:ts.version,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,
  sourceEvaluationPerformed:false,projectImportsResolved:false}));

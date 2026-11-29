@@ -1,0 +1,200 @@
+{
+  "queries": [
+    {
+      "from_version": "18.3.1",
+      "package": "react",
+      "package_manager": "npm",
+      "to_version": "19.0.0"
+    },
+    {
+      "from_version": "18.2.0",
+      "package": "react-dom",
+      "package_manager": "npm",
+      "to_version": "18.3.1"
+    },
+    {
+      "from_version": "5.3.3",
+      "package": "typescript",
+      "package_manager": "npm",
+      "to_version": "5.4.2"
+    },
+    {
+      "from_version": "7.3.6",
+      "package": "vite",
+      "package_manager": "npm",
+      "to_version": "8.1.5"
+    },
+    {
+      "from_version": "2.1.2",
+      "package": "vitest",
+      "package_manager": "npm",
+      "to_version": "5.0.0"
+    },
+    {
+      "from_version": "9.0.0",
+      "package": "eslint",
+      "package_manager": "npm",
+      "to_version": "10.0.0"
+    },
+    {
+      "from_version": "24.0.0",
+      "package": "jest",
+      "package_manager": "npm",
+      "to_version": "25.0.0"
+    },
+    {
+      "from_version": "4.0.0",
+      "package": "webpack",
+      "package_manager": "npm",
+      "to_version": "5.0.0"
+    },
+    {
+      "from_version": "2.0.0",
+      "package": "rollup",
+      "package_manager": "npm",
+      "to_version": "3.0.0"
+    },
+    {
+      "from_version": "10.0.0",
+      "package": "next",
+      "package_manager": "npm",
+      "to_version": "12.0.0"
+    },
+    {
+      "from_version": "3.4.38",
+      "package": "vue",
+      "package_manager": "npm",
+      "to_version": "3.5.13"
+    },
+    {
+      "from_version": "4.2.18",
+      "package": "svelte",
+      "package_manager": "npm",
+      "to_version": "5.0.0"
+    },
+    {
+      "from_version": "18.2.14",
+      "package": "@angular/core",
+      "package_manager": "npm",
+      "to_version": "19.2.25"
+    },
+    {
+      "from_version": "4.0.0",
+      "package": "express",
+      "package_manager": "npm",
+      "to_version": "5.0.0"
+    },
+    {
+      "from_version": "4.29.1",
+      "package": "fastify",
+      "package_manager": "npm",
+      "to_version": "5.12.5"
+    },
+    {
+      "from_version": "6.14.0",
+      "package": "pino",
+      "package_manager": "npm",
+      "to_version": "10.1.0"
+    },
+    {
+      "from_version": "0.27.2",
+      "package": "axios",
+      "package_manager": "npm",
+      "to_version": "1.0.0"
+    },
+    {
+      "from_version": "8.0.0",
+      "package": "got",
+      "package_manager": "npm",
+      "to_version": "9.0.0"
+    },
+    {
+      "from_version": "11.0.0",
+      "package": "glob",
+      "package_manager": "npm",
+      "to_version": "13.0.0"
+    },
+    {
+      "from_version": "4.0.0",
+      "package": "nanoid",
+      "package_manager": "npm",
+      "to_version": "5.0.0"
+    },
+    {
+      "from_version": "2.0.0",
+      "package": "chalk",
+      "package_manager": "npm",
+      "to_version": "3.0.0"
+    },
+    {
+      "from_version": "2.8.8",
+      "package": "prettier",
+      "package_manager": "npm",
+      "to_version": "3.0.0"
+    },
+    {
+      "from_version": "23.0.0",
+      "package": "jsdom",
+      "package_manager": "npm",
+      "to_version": "25.0.0"
+    },
+    {
+      "from_version": "15.0.0",
+      "package": "@testing-library/react",
+      "package_manager": "npm",
+      "to_version": "16.0.0"
+    },
+    {
+      "from_version": "7.0.0",
+      "package": "@testing-library/jest-dom",
+      "package_manager": "npm",
+      "to_version": "8.0.0"
+    },
+    {
+      "from_version": "3.3.2",
+      "package": "tailwindcss",
+      "package_manager": "npm",
+      "to_version": "4.0.0"
+    },
+    {
+      "from_version": "5.0.0",
+      "package": "@vitejs/plugin-react",
+      "package_manager": "npm",
+      "to_version": "6.0.0"
+    },
+    {
+      "from_version": "7.0.0",
+      "package": "postcss",
+      "package_manager": "npm",
+      "to_version": "8.0.0"
+    },
+    {
+      "from_version": "6.6.7",
+      "package": "rxjs",
+      "package_manager": "npm",
+      "to_version": "7.8.2"
+    },
+    {
+      "from_version": "3.0.0",
+      "package": "zod",
+      "package_manager": "npm",
+      "to_version": "4.0.0"
+    },
+    {
+      "from_version": "12.0.0",
+      "package": "commander",
+      "package_manager": "npm",
+      "to_version": "13.0.0"
+    },
+    {
+      "from_version": "18.3.1",
+      "package": "react-test-renderer",
+      "package_manager": "npm",
+      "to_version": "19.3.0"
+    }
+  ],
+  "signatureHex": "a4a3715a0d2848ef4e8fd86b4e3fce260323f6002895b2d2e17eaa7bedfda88ae59ee6e23f5597ee20a724828069f0b88065d4900e8ccccf880182c1a9fd8b03",
+  "indexSha256": "d9e8c0f3f08539005d8282d5ef6109a9e54cc27213899096444fb72058a3c972",
+  "publisherCommit": "c54e025418e44c9f8f858628cd6fc1b170e6fb5e",
+  "revision": 67
+}
