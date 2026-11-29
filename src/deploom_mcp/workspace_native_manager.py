@@ -281,7 +281,8 @@ def verify(args, budget):
                    "before": plan["before"], "after": plan["after"], "tools": plan["tools"],
                    "cacheSha256": plan["cacheSha256"],
                    "heldGraphSha256": canonical_digest(closure), "physicalGraphSha256": canonical_digest(new["graph"]),
-                   "heldPathCount": len(closure), "networkAttempts": sum(r["networkAttempts"] for r in observations),
+                   "heldPathCount": len(closure), "networkScope": "GUARDED_NODE_OPERATIONS",
+                   "networkAttempts": sum(r["networkAttempts"] for r in observations),
                    "operations": observations}
     except KeyboardInterrupt:
         _publish(state / "interrupted.json", {"status": "NATIVE_ATTEMPT_INTERRUPTED", "operations": observations})
@@ -311,6 +312,7 @@ def finish(args, budget):
     delivery = args.native_command == "apply"
     revision = "after" if delivery else "before"
     if delivery:
+        _require((state / "receipt.json").is_file(), "NATIVE_DELIVERY_RECEIPT_UNPROVEN")
         raw = _read(state / "receipt.json", state, 4 * 1024 * 1024)
         receipt = _json(raw)
         _require(_sha(raw) == args.approve_receipt_sha256 and receipt.get("planSha256") == args.expected_plan_sha256

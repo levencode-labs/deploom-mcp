@@ -28,6 +28,8 @@ APP_CODE = b"""const assert = require('node:assert/strict');
 const mode = process.argv[2];
 if (process.argv[3] === 'wait') {
   setTimeout(() => process.exit(99), 60_000);
+} else if (process.argv[3] === 'network') {
+  require('node:net').connect(9, '127.0.0.1');
 } else {
   assert.equal(Boolean(process.versions.pnp), mode === 'yarn');
   const React = require('react');
@@ -144,6 +146,9 @@ def run(out, manager):
         else:
             argv = [entry, "install", "--no-immutable", "--mode=skip-build"]
         invoke(label + "-generate", [npm[0], *argv], cwd=generator, runtime_env=manager_env)
+        for name in payload:
+            if name.endswith("package.json"):
+                shutil.copyfile(generator / name, project / name)
         shutil.copyfile(generator / lockname, project / lockname)
         (out / f"{label}.lock.txt").write_bytes((project / lockname).read_bytes())
         return project
@@ -247,9 +252,15 @@ def run(out, manager):
     assert denied["error"]["code"] == "NATIVE_FROZEN_INSTALL_FAILED"
     assert all(op["networkAttempts"] == 0 for op in denied["operations"])
 
+    _, _, args = request("network-guard", build_plan(target, [[f"{APP}/check.cjs", manager, "network"]]), after)
+    blocked_network = native("network-guard", *args, expected=1)
+    assert blocked_network["error"]["code"] == "NATIVE_CACHE_ONLY_NETWORK_UNPROVEN"
+    assert blocked_network["operations"][-1]["networkAttempts"] == 1
+
     interrupted, interrupted_plan, args = request("interrupted", build_plan(target, [[f"{APP}/check.cjs", manager, "wait"]]), after)
     with (out / "interrupted-process.stdout.txt").open("wb") as stdout, (out / "interrupted-process.stderr.txt").open("wb") as stderr:
-        process = subprocess.Popen([str(cli), "native-manager", *map(str, args)], cwd=out, env=env, stdout=stdout, stderr=stderr)
+        process = subprocess.Popen([sys.executable, "-m", "deploom_mcp.workspace_edits", "native-manager", *map(str, args)],
+                                   cwd=out, env=env, stdout=stdout, stderr=stderr)
         try:
             deadline = time.monotonic() + 150
             marker = interrupted / "candidate/clean-app-1.network"
@@ -262,7 +273,8 @@ def run(out, manager):
             process.wait(timeout=15)
     journal = native("interrupted-status", "status", interrupted, "--expected-plan-sha256", interrupted_plan)
     assert journal["status"] == "NATIVE_ATTEMPT_INCOMPLETE" and journal["processLiveness"] == "UNOBSERVED"
-    release("interrupted-delivery", "apply", interrupted, interrupted_plan, expected=1)
+    failed_delivery = release("interrupted-delivery", "apply", interrupted, interrupted_plan, expected=1)
+    assert failed_delivery["error"]["code"] == "NATIVE_DELIVERY_RECEIPT_UNPROVEN"
     release("interrupted-recovery", "recover", interrupted, interrupted_plan)
     assert files(before) == before_files and files(after) == after_files
     (out / "report.json").write_bytes(dump({"status": "P04_INSTALLED_PROFILE_PASS", "manager": manager,

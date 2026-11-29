@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/p04-native-managers.yml
       - scripts/smoke_native_manager.py
+      - docs/NATIVE_WORKSPACE_PROFILES.md
       - src/deploom_mcp/workspace_edits.py
       - src/deploom_mcp/workspace_manager_*.py
       - src/deploom_mcp/workspace_native_manager.py

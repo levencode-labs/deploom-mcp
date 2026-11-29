@@ -12,6 +12,8 @@ import yaml
 
 from deploom_mcp.goal_contract import GoalContractError
 from deploom_mcp.workspace_campaign import _json, _read, _require, _sha
+from deploom_mcp.workspace_input_io import bound_directory, selected_root
+from deploom_mcp.workspace_inventory import _read_bytes
 
 REGISTRY = "https://registry.npmjs.org"
 NODE_VERSION = "v24.18.0"
@@ -95,38 +97,30 @@ def load_plan(raw):
     return plan
 
 
-def _file_identity(info):
-    return info.st_mode, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-
-
 def tree_digest(root, budget):
     """Bind ordinary manager or cache files, including native package layout."""
     tree = hashlib.sha256()
     file_count = total = 0
-    for directory, subdirs, files in os.walk(root, followlinks=False):
-        budget.remaining()
-        parent = Path(directory)
-        for name in (*subdirs, *files):
-            info = (parent / name).lstat()
-            _require(not stat.S_ISLNK(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400,
-                     "NATIVE_TOOL_OR_CACHE_LINK_UNSUPPORTED")
-        subdirs.sort()
-        for name in sorted(files):
-            path = parent / name
-            info = path.lstat()
-            file_count += 1
-            total += info.st_size
-            _require(stat.S_ISREG(info.st_mode) and file_count <= 16_384 and total <= 512 * 1024**2,
-                     "NATIVE_TOOL_OR_CACHE_LIMIT")
-            with path.open("rb") as stream:
-                _require(_file_identity(os.fstat(stream.fileno())) == _file_identity(info),
-                         "NATIVE_TOOL_OR_CACHE_CHANGED")
-                content_digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                _require(_file_identity(os.fstat(stream.fileno())) == _file_identity(info),
-                         "NATIVE_TOOL_OR_CACHE_CHANGED")
-            _require(_file_identity(path.lstat()) == _file_identity(info), "NATIVE_TOOL_OR_CACHE_CHANGED")
-            rel = path.relative_to(root).as_posix()
-            tree.update(rel.encode() + b"\0" + content_digest.encode() + b"\n")
+    with selected_root(root, root.lstat()) as root_handle:
+        for directory, subdirs, files in os.walk(root, followlinks=False):
+            budget.remaining()
+            parent = Path(directory)
+            with bound_directory(root, parent, root_handle) as binding:
+                for name in subdirs:
+                    info = (parent / name).lstat()
+                    _require(stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400,
+                             "NATIVE_TOOL_OR_CACHE_LINK_UNSUPPORTED")
+                subdirs.sort()
+                for name in sorted(files):
+                    path = parent / name
+                    info = path.lstat()
+                    file_count += 1
+                    total += info.st_size
+                    _require(stat.S_ISREG(info.st_mode) and file_count <= 16_384 and total <= 512 * 1024**2,
+                             "NATIVE_TOOL_OR_CACHE_LIMIT")
+                    raw = _read_bytes(path, info.st_size, parent_binding=binding)
+                    rel = path.relative_to(root).as_posix()
+                    tree.update(rel.encode() + b"\0" + _sha(raw).encode() + b"\n")
     return tree.hexdigest()
 
 
