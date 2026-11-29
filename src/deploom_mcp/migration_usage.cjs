@@ -130,6 +130,13 @@ for(const file of payload.files){
  function byteSpan(node){
   return [node.getStart(source),node.getEnd()].map(offset=>Buffer.byteLength(file.text.slice(0,offset)));
  }
+ function isCommonJSModule(identifier){
+  localSymbol(identifier);
+  // getSymbolAtLocation sees the synthetic property assignment even with a lexical shadow.
+  const binding=checker.resolveName('module',identifier,ts.SymbolFlags.Value,true);
+  return !binding?.declarations?.some(node=>!ts.isIdentifier(node)||!ts.isPropertyAccessExpression(node.parent)
+   ||node.parent.expression!==node);
+ }
  function isViteConfigCall(node){
   const expression=node.expression;
   if(!ts.isIdentifier(expression))return false;
@@ -174,15 +181,17 @@ for(const file of payload.files){
    }
   }
   if(!keys.length)continue;
+  let explicitConfigs=0;
   for(const statement of source.statements){
    let expression=statement.expression;
    if(ts.isExpressionStatement(statement)&&expression&&ts.isBinaryExpression(expression)
      &&expression.operatorToken.kind===ts.SyntaxKind.EqualsToken&&ts.isPropertyAccessExpression(expression.left)
      &&ts.isIdentifier(expression.left.expression)&&expression.left.expression.text==='module'&&expression.left.name.text==='exports'
-     &&!localSymbol(expression.left.expression)?.declarations?.length){
+     &&isCommonJSModule(expression.left.expression)){
     expression=expression.right;
    }else if(!ext.endsWith('.json')&&!ts.isExportAssignment(statement))continue;
    if(!expression)continue;
+   if(++explicitConfigs>1)dynamicConfigs++;
    const shape=ts.isCallExpression(expression)?'CALL_ARGUMENT':'DIRECT_OBJECT';
    if(shape==='CALL_ARGUMENT'){dynamicConfigs++;expression=expression.arguments[0];}
    if(expression&&ts.isObjectLiteralExpression(expression))visitConfig(expression,shape);

@@ -137,6 +137,20 @@ class TypedWorkspaceRecipeTests(unittest.TestCase):
         self.assertEqual([row["typedRecipes"][0]["status"] for row in repeated["transitions"]],
                          ["NOT_APPLICABLE", "NOT_APPLICABLE"])
 
+    def test_commonjs_config_uses_the_actual_module_binding(self):
+        requested = target("jest", "27.5.1", "28.1.3")
+        config = "module.exports = {testEnvironment: 'jsdom'};"
+        controls = [
+            (config, "APPLICABLE"),
+            ("const module = {exports:{}}; " + config, "NOT_APPLICABLE"),
+            (config + "module.exports = {testEnvironment: 'node'};", "UNKNOWN"),
+        ]
+        for source, expected in controls:
+            with self.subTest(expected=expected):
+                self.write("jest.config.cjs", source)
+                recipe, = self.inspect(requested)["transitions"][0]["typedRecipes"]
+                self.assertEqual(recipe["status"], expected)
+
     def test_negative_and_unknown_observations_remain_distinct(self):
         self.write("entry-client.js", "import Router from 'vue-router';")
         self.write("unrelated-server.ts", "import {createRenderer} from 'vue-server-renderer';")
