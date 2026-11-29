@@ -167,6 +167,20 @@ class ExperienceTests(unittest.TestCase):
                     stale = report(targets)
                     self.assertEqual([item["history"][0]["reason"] for item in stale],
                                      ["HOST_LOCAL_OBSERVATION_STALE"] * 2)
+                with self.subTest("expired while ranking a fully matching cohort"):
+                    clock[0] = start
+                    private.side_effect = None
+                    original = experience._observe_entry
+
+                    def observe(*args, **kwargs):
+                        result = original(*args, **kwargs)
+                        clock[0] = expires
+                        return result
+
+                    with patch.object(experience, "_observe_entry", side_effect=observe):
+                        stale = report(targets)
+                    self.assertEqual([item["history"][0]["reason"] for item in stale],
+                                     ["HOST_LOCAL_OBSERVATION_STALE"] * 2)
 
 
 def fixture(project):

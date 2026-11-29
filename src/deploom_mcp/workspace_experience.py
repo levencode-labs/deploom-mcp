@@ -242,20 +242,30 @@ def report(args, budget):
                       "EXPERIENCE_RECIPIENT_CHANGED")
     cohort = sorted(proposal["targets"], key=campaign._selector)
     records = [(name, entry, sorted(entry["targets"], key=campaign._selector) == cohort) for name, entry in records]
-    now = datetime.now(timezone.utc)
-    results = []
-    for target in proposal["targets"]:
-        candidates = []
-        for name, entry, cohort_matches in records:
-            if target in entry["targets"]:
-                fact = _observe_entry(entry, source=source, lock=lock, toolchain=identity, now=now,
-                                      cohort_matches=cohort_matches)
-                candidates.append({"entryId": name, **fact, "checkpointId": entry["checkpointId"],
-                                   "expiresAt": entry["expiresAt"], "checkProfileSha256": entry["checkProfileSha256"],
-                                   "recipeSha256": entry["recipeSha256"], "deliverySha256": entry["deliverySha256"]})
-        candidates.sort(key=lambda row: (row["status"] == "HISTORICAL_CANDIDATE", row["expiresAt"], row["entryId"]), reverse=True)
-        results.append({"target": target, "history": candidates[:8], "omittedHistory": max(0, len(candidates) - 8),
-                        "status": "CHECK_REQUIRED" if candidates else "NO_LOCAL_OBSERVATION"})
+    while True:
+        now = datetime.now(timezone.utc)
+        bound = None
+        results = []
+        for target in proposal["targets"]:
+            candidates = []
+            for name, entry, cohort_matches in records:
+                if target in entry["targets"]:
+                    fact = _observe_entry(entry, source=source, lock=lock, toolchain=identity, now=now,
+                                          cohort_matches=cohort_matches)
+                    candidates.append({"entryId": name, **fact, "checkpointId": entry["checkpointId"],
+                                       "expiresAt": entry["expiresAt"], "checkProfileSha256": entry["checkProfileSha256"],
+                                       "recipeSha256": entry["recipeSha256"], "deliverySha256": entry["deliverySha256"]})
+            candidates.sort(key=lambda row: (row["status"] == "HISTORICAL_CANDIDATE", row["expiresAt"], row["entryId"]), reverse=True)
+            history = candidates[:8]
+            for candidate in history:
+                if candidate["status"] == "HISTORICAL_CANDIDATE":
+                    expiry = datetime.fromisoformat(candidate["expiresAt"])
+                    bound = expiry if bound is None else min(bound, expiry)
+            results.append({"target": target, "history": history, "omittedHistory": max(0, len(candidates) - 8),
+                            "status": "CHECK_REQUIRED" if candidates else "NO_LOCAL_OBSERVATION"})
+        budget.remaining()
+        if bound is None or datetime.now(timezone.utc) < bound:
+            break
     return {"ok": True, "status": "PREVENTIVE_REPORT", "authority": "HOST_LOCAL_ADVISORY_ONLY",
             "sourceSnapshotKey": source, "lockSha256": lock, "inventoryDigest": proposal["inventoryDigest"],
             "results": results, "privateKnowledge": private, "omittedPrivateQueries": max(0, len(private_targets) - 32),
