@@ -153,11 +153,6 @@ assert.equal(get('is-number')('no'), false);
     assert not (out / "registry-denied").exists()
     state, digest, comparison = compare("approved", plan)
     alternatives = comparison["alternatives"]
-    assert all(row["verdict"] == "LOCK_ADMISSIBLE" and row["runtime"] == "NOT_RUN" for row in alternatives.values()), comparison
-    assert alternatives["override"]["overrideProof"]["kind"] == "SCOPED_LEAF_OVERRIDE_PROOF"
-    assert alternatives["override"]["physicalResolverBaseline"] == "CANDIDATE_SELF"
-    assert alternatives["parent"]["physicalResolverBaseline"] == "ORIGINAL_PREIMAGE"
-    assert all(row["target"]["bindings"][0]["version"] == "1.2.8" for row in alternatives.values())
     _state, _digest, refused = compare("policy-and-peer-control", {
         **plan, "alternatives": {"parent": [parent], "override": {"version": "1.2.8"}, "cohort": [parent, peers[-1]]}})
     assert refused["alternatives"]["override"]["conflict"]["code"] == "TRANSITIVE_OVERRIDE_POLICY_REQUIRED", refused
@@ -170,13 +165,21 @@ assert.equal(get('is-number')('no'), false);
                    "verify", receipt[0], "--kind", kind, "--expected-plan-sha256", receipt[1], "--cache", cache,
                    "--approve", approval or receipt[2]["alternatives"][kind]["approvalSha256"], expected=expected)
 
-    denied = verify("override", (state, digest, comparison), approval="0" * 64, expected=1)
+    denied = verify("parent", (state, digest, comparison), approval="0" * 64, expected=1)
     assert denied["error"]["code"] == "TRANSITIVE_CANDIDATE_APPROVAL_MISMATCH"
     failure = compare("app-failure", {**plan, "checks": [*checks, 'node -e "process.exit(17)"']})
     (project / "unrelated.txt").write_bytes(b"operator edit after capture\n")
     operator_state = hashes(project)
     verified = {}
-    for kind in ("parent", "override", "cohort"):
+    for kind in ("parent", "cohort", "override"):
+        row = alternatives[kind]
+        if row["verdict"] != "LOCK_ADMISSIBLE":
+            continue
+        assert row["runtime"] == "NOT_RUN"
+        assert row["target"]["bindings"][0]["version"] == "1.2.8"
+        assert row["physicalResolverBaseline"] == ("CANDIDATE_SELF" if kind == "override" else "ORIGINAL_PREIMAGE")
+        if kind == "override":
+            assert row["overrideProof"]["kind"] == "SCOPED_LEAF_OVERRIDE_PROOF"
         result = verify(kind, (state, digest, comparison))
         receipt = result["verification"]
         assert result["authority"] == "ISOLATED_CHECKED_SOURCE"
@@ -193,6 +196,7 @@ assert.equal(get('is-number')('no'), false);
                 "--expected-plan-sha256", failure[1])
     assert proof["status"] == "TRANSITIVE_EXACT_PREIMAGE_COPIED" and hashes(recovered) == original
     assert hashes(project) == operator_state
+    assert set(verified) == {"parent", "cohort", "override"}, comparison
     (out / "report.json").write_bytes(dump({"status": "P03_FIXTURE_PASS", "alternatives": alternatives,
                                             "verificationReceipts": verified, "peerConflict": peer_conflict,
                                             "recovery": proof, "scope": "EXACT_SELECTED_INSTANCE_ONLY"}))

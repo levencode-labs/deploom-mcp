@@ -58,6 +58,8 @@ jobs:
             ${{ runner.temp }}/p03/*/comparison.json
             ${{ runner.temp }}/p03/*/*/override-resolution.json
             ${{ runner.temp }}/p03/*/*/override-npm/npm.log
+            ${{ runner.temp }}/p03/*/*/override-*/resolution.json
+            ${{ runner.temp }}/p03/*/*/override-*/npm.log
             ${{ runner.temp }}/p03/*/*/execution.json
             ${{ runner.temp }}/p03/*/*/verification.json
             ${{ runner.temp }}/p03/*/*/resolver/receipt.json

@@ -235,7 +235,7 @@ def _native(base, plan, changes, directory, cache, budget):
     )
 
 
-def _npm_lock(project, directory, cache, budget):
+def _npm_lock(project, directory, cache, budget, *, standalone=False):
     from verification_process_supervisor import run_supervised
     from workspace_npm_preflight import WORKSPACE_NPM_POLICY, _workspace_npm_command, isolated_workspace_npm_environment
     import os
@@ -244,7 +244,11 @@ def _npm_lock(project, directory, cache, budget):
     files = [directory / (key + ".npmrc") for key in ("user", "global")]
     for path in files:
         path.touch(exist_ok=False)
-    argv = [node, npm, "install", "--package-lock-only", *WORKSPACE_NPM_POLICY, "--registry", _REGISTRY,
+    policy = WORKSPACE_NPM_POLICY
+    if standalone:
+        policy = tuple(flag for flag in policy if flag not in {"--workspaces=true", "--include-workspace-root=true"})
+        policy = (*policy, "--workspaces=false")
+    argv = [node, npm, "install", "--package-lock-only", *policy, "--registry", _REGISTRY,
             "--cache", str(cache), "--userconfig", str(files[0]), "--globalconfig", str(files[1])]
     result = run_supervised(argv, project, timeout_seconds=budget.remaining(),
                             progress_label="P03 npm lock", base_env=isolated_workspace_npm_environment(os.environ))
@@ -343,6 +347,51 @@ def _override_proof(base, trial, before, after, plan, budget):
             "policy": request["policy"]}
 
 
+def _reauthor_leaf(trial, original, plan, path, cache, budget):
+    from workspace_npm_lock_delta import _edges
+
+    advisory, version = plan["advisory"], plan["alternatives"]["override"]["version"]
+    name, affected = advisory["dependency"], advisory["affectedPath"]
+    old = original[2][affected]
+    _need(old.get("version") != version and not old.get("link") and not _edges(original[2], affected),
+          "TRANSITIVE_OVERRIDE_REAUTHOR_NONLEAF")
+    author = path / "override-leaf"
+    author.mkdir()
+    leaf = author / "project"
+    leaf.mkdir()
+    manifest = {"name": "deploom-transitive-leaf", "version": "0.0.0", "private": True,
+                "dependencies": {name: version}}
+    (leaf / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+    result = _npm_lock(leaf, author, cache, budget, standalone=True)
+    _publish(author / "resolution.json", result)
+    _need(result["exitCode"] == 0, result["code"])
+    authored_lock = _read(leaf / "package-lock.json", leaf)
+    packages = _json(authored_lock)["packages"]
+    slot = "node_modules/" + name
+    _need(set(packages) == {"", slot}, "TRANSITIVE_OVERRIDE_REAUTHOR_NONLEAF")
+    authored = packages[slot]
+    artifact_url = f"{_REGISTRY}/{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz"
+    _need(authored["version"] == version and authored["resolved"] == artifact_url
+          and re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", authored["integrity"])
+          and set(authored) <= {"name", "version", "resolved", "integrity", "license", "bin", "engines", "funding"}
+          and not _edges(packages, slot) and authored.get("name", name) == name,
+          "TRANSITIVE_OVERRIDE_REAUTHOR_ARTIFACT_UNPROVEN")
+    # Seed only npm-authored package metadata in the original slot, then let npm
+    # normalize the workspace again. All normal original-to-candidate gates follow.
+    candidate = _json(original[4])
+    placement = {key: old[key] for key in ("dev", "optional", "devOptional", "peer") if key in old}
+    candidate["packages"][affected] = {**authored, **placement}
+    raw = (json.dumps(candidate, indent=2) + "\n").encode("utf-8")
+    _write_exact_files(trial, [("package-lock.json", raw)])
+    normalize = path / "override-normalize"
+    normalize.mkdir()
+    normalization = _npm_lock(trial, normalize, cache, budget)
+    _publish(normalize / "resolution.json", normalization)
+    _need(normalization["exitCode"] == 0, normalization["code"])
+    return {"kind": "NPM_AUTHORED_SAME_SLOT_LEAF", "path": affected,
+            "authoredLockSha256": _sha(authored_lock), "seededLockSha256": _sha(raw)}
+
+
 def _override(base, trial, original, plan, path, cache, budget):
     from workspace_npm_transitive_override import propose_npm_transitive_overrides
 
@@ -368,7 +417,14 @@ def _override(base, trial, original, plan, path, cache, budget):
     _publish(path / "override-resolution.json", result)
     _need(result["exitCode"] == 0, result["code"])
     candidate = _inputs(trial, plan)
-    return _override_proof(base, trial, original, candidate, plan, budget)
+    try:
+        return _override_proof(base, trial, original, candidate, plan, budget), None
+    except GoalContractError as exc:
+        if exc.code != "OVERRIDE_TARGET_BINDING_MISMATCH" or _json(candidate[4]) != _json(original[4]):
+            raise
+    reauthor = _reauthor_leaf(trial, original, plan, path, cache, budget)
+    candidate = _inputs(trial, plan)
+    return _override_proof(base, trial, original, candidate, plan, budget), reauthor
 
 
 def _copy(source, output, expected, budget):
@@ -403,7 +459,8 @@ def _row(kind, root, base, original, plan, cache, budget):
     path.mkdir()
     trial = _copy(base, path / "project", plan["sourceSnapshotKey"], budget)
     changes = [] if kind == "override" else plan["alternatives"][kind]
-    proof = _override(base, trial, original, plan, path, cache, budget) if kind == "override" else None
+    proof, reauthor = (_override(base, trial, original, plan, path, cache, budget)
+                       if kind == "override" else (None, None))
     start = _inputs(trial, plan) if proof else original
     native = _native(start, plan, changes, path / "native", cache, budget)
     if native["status"] != "RESOLUTION_PASSED":
@@ -434,7 +491,7 @@ def _row(kind, root, base, original, plan, cache, budget):
             "physicalResolverBaseline": "CANDIDATE_SELF" if proof else "ORIGINAL_PREIMAGE",
             "resolverIdentitySha256": plan_of_install["resolverIdentitySha256"],
             "changedManifestOwners": sorted(owner for owner, raw in candidate[3].items() if raw != original[3][owner]),
-            "lockDelta": delta, "target": evidence, "overrideProof": proof}
+            "lockDelta": delta, "target": evidence, "overrideProof": proof, "overrideReauthor": reauthor}
 
 
 def _resolver(path):
