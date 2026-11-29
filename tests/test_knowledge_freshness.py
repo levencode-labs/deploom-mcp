@@ -201,6 +201,54 @@ class FreshnessTests(unittest.TestCase):
             life.DOMAIN + sha256(self.fixture.resources[url]).digest())
         self.assertFalse(v2.refresh(self.root, self.fetch))
 
+    def test_v2_freshness_rejects_untrusted_signer_and_keeps_prior_edition(self):
+        self.edition(71)
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.edition(72)
+        untrusted = fixtures.Ed25519PrivateKey.generate()
+        publish(self.fixture.resources, v2.BASE, untrusted)
+        payload = self.fixture.resources[v2.BASE + "freshness.json"]
+        untrusted.public_key().verify(self.fixture.resources[v2.BASE + "freshness.sig"],
+                                      life.DOMAIN + sha256(payload).digest())
+        self.assertFalse(v2.refresh(self.root, self.fetch))
+        old = v2.lookup(self.root, *POSITIONAL)
+        self.assertEqual("found", old["status"])
+        self.assertEqual(71, cache_status.knowledge_status(self.root)["revision"])
+
+        self.publish()
+        self.assertEqual(payload, self.fixture.resources[v2.BASE + "freshness.json"])
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        current = v2.lookup(self.root, *POSITIONAL)
+        self.assertEqual("found", current["status"])
+        self.assertEqual(72, cache_status.knowledge_status(self.root)["revision"])
+
+    def test_v3_freshness_rejects_untrusted_signer_and_keeps_prior_edition(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        scoped._edition(72)
+        untrusted = fixtures.Ed25519PrivateKey.generate()
+        publish(scoped.resources, scoped.v3.BASE, untrusted)
+        payload = scoped.resources[scoped.v3.BASE + "freshness.json"]
+        untrusted.public_key().verify(scoped.resources[scoped.v3.BASE + "freshness.sig"],
+                                      life.DOMAIN + sha256(payload).digest())
+        self.assertFalse(scoped.v3.refresh(root, scoped.fetch))
+        old = scoped.v3.lookup(root, *POSITIONAL)
+        self.assertEqual("found", old["status"])
+        self.assertEqual(71, cache_status.knowledge_status(root, scoped=True)["revision"])
+
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertEqual(payload, scoped.resources[scoped.v3.BASE + "freshness.json"])
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        current = scoped.v3.lookup(root, *POSITIONAL)
+        self.assertEqual("found", current["status"])
+        self.assertEqual(72, cache_status.knowledge_status(root, scoped=True)["revision"])
+
     def test_pre_floor_acceptance_remembers_required_window(self):
         self.edition(69)
         self.publish()
