@@ -41,7 +41,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from deploom_mcp.host_evidence_policy import external_network_evidence_disabled
+from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, private_scopes
 from deploom_mcp.process_runner import ProcessRun, run_process, run_process_async
 from deploom_mcp.decisions import (
     MAX_DRAFT_CANDIDATES, enrich_decisions, normalize_decision_contract,
@@ -662,8 +662,8 @@ def _exec_env(policy: BlueprintPolicy, run_id: str, workspace_id: str, project_i
         if os.environ.get("DEPLOOM_MCP_PUBLIC_ADVISORY_FALLBACK") == "1":
             env["DEPLOOM_DRAFT_PUBLIC_ADVISORY_FALLBACK"] = "1"
         env["DEPLOOM_DRAFT_PUBLIC_NAMES"] = os.environ.get("DEPLOOM_MCP_PUBLIC_NAMES", "")
-    if scopes := os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES"):
-        env["DEPLOOM_DRAFT_PRIVATE_SCOPES"] = scopes
+    if scopes := private_scopes():
+        env["DEPLOOM_DRAFT_PRIVATE_SCOPES"] = ",".join(sorted(scopes))
         from deploom_mcp.planning_registry import private_metadata_registry
         if private_registry := private_metadata_registry(options.registry):
             env["DEPLOOM_DRAFT_PRIVATE_METADATA_REGISTRY"] = private_registry
@@ -674,7 +674,7 @@ def _exec_env(policy: BlueprintPolicy, run_id: str, workspace_id: str, project_i
             env["DEPLOOM_DRAFT_REGISTRY_ADVISORY_SOURCE"] = approved_registry
             corporate = os.environ.get("DEPLOOM_MCP_CORPORATE_ADVISORY_SOURCE")
             if offline and corporate and corporate.rstrip("/") == approved_registry.rstrip("/"):
-                from deploom_mcp.planning_registry import is_corporate_registry_url
+                from deploom_mcp.dependency_audit import is_corporate_registry_url
                 if is_corporate_registry_url(corporate):
                     env["DEPLOOM_DRAFT_CORPORATE_ADVISORY_SOURCE"] = corporate
     env["DEPLOOM_MODE"] = "draft"
