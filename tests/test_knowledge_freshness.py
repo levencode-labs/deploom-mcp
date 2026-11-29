@@ -58,6 +58,60 @@ class FreshnessTests(unittest.TestCase):
         self.assertTrue(v2.refresh(self.root, self.fetch))
         self.assertEqual("FRESH", cache_status.knowledge_status(self.root)["freshness"])
 
+    def test_expiry_during_sqlite_activation_rolls_back_complete_edition(self):
+        self.edition(70)
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.edition(71)
+        self.publish()
+        connect = sqlite3.connect
+        writes = []
+
+        def expires_during_write(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            def notice(statement):
+                if statement.startswith("INSERT INTO shard"):
+                    writes.append(statement)
+                    self.clock.return_value = NOW + life.AGE
+            db.set_trace_callback(notice)
+            return db
+
+        with patch.object(v2.sqlite3, "connect", side_effect=expires_during_write):
+            self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(cache_status.knowledge_status(self.root)["revision"], 70)
+
+    def test_expiry_waiting_for_reader_leaves_older_edition_usable(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        self.edition(70)
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.edition(71)
+        self.publish()
+        trying_write = Event()
+        connect = sqlite3.connect
+
+        def watched_connection(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            def trace(statement):
+                if statement in ("BEGIN EXCLUSIVE", "COMMIT"):
+                    trying_write.set()
+            db.set_trace_callback(trace)
+            return db
+
+        with closing(connect(self.root / v2.DB)) as reader, ThreadPoolExecutor(max_workers=1) as pool:
+            reader.execute("BEGIN")
+            reader.execute("SELECT COUNT(*) FROM shard").fetchone()
+            with patch.object(v2.sqlite3, "connect", side_effect=watched_connection):
+                future = pool.submit(v2.refresh, self.root, self.fetch)
+                try:
+                    self.assertTrue(trying_write.wait(5))
+                    self.clock.return_value = NOW + life.AGE
+                finally:
+                    reader.rollback()
+                self.assertFalse(future.result(timeout=8))
+        self.assertEqual(cache_status.knowledge_status(self.root)["revision"], 70)
+
     def test_network_failure_cannot_make_a_window_unbounded(self):
         def offline_fetch(url, limit):
             if url.endswith("freshness.json"):
