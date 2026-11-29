@@ -180,6 +180,8 @@ jobs:
 
       - name: Verify the npm workspace campaign with the installed wheel
         run: python scripts/smoke_workspace_campaign.py --out "${{ runner.temp }}/workspace-campaign-smoke" --cache "${{ runner.temp }}/react-workspace-smoke/cache"
+      - name: Search the bounded workspace graph and replay each approved edge
+        run: python scripts/smoke_workspace_path.py --out "${{ runner.temp }}/workspace-path-smoke" --cache "${{ runner.temp }}/react-workspace-smoke/cache"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
@@ -192,6 +194,10 @@ jobs:
             ${{ runner.temp }}/workspace-campaign-smoke/*.txt
             ${{ runner.temp }}/workspace-campaign-smoke/*/attempts/*/verification.json
             ${{ runner.temp }}/workspace-campaign-smoke/*/attempts/*/delivery/receipt.json
+            ${{ runner.temp }}/workspace-path-smoke/report.json
+            ${{ runner.temp }}/workspace-path-smoke/*.txt
+            ${{ runner.temp }}/workspace-path-smoke/campaign/attempts/*/verification.json
+            ${{ runner.temp }}/workspace-path-smoke/campaign/attempts/*/delivery/receipt.json
           if-no-files-found: error
 
   native-macos-ownership:

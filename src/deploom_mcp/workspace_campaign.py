@@ -294,7 +294,7 @@ def _cache(args, root, state):
     return cache
 
 
-def _native_resolver(base, attempt, state, cohort, cache, budget):
+def _resolve_cohort(base, artifacts, plan, cohort, cache, budget):
     from resolution_inventory import npm_lock_resolved_instance
     from workspace_npm_obligations import supported_workspace_npmrc
     from workspace_npm_preflight import run_workspace_npm_preflight
@@ -321,12 +321,16 @@ def _native_resolver(base, attempt, state, cohort, cache, budget):
         return manifests, inputs["package-lock.json"], assignment, frozenset(changes), configs.get(".npmrc")
 
     manifests, lock, assignment, mutable, config = observe_npm_workspace(base, plan_snapshot=preflight)
-    plan = state["plan"]
-    result = run_workspace_npm_preflight(
-        manifests, lock, assignment, mutable, artifacts=attempt / "native", cache=cache,
+    return run_workspace_npm_preflight(
+        manifests, lock, assignment, mutable, artifacts=artifacts, cache=cache,
         registry=plan["registry"], timeout_seconds=max(1, min(60, int(budget.remaining()))),
         immutable_instances=frozenset(plan.get("immutableInstances", [])), root_npmrc=config,
     )
+
+
+
+def _native_resolver(base, attempt, state, cohort, cache, budget):
+    result = _resolve_cohort(base, attempt / "native", state["plan"], cohort, cache, budget)
     _require(result["status"] == "RESOLUTION_PASSED", result["code"])
     directory = _plain_under(Path(result["workspace"]), attempt / "native")
     directory.rename(attempt / "resolver")
