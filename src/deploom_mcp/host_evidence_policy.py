@@ -31,9 +31,12 @@ def _scope_normalizer():
     module = module_from_spec(spec)
     try:
         spec.loader.exec_module(module)
-    except (ImportError, OSError) as exc:
+    except (ImportError, OSError, SyntaxError) as exc:
         raise ValueError("Packaged private-scope policy unavailable") from exc
-    return module.normalize_private_scopes
+    normalize = getattr(module, "normalize_private_scopes", None)
+    if not callable(normalize):
+        raise ValueError("Packaged private-scope policy unavailable")
+    return normalize
 
 
 def private_scopes() -> frozenset[str]:
@@ -42,7 +45,7 @@ def private_scopes() -> frozenset[str]:
 
 
 def private_package(package: str) -> bool:
-    """Host-declared private scopes take precedence over public-name matches."""
+    """Restrict possible private packages when the host policy cannot be read."""
     try:
         return package.partition("/")[0].lower() in private_scopes()
     except ValueError:
