@@ -55,6 +55,15 @@ jobs:
           python -m pip install build setuptools wheel
           python -m build --no-isolation
           python scripts/smoke_wheel.py
+      - name: Retain the exact installed candidate wheel and its source archive
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installed-candidate-distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
       - name: Retain installed Stage C user-path receipt
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

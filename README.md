@@ -23,7 +23,7 @@ The published wheel bundles the **exact pinned [Deploom Core](https://github.com
 
 When the scope is right, ask the agent to apply the agreed blueprint in your branch, verify the installation and peer dependencies, and run the project's usual checks. Review the manifest and lockfile diff, the installed version and the check results. Optionally ask for a vulnerability audit with unknown coverage called out.
 
-The published MCP 0.2.34 wheel contains Core 0.1.22 and Skill contract 2.0.33. Stage C tools and installed diagnostics described in this checkout require a later release.
+MCP 0.2.35 packages Core 0.1.23, Stage C tools, installed diagnostics and Skill contract 2.0.33. Use the 0.2.35 installation examples once its wheel appears on the Releases page. The earlier MCP 0.2.34 wheel bundles Core 0.1.22.
 
 ## What you get
 

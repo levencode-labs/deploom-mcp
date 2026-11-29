@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "4e0545b36b4b274f8c8840569f5610f0a0d8744d3d256259a14e3502911333e0",
+    "contentSha256": "3513aea8bb755b7de3ae02a5fa172a3ec2050621770551d9a56d8fecb817f007",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -90,7 +90,7 @@
       "lockfile_preflight.py": "b13ee58c00905c27223062e872f0c3219239b76249a19b3ea6c15e1fd1238924",
       "manual_dependency_audit.py": "9af2fbdd50f9998fd89ce5459a2a41c9b0521960e5963b00da9c40e5955a3bb2",
       "materialization_retention.py": "9e4c37f073de700ef4a0d0fe2a5225a3b71b7e3e814c1fd48ab59189af5f6abf",
-      "materialized_workspace_verifier.py": "b16bd5e07c7dd6e77d1eefb20ffd41714f499f611875337e122c1e9184eadba1",
+      "materialized_workspace_verifier.py": "3e51cc6673d732d5ed35a7b261c05d552bc9d75a9d4547cd801d5a6f4e7cef44",
       "migration_documents.py": "8f20583f19aa3bb09454ae3047866f301a50c4b7ab2f3fa8e8d64c0fdda25a19",
       "migration_research.py": "f95a8c7de05a867374f20582838ce7313504c8717b3d36ebf3bdebfd30b8c4d9",
       "migration_validation.py": "aa8cc3395c242a4d4f0f94affe5901fb36f0af7793fb829e696c97258294175b",
@@ -127,7 +127,7 @@
       "security_workspace_scope.py": "5bc4334bc00f4d50ac29c0d4fb4ae384a6e7d5d3072c6498d630d74ed818bd48",
       "settings.schema.json": "a71bb084d60536d438933f1c14e405630f5a1c6c387c0c06a571513cd1a5c681",
       "snapshot_compaction.py": "40255df39ab6c0c08d247f76f12e925d22c8c34eb5ca85ee4a5638c7f5a56a79",
-      "source_snapshot.py": "8cc6f7224fa9c66647dd5dea7165900013de11def73d5438dd0b682aee9b5fa5",
+      "source_snapshot.py": "c86e4ca888e2843f44253c70f289f7d568b5ecfd46d764b5b341d95b07b48b32",
       "source_snapshot_storage.py": "2f734c591f216d3264e3f854637503fef339537ce0be1898ec5ae2ae97249564",
       "standalone_build_outputs.py": "5f80d2afd2656884bf020bc4c2e44e9390bc68ba68208380cc4ea28d06b2d6c1",
       "storage_capacity.py": "10ecb74707b6fb2fc13c2dcfe06e312dcf85c7d89f3500c0e8e3bdaa98cb9403",
@@ -140,9 +140,11 @@
       "verification_experiment_registry.py": "ee7741da389a97b86320e9a13c559b5051f452b709bd8c9c56fd1cb5f53d758a",
       "verification_identity_diagnostics.py": "58da0339d91fe6735bab7ab731dfc8cc86ff85ed555f243fad8bcbc4c03d4ece",
       "verification_invocation.py": "166cdaa516e57db983c90c63466074e4f6178a1301ff400254551ab86a744478",
+      "verification_linux_owned_process.py": "72038cfb0d3d73b6c1efc7fb86cdc51d1034afbc75d7e454d0da15abd45600ae",
       "verification_linux_pid_namespace.py": "2c9c157b5ab8e3db208399925a6f33bac79306a7fc34efa1bf7b827f065c3486",
       "verification_observability.py": "d30ec27b23a68c6e9c329910640c4360d320786443f9f3ad040270b2000a2ba2",
-      "verification_process_supervisor.py": "1f89abe0b6307eddc56cd4e59ade4d73df35332e2441ea8f91afba71198478c6",
+      "verification_posix_wait.py": "07542a5c85016fa7f0fad04ff3beb194a99ab5238c600bc3ae49736a949e3f09",
+      "verification_process_supervisor.py": "1f33e4e874619250dc10d6674fb0cf8352786d9e7add84d5433c95550fa11f05",
       "verification_proof.py": "70aceea215391d4cfe79062047ef5beb356c1be1088ba92d895348df8b8961de",
       "verification_source_closure.py": "8103e069e8cd73d65be720f7223981fd3b0a221c4e7b0583ccc6f7176166ad6d",
       "verification_stage_checkpoint.py": "573121e8eb0b73c056224287fe27fd12c2861042420b1bb793d89a82e42ea926",
@@ -163,10 +165,10 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "7365cc3256653e7268bfbaee71be1f54a33c9a07",
-    "version": "0.1.22"
+    "revision": "ce9c95886b936c48373ae3e9dfb6f262accde947",
+    "version": "0.1.23"
   },
-  "mcpVersion": "0.2.34",
+  "mcpVersion": "0.2.35",
   "schemaSha256": "8f34bcc5005ee39c3d43131643216d6ce0ad5cdb1bc9f2447bcd55537481ae43",
   "schemaVersion": 1,
   "skill": {
