@@ -42,7 +42,6 @@ import json
 import math
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple, TypedDict
 from deploom_mcp.dependency_audit import AuditError
@@ -61,7 +60,7 @@ from deploom_mcp.blueprint import (
     BlueprintPolicy,
     generate_upgrade_blueprint,
     generate_upgrade_blueprint_async,
-    resolve_output_outside,
+    resolve_output_outside, temporary_output_roots,
 )
 from deploom_mcp.decisions import (
     MAX_DRAFT_CANDIDATES, OBJECTIVES, decision_evidence, normalize_decision_contract,
@@ -170,15 +169,12 @@ def _state_dir() -> Path:
     return Path.home() / ".deploom-mcp"
 
 
-def _ensure_state_dir() -> Path:
-    state = _state_dir()
-    try:
-        state.mkdir(parents=True, exist_ok=True)
-        return state
-    except OSError:  # pragma: no cover - permission-dependent fallback
-        if server.pilot_project is not None:
-            raise
-        return Path(tempfile.gettempdir()) / "deploom-mcp"
+def _state_candidates(primary):
+    yield primary
+    if server.pilot_project is not None:
+        return
+    for candidate in temporary_output_roots():
+        yield candidate / "deploom-mcp"
 
 
 def _error(code: str, message: str, detail: Optional[Any] = None) -> Dict[str, Any]:
@@ -337,21 +333,29 @@ def _build_request(
             )
         out = str(candidate)
 
-    # All overlap validation passed: only now create managed directories (and
-    # resolve the permission fallback), so a rejected request writes nothing.
-    try:
-        state = _ensure_state_dir()
-    except OSError:
-        return _error("state-unavailable", "Could not access the configured pilot state directory"), None
-
-    if out is None:
-        out = str(state / "artifacts" / f"run-{os.urandom(6).hex()}")
-
-    cache_dir = state / "registry-metadata-cache"
-    try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-    except OSError:  # pragma: no cover - fall back to an uncached cold run
-        cache_dir = None
+    for selected in _state_candidates(state):
+        cache_dir = selected / "registry-metadata-cache"
+        if resolve_output_outside(purl, selected) is None or resolve_output_outside(purl, cache_dir) is None:
+            return _error("state-inside-project", "Managed state or registry cache overlaps the analysed project"), None
+        candidate = Path(out) if out else selected / "artifacts" / f"run-{os.urandom(6).hex()}"
+        if resolve_output_outside(purl, candidate) is None:
+            return _error("output-inside-project", "Managed output overlaps the analysed project"), None
+        try:
+            selected.mkdir(parents=True, exist_ok=True)
+            if out is None:
+                candidate.mkdir(parents=True, exist_ok=False)
+        except OSError:
+            continue
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            if selected != state:
+                continue
+            cache_dir = None
+        out = str(candidate)
+        break
+    else:
+        return _error("state-unavailable", "Could not create an isolated state directory"), None
 
     options = BlueprintOptions(
         registry=registry,

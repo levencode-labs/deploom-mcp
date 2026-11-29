@@ -26,6 +26,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -174,6 +175,14 @@ class MandatoryPlanAndContractTests(_FakeEnv):
 
 
 class FilesystemIsolationTests(_FakeEnv):
+    def test_managed_temp_inside_project_is_refused_before_a_write_probe(self) -> None:
+        proj = _make_project(self._tmp)
+        with patch.object(tempfile, "tempdir", None), patch.dict(os.environ, {"TMPDIR": str(proj)}), patch.object(
+                tempfile, "_get_default_tempdir", side_effect=AssertionError("unexpected temp write probe")):
+            result = self._generate(proj, options=BlueprintOptions(generator_path=str(FAKE_GENERATOR)))
+        self.assertEqual(result.error["code"], "output-inside-project")
+        self.assertEqual(sorted(path.name for path in proj.iterdir()), ["package-lock.json", "package.json"])
+
     def test_output_dir_inside_project_is_rejected_by_boundary(self) -> None:
         proj = _make_project(self._tmp)
         result = self._generate(
@@ -195,6 +204,8 @@ class FilesystemIsolationTests(_FakeEnv):
         )
         self.assertFalse(result.ok)
         self.assertEqual(result.error["code"], "output-inside-project")
+
+        self.assertFalse((self._tmp / "out").exists())
 
     def test_each_run_gets_its_own_run_directory(self) -> None:
         proj = _make_project(self._tmp)

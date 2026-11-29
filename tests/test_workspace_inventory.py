@@ -2,10 +2,13 @@
 import asyncio
 import copy
 import hashlib
+import io
 import json
 import os
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -357,6 +360,71 @@ class WorkspaceInventoryTests(unittest.TestCase):
             wire = asyncio.run(plan_workspace_snapshot_v1(str(self.root), snapshot))
             self.assertTrue(wire["ok"])
             self.assertEqual(worker.call_args.kwargs["timeout"], 75)
+
+    def test_workspace_tool_protects_a_private_package_discovered_from_member_inputs(self):
+        from requests import Response, Session
+        from deploom_mcp.distribution import resolve_core_dir
+        from deploom_mcp.process_runner import ProcessRun
+
+        package = "@company/synthetic-held"
+        member = self.manifests["packages/a/package.json"]
+        member["dependencies"] = {package: "^1.0.0"}
+        manifest = self.manifests["package.json"]
+        manifest["devDependencies"].clear()
+        self.manifests["packages/b/package.json"]["dependencies"].clear()
+        self.manifests["packages/b/package.json"]["peerDependencies"].clear()
+        self.lock["packages"].update({
+            "": manifest, "packages/a": member, "packages/b": self.manifests["packages/b/package.json"],
+            "node_modules/" + package: {"version": "1.0.0"},
+        })
+        self.save()
+        request = {
+            "inventoryDigest": observe_npm_workspace(self.root)["inventoryDigest"],
+            "mutable": [], "environment": {}, "topology": None, "policy": {"targetLevel": "yellow"},
+        }
+
+        async def run_worker(argv, *, env, **_options):
+            output = io.StringIO()
+            with (patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", argv[-4:]),
+                  redirect_stdout(output)):
+                code = workspace_inventory.main()
+            return ProcessRun(code, output.getvalue(), "")
+
+        with patch.object(sys, "path", [str(resolve_core_dir()), *sys.path]):
+            import workspace_npm_preflight
+            for registry, private_scope, approved in (
+                ("https://registry.npmjs.org", " Other, CoMpAnY ", False),
+                ("https://mirror.example.test/npm", "company", True),
+                ("https://mirror.example.test/npm", "company,@@bad", True),
+            ):
+                env = {"DEPLOOM_MCP_PRIVATE_SCOPES": private_scope, "DEPLOOM_WORKSPACE_POLICY_REGISTRY": registry}
+                if approved:
+                    env.update(DEPLOOM_MCP_DISABLE_EXTERNAL_EVIDENCE="1", DEPLOOM_MCP_ALLOWED_PROJECT_REGISTRY=registry)
+                response = Response()
+                response.status_code = 404
+                with (self.subTest(registry=registry, scope=private_scope), patch.dict(os.environ, env, clear=True),
+                      patch.object(workspace_npm_preflight, "observe_workspace_peer_overrides", return_value={}),
+                      patch.object(Session, "get", return_value=response) as dispatch,
+                      patch("deploom_mcp.workspace_tools.run_process_async", side_effect=run_worker) as spawn):
+                    pending = plan_workspace_snapshot_v1(str(self.root), {**request, "registry": registry})
+                    with self.assertRaises(StopIteration) as completed:
+                        pending.send(None)
+                    result = completed.exception.value
+
+                if "@@bad" in private_scope:
+                    self.assertEqual("INVALID_PRIVATE_SCOPES", result["error"]["code"])
+                    spawn.assert_not_called()
+                    dispatch.assert_not_called()
+                else:
+                    self.assertEqual("UNKNOWN", result["plan"]["status"], result)
+                    spawn.assert_awaited_once()
+                    if approved:
+                        dispatch.assert_called_once()
+                        self.assertEqual(registry + "/@company%2Fsynthetic-held", dispatch.call_args.args[0])
+                        self.assertFalse(dispatch.call_args.kwargs["allow_redirects"])
+                    else:
+                        self.assertEqual("WORKSPACE_METADATA_PREFETCH_UNAVAILABLE", result["plan"]["reason"])
+                        dispatch.assert_not_called()
 
     def test_workspace_request_registry_rejects_unsafe_destinations(self):
         for registry in (None, "http://mirror.example.invalid/npm", "https://mirror.example.invalid/npm?x=1"):

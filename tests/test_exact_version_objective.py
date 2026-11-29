@@ -35,9 +35,7 @@ class ExactObjectiveBoundaryTests(unittest.TestCase):
             "exact_targets":{"sample-lib":"2.3.0"},
         }
         default.update(overrides)
-        with patch("deploom_mcp.server._state_dir",return_value=self.base/"state"),patch(
-            "deploom_mcp.server._ensure_state_dir",
-            side_effect=lambda: (self.base/"state").mkdir(exist_ok=True) or self.base/"state"):
+        with patch("deploom_mcp.server._state_dir",return_value=self.base/"state"):
             return _build_request(**default)
 
     def test_core_subprocess_receives_exact_v2_semantic_intent(self):

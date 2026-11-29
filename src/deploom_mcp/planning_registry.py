@@ -4,14 +4,13 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import yaml
 from semantic_version import NpmSpec
 
-from deploom_mcp.dependency_audit import AuditError, checked_registry
+from deploom_mcp.dependency_audit import AuditError, checked_registry, is_corporate_registry_url
 from deploom_mcp.goal_contract import GoalContractError
-from deploom_mcp.host_evidence_policy import external_network_evidence_disabled
+from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, private_scopes
 from deploom_mcp.workspace_inventory import SECTIONS, _read, _read_bytes
 
 _PUBLIC = {"https://registry.npmjs.org", "https://registry.yarnpkg.com"}
@@ -25,18 +24,6 @@ def _url(value: str | None) -> str | None:
     return result
 
 
-def is_corporate_registry_url(value: str) -> bool:
-    try:
-        parsed = urlsplit(_url(value))
-    except (AuditError, ValueError):
-        return False
-    host = (parsed.hostname or "").lower().rstrip(".")
-    return (parsed.scheme == "https" and bool(host) and host.isascii()
-            and not any(part in {".", ".."} for part in parsed.path.split("/"))
-            and not any(host == domain or host.endswith("." + domain)
-                        for domain in ("npmjs.org", "npmjs.com", "yarnpkg.com")))
-
-
 def private_metadata_registry(selected: str | None) -> str | None:
     approved = os.environ.get("DEPLOOM_MCP_ALLOWED_PROJECT_REGISTRY", "").rstrip("/")
     if (selected and selected.rstrip("/") == approved and is_corporate_registry_url(approved)
@@ -46,7 +33,10 @@ def private_metadata_registry(selected: str | None) -> str | None:
 
 
 def _guard_private_declarations(project: Path, selected: str | None) -> None:
-    scopes = {item.strip() for item in os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES", "").split(",") if item.strip()}
+    try:
+        scopes = private_scopes()
+    except ValueError as exc:
+        raise AuditError("invalid-private-scopes", str(exc)) from None
     if not scopes or private_metadata_registry(selected):
         return
     try:
@@ -60,14 +50,23 @@ def _guard_private_declarations(project: Path, selected: str | None) -> None:
         if not isinstance(declarations, dict):
             continue
         for name, spec in declarations.items():
-            if name.split("/", 1)[0] not in scopes or not isinstance(spec, str) or not spec.strip():
+            if not isinstance(spec, str) or not spec.strip():
+                continue
+            spec = spec.strip()
+            if spec.startswith("npm:"):
+                alias = spec.removeprefix("npm:")
+                identity = alias.partition("/")[0] if alias.startswith("@") else alias.partition("@")[0]
+                if identity.lower() in scopes:
+                    raise AuditError("private-metadata-registry-required",
+                                     "Private dependency metadata requires the host-approved corporate HTTPS registry")
+            if name.partition("/")[0].lower() not in scopes:
                 continue
             # An ordinary semver selector or dist-tag triggers a packument read.
             # Core also guards the actual fetch, including newly discovered peer names.
             try:
-                NpmSpec(spec.strip())
+                NpmSpec(spec)
             except ValueError:
-                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", spec.strip()):
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]*", spec):
                     continue
             raise AuditError("private-metadata-registry-required",
                              "Private dependency metadata requires restricted mode and the host-approved corporate HTTPS registry")
