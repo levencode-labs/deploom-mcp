@@ -1,6 +1,7 @@
 """Read a saved flat Draft result and compare its current direct pairs locally."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -14,20 +15,22 @@ from deploom_mcp.distribution import resolve_core_dir
 from deploom_mcp.security_projection import project_current_security
 
 
+@contextmanager
 def historical_database(directory, result):
-    # sha256 identifies the gzip release. databaseSha256 identifies the installed SQLite bytes.
     snapshot = result["planningOptions"]["securitySnapshot"]
-    manifest = json.loads((directory / "active.json").read_bytes())
-    digest = manifest["sha256"]
-    if (snapshot.get("status") != "ready" or not re.fullmatch(r"[0-9a-f]{64}", digest)
-            or snapshot.get("sha256") != digest or manifest.get("ecosystem") != "npm"
-            or manifest.get("schema") != 1):
+    expected = snapshot.get("sha256")
+    if (snapshot.get("status") != "ready" or not isinstance(expected, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", expected)):
         raise ValueError("Snapshot edition differs from the ready edition recorded by this run")
-    path = directory.resolve() / (digest + ".sqlite")
-    with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != manifest.get("databaseSha256"):
-            raise ValueError("Unpacked snapshot digest mismatch or missing")
-    return path
+    sys.path.insert(0, str(resolve_core_dir()))
+    try:
+        from osv_offline import open_edition
+    finally:
+        sys.path.pop(0)
+    with open_edition(directory) as edition:
+        if not edition.error and edition.digest != expected:
+            raise ValueError("Snapshot edition differs from the ready edition recorded by this run")
+        yield edition
 
 
 def row_key(row):
@@ -59,13 +62,7 @@ def diagnose(result_path, *, snapshot_dir=None, inventory_path=None, focus=None)
     replayed = Counter()
     direct_pairs = set()
     focused = []
-    db = historical_database(snapshot_dir, result) if snapshot_dir is not None else None
-    if db is not None:
-        sys.path.insert(0, str(resolve_core_dir()))
-        try:
-            from osv_offline import assess_database
-        finally:
-            sys.path.pop(0)
+    legacy_replay = []
     for row in rows:
         name, version = row["package"], row["current"]
         pair = exact_pair(name, version)
@@ -95,14 +92,19 @@ def diagnose(result_path, *, snapshot_dir=None, inventory_path=None, focus=None)
         marked[marker] += 1
         recorded[reason] += 1
         entry = {"recordedReason": reason, "marker": marker}
-        if db is not None and reason == "LEGACY_REASON_NOT_RECORDED":
-            assessment = assess_database(db, name, [version], os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES", ""),
-                                         os.environ.get("DEPLOOM_MCP_PUBLIC_NAMES", ""))[version]
-            replay_reason = assessment.reason or ("ASSESSED_FINDINGS" if assessment.findings else "ASSESSED_ZERO")
-            replayed[replay_reason] += 1
-            entry["offlineReplay"] = replay_reason
+        if snapshot_dir is not None and reason == "LEGACY_REASON_NOT_RECORDED":
+            legacy_replay.append((name, version, entry))
         if name == focus:
             focused.append(entry)
+    if snapshot_dir is not None:
+        private_scopes = os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES", "")
+        public_names = os.environ.get("DEPLOOM_MCP_PUBLIC_NAMES", "")
+        with historical_database(snapshot_dir, result) as edition:
+            for name, version, entry in legacy_replay:
+                assessment = edition.assess_recorded(name, [version], private_scopes, public_names)[version]
+                reason = assessment.reason or ("ASSESSED_FINDINGS" if assessment.findings else "ASSESSED_ZERO")
+                replayed[reason] += 1
+                entry["offlineReplay"] = reason
     metadata = result["metadata"]
     report = {"runId": result["runId"], "scope": "current direct declarations",
               "reported": {k: metadata.get(k) for k in ("securityTotal", "securityKnown", "processed", "processedTotal")},
