@@ -68,6 +68,26 @@ class RecordedBatchTests(unittest.TestCase):
                         detail = lookup_evidence(root, **row["evidenceRequest"], record_id=card["recordId"])
                         self.assertEqual(card["title"], detail["knowledge"][0]["title"])
                         self.assertEqual(card["sourceCommit"], detail["knowledge"][0]["sourceCommit"])
+                from deploom_mcp import workspace_impact
+                selected = (("typescript", "5.9.2", "6.0.3"), ("prettier", "2.8.8", "3.0.0"),
+                            ("tailwindcss", "3.4.4", "4.3.3"), ("react-test-renderer", "18.3.1", "19.3.0"),
+                            ("jsdom", "26.1.0", "27.0.0"), ("vite", "7.3.6", "8.3.8"),
+                            ("vitest", "2.1.2", "5.0.0"), ("react-dom", "18.2.0", "18.3.1"))
+                transitions = [{"package": name, "fromVersion": before, "toVersion": after, "dependencyOwners": ["."]}
+                               for name, before, after in selected]
+                with patch.object(workspace_impact, "knowledge_directory", return_value=root):
+                    workspace_impact._transition_evidence(root, root, transitions, {}, "", "CACHE_ONLY")
+                summaries = []
+                for transition in transitions:
+                    evidence = transition["evidence"]["signedKnowledge"]
+                    for card in evidence["records"]:
+                        if card.get("detailLevel") == "summary":
+                            summaries.append(card)
+                            self.assertNotIn("conditions", card)
+                            self.assertEqual("UNKNOWN", card["recipientApplicability"])
+                            details = lookup_evidence(root, **evidence["evidenceRequest"], record_id=card["recordId"])
+                            self.assertEqual(card["sourceCommit"], details["knowledge"][0]["sourceCommit"])
+                self.assertTrue(summaries)
                 observed = {"status":"OBSERVED","manager":"yarn","inputDigest":"a" * 64}
                 with patch.object(batch, "project_observation", return_value=observed), \
                      patch("deploom_mcp.shared_records.directory", return_value=root):
