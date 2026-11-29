@@ -17,6 +17,7 @@ EXCLUDED={'node_modules','.git','.dependency-roadmap','.idea','.vs','.vscode','.
 _BUNDLED_PARSER=Path(__file__).with_name('resources')/'typescript'/'lib'/'typescript.js'
 _BUNDLED_PARSER_SHA256='569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39'
 _PARSER_VERSION='6.0.3'
+_PARSER_COUNTS = ('parseErrors', 'dynamicLoads', 'aliasLoads', 'dynamicConfigs', 'omittedObservations', 'omittedSymbols')
 
 def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE');project=Path(project);state=Path(state)
@@ -76,8 +77,12 @@ def _parse_files(payload, state, node, helper, parser, env, deadline):
         if observed.timed_out or observed.returncode:
             raise GoalContractError('USAGE_PARSER_INCOMPLETE')
         parsed = json.loads(observed.stdout)
-        if (parsed.get('parserVersion') != _PARSER_VERSION or parsed.get('sourceEvaluationPerformed') is not False
-                or parsed.get('projectImportsResolved') is not False):
+        if (not isinstance(parsed, dict) or parsed.get('parserVersion') != _PARSER_VERSION
+                or parsed.get('sourceEvaluationPerformed') is not False or parsed.get('projectImportsResolved') is not False
+                or not isinstance(parsed.get('observations'), list)
+                or any(type(parsed.get(name)) is not int or parsed[name] < 0 for name in _PARSER_COUNTS)
+                or any(not isinstance(row, dict) or not isinstance(row.get('path'), str)
+                       or not isinstance(row.get('package'), str) for row in parsed['observations'])):
             raise GoalContractError('USAGE_PARSER_PROTOCOL_INVALID')
         return parsed
     finally:
@@ -176,11 +181,27 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             payload = full_payload if len(batch) == len(files) else encoded({'packages': packages, 'files': batch})
             return _parse_files(payload, state, node, helper, parser, env, deadline)
 
-        parsed = parse(missing) if missing or not hits else syntax_cache.empty(_PARSER_VERSION)
-        combined = syntax_cache.combine(files, hits, parsed)
+        parsed = None
+        if missing or not hits:
+            try:
+                parsed = parse(missing)
+            except json.JSONDecodeError:
+                if not hits:
+                    raise
+            except GoalContractError as error:
+                if not hits or error.code not in {'USAGE_PARSER_INCOMPLETE', 'USAGE_PARSER_PROTOCOL_INVALID'}:
+                    raise
+        else:
+            parsed = syntax_cache.empty(_PARSER_VERSION)
+        combined = syntax_cache.combine(files, hits, parsed) if parsed is not None else None
         if combined is None:
+            # A partial parse can hit the transport cap before earlier cached
+            # files would have filled the observation limits in full order.
             combined = parse(files)
-            combined['parserReportedCpuSeconds'] = (parsed.get('parserReportedCpuSeconds') or 0) + (combined.get('parserReportedCpuSeconds') or 0)
+            if parsed is not None:
+                combined['parserReportedCpuSeconds'] = (
+                    (parsed.get('parserReportedCpuSeconds') or 0) + (combined.get('parserReportedCpuSeconds') or 0)
+                )
         parsed = combined
         if (digest(parser.read_bytes()) != expected or digest(helper.read_bytes()) != helper_digest
                 or (parser_started and _node_digest(node) != node_digest)):
@@ -198,7 +219,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         hashes = dict(identities)
         for row in parsed['observations']:
             row['beforeSha256'] = hashes[row['path']]
-        coverage.update(parseErrors=parsed['parseErrors'],dynamicLoads=parsed['dynamicLoads'],aliasLoads=parsed['aliasLoads'],dynamicConfigs=parsed['dynamicConfigs'],omittedObservations=parsed['omittedObservations'],omittedSymbols=parsed['omittedSymbols'])
+        coverage.update({name: parsed[name] for name in _PARSER_COUNTS})
         incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached','parseErrors','dynamicLoads','aliasLoads','dynamicConfigs','omittedObservations','omittedSymbols'])
         result.update(status='UNKNOWN' if incomplete else ('OBSERVED_SYNTAX_ONLY' if parsed['observations'] else 'NOT_OBSERVED_SCOPED'),
             reason='PARTIAL_OR_DYNAMIC_SCOPE' if incomplete else 'DECLARED_JS_TS_SYNTAX_SCOPE_ONLY',sourceIdentity=source_identity,
