@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+from hashlib import sha256
 import json
 import os
 import re
@@ -80,6 +81,7 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
     if not configured:
         raise GoalContractError("WORKSPACE_REQUEST_REGISTRY_NOT_AUTHORIZED")
     def bind(digest, declarations, packages, inputs):
+        lock_sha = sha256(inputs["package-lock.json"]).hexdigest() if request.get("migrationCard") else None
         try:
             registry = _workspace_registry(configured, inputs, requested, native_intent=True)
         except AuditError:
@@ -115,12 +117,15 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
                 updated_count += 1
                 if request.get("migrationCard") and baseline != version:
                     from deploom_mcp.workspace_migration_card import snapshot_script_patterns
+                    from deploom_mcp.workspace_recipes import snapshot_recipe_peer
 
                     record = packages[slot]
                     card_targets.append({"declaration": list(key), "baselineLock": [slot, baseline],
                                          "selectedVersion": version,
                                          "publicNpmIntegrity": public_npm_integrity(name, baseline, record),
-                                         **snapshot_script_patterns(name, baseline, record, manifests[manifest])})
+                                         **snapshot_script_patterns(name, baseline, record, manifests[manifest]),
+                                         **snapshot_recipe_peer(name, str(baseline), version, owner, packages,
+                                                                resolution_slots, lock_sha)})
             change = {"owner": owner, "section": section, "name": name,
                       "fromSpec": declared, "toVersion": version}
             grouped.setdefault(manifest, []).append(change)

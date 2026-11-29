@@ -210,7 +210,7 @@ def plan_workspace_snapshot(project: Path, request: dict, *, model_only: bool = 
             raise GoalContractError("WORKSPACE_PLANNING_CORE_UNAVAILABLE")
         sys.path.insert(0, str(core_dir))
         try:
-            from resolution_inventory import npm_lock_resolved_instance
+            from resolution_inventory import npm_lock_resolution_slots, npm_lock_resolved_instance
             from workspace_peer_model import WorkspaceTopology, declaration_id, plan_workspace_upgrade
 
             if request.get("requireUpgrade"):
@@ -321,7 +321,9 @@ def plan_workspace_snapshot(project: Path, request: dict, *, model_only: bool = 
             owners = sorted({Path(path).parent.as_posix() for path in inputs if path.endswith("package.json")})
             from deploom_mcp.migration_release import public_npm_integrity
             from deploom_mcp.workspace_migration_card import snapshot_script_patterns
+            from deploom_mcp.workspace_recipes import snapshot_recipe_peer
 
+            lock_sha = sha256(inputs["package-lock.json"]).hexdigest()
             target_rows = []
             migration_baselines = []
             script_manifests = {}
@@ -334,7 +336,9 @@ def plan_workspace_snapshot(project: Path, request: dict, *, model_only: bool = 
                 baseline = {}
                 if lock and selected and lock[1] != selected:
                     record = packages[lock[0]]
-                    baseline = {"publicNpmIntegrity": public_npm_integrity(package, lock[1], record)}
+                    baseline = {"publicNpmIntegrity": public_npm_integrity(package, lock[1], record),
+                                **snapshot_recipe_peer(package, lock[1], selected, owner, packages,
+                                                       npm_lock_resolution_slots, lock_sha)}
                     if isinstance(record.get("bin"), dict) and record["bin"]:
                         manifest = "package.json" if owner == "." else f"{owner}/package.json"
                         if manifest not in script_manifests:

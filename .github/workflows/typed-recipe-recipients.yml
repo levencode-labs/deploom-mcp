@@ -1,0 +1,76 @@
+name: Typed recipe recipient fixtures
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-recipe-recipients.yml'
+      - 'tests/typed_recipe_recipients/**'
+      - 'src/deploom_mcp/migration_usage.*'
+      - 'src/deploom_mcp/workspace_recipes.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/typed-recipe-recipients.yml'
+      - 'tests/typed_recipe_recipients/**'
+      - 'src/deploom_mcp/migration_usage.*'
+      - 'src/deploom_mcp/workspace_recipes.py'
+permissions:
+  contents: read
+jobs:
+  recipient:
+    name: Recipient ${{ matrix.recipe }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe:
+          - jest-dom6-entrypoint
+          - date-fns3-named-imports
+          - msw2-http-response
+          - prettier3-await-format
+          - typescript6-baseurl-alias
+          - chalk5-commonjs-loader
+          - jest28-explicit-jsdom
+          - vue-router4-ssr-ready
+          - vite8-vue-peer
+          - apollo4-react-entrypoints
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: levencode-labs/deploom-npm
+          ref: f347055ce49c8a1adf591880655f3e7aba3a37f2
+          path: donor-source
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.18.0'
+      - name: Prepare the pinned recipient runtime
+        run: |
+          npm install --global npm@11.16.0 --registry=https://registry.npmjs.org
+          test "$(npm --version)" = "11.16.0"
+          python -m pip install -e .
+          python typescript_bundle.py
+          parser="$PWD/vendor/typescript/lib/typescript.js"
+          hash=569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39
+          printf '%s  %s\n' "$hash" "$parser" | sha256sum --check --status
+          echo "DEPLOOM_MCP_TYPESCRIPT_PATH=$parser" >> "$GITHUB_ENV"
+          echo "DEPLOOM_MCP_TYPESCRIPT_SHA256=$hash" >> "$GITHUB_ENV"
+      - name: Run immutable baseline, held and repaired profiles
+        env:
+          RECIPE: ${{ matrix.recipe }}
+        run: |
+          python tests/typed_recipe_recipients/run.py --recipe "$RECIPE" --donor donor-source --out "${RUNNER_TEMP}/recipient-receipt"
+      - name: Retain full independent fixture receipt and logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: recipe-recipient-${{ matrix.recipe }}
+          path: ${{ runner.temp }}/recipient-receipt
+          if-no-files-found: warn

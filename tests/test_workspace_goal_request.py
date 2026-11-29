@@ -452,6 +452,56 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
         self.assertIn("after broad JavaScript rules", card["guidance"])
         self.assertEqual({row["status"] for row in card["checks"]}, {"NOT_RUN"})
 
+    def test_both_edits_routes_explain_a_peer_recipe_from_the_same_bound_lock(self):
+        manifest = self.fixture.manifests["package.json"]
+        packages = self.fixture.lock["packages"]
+        pins = {"vite": "5.0.10", "@vitejs/plugin-vue": "4.5.0"}
+        for name, version in pins.items():
+            manifest["devDependencies"][name] = version
+            packages[""]["devDependencies"][name] = version
+            packages[f"node_modules/{name}"] = {
+                "version": version, "resolved": f"{REGISTRY}/{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz",
+                "integrity": "sha512-" + base64.b64encode(bytes(64)).decode(),
+            }
+        self.fixture.save()
+        original = (self.root / "package-lock.json").read_bytes()
+        scope = [{"selector": {"name": "vite", "owner": ".", "section": "devDependencies"},
+                  "approvedLines": [8], "exactTarget": "8.3.8"}]
+        request = {**self.request, "scope": scope, "responseMode": "EDITS", "migrationCard": True}
+
+        def metadata(name):
+            slot = f"node_modules/{name}"
+            versions = {record["version"] for key, record in packages.items()
+                        if key == slot or key.endswith("/" + slot)}
+            if name == "vite":
+                versions.add("8.3.8")
+            basename = name.rsplit("/", 1)[-1]
+            return {"versions": {version: {"name": name, "version": version,
+                "dist": {"tarball": f"{REGISTRY}/{name}/-/{basename}-{version}.tgz"}}
+                for version in versions}}, True
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, {"DEPLOOM_WORKSPACE_NPM_REGISTRY": REGISTRY},
+        ), patch("deploom_mcp.workspace_edits.configured_state_root", return_value=Path(directory)), patch(
+            "deploom_mcp.workspace_impact.configured_state_root", return_value=Path(directory),
+        ), patch("deploom_mcp.workspace_impact.knowledge_directory", return_value=Path(directory) / "records"):
+            outcomes = [
+                self.run_plan(request, metadata_source=metadata),
+                asyncio.run(plan_workspace_edits(str(self.root), {**request, "editsStrategy": "NATIVE_INTENT"})),
+            ]
+        for result in outcomes:
+            self.assertTrue(result["ok"], result)
+            self.assertFalse(result["executionReady"])
+            impact, = result["migrationCard"]["projectImpact"]["transitions"]
+            recipe, = impact["typedRecipes"]
+            self.assertEqual(recipe["id"], "vite8-vue-peer")
+            self.assertEqual(recipe["status"], "APPLICABLE")
+            self.assertEqual(recipe["failureLocalization"]["locations"], [{
+                "package": "@vitejs/plugin-vue", "version": "4.5.0", "lockEntry": "node_modules/@vitejs/plugin-vue",
+                "workspace": ".", "path": "package-lock.json", "beforeSha256": sha256(original).hexdigest(),
+            }])
+        self.assertEqual((self.root / "package-lock.json").read_bytes(), original)
+
     def test_eslint_recipe_requires_host_digest_and_local_eligibility(self):
         from deploom_mcp.workspace_migration_card import describe_exact_migrations
 
