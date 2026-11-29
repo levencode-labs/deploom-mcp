@@ -131,7 +131,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             stream.write(encoded({'packages':packages,'files':files}))
         remaining=deadline-time.monotonic()
         if remaining<=0:return _app(reason='USAGE_DEADLINE')
-        observed=run_process([str(node),str(helper),str(parser),str(input_path)],cwd=str(helper.parent),env={k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}},timeout=min(10,remaining),max_output_bytes=65536)
+        observed=run_process([str(node),str(helper),str(parser),str(input_path)],cwd=str(helper.parent),env={k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}},timeout=min(10,remaining),max_output_bytes=65536,inherit_worker_group=True)
         if observed.timed_out or observed.returncode:return _app(reason='USAGE_PARSER_INCOMPLETE')
         parsed=json.loads(observed.stdout)
         if (parsed.get('parserVersion')!=_PARSER_VERSION or parsed.get('sourceEvaluationPerformed') is not False

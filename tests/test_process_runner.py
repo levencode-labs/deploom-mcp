@@ -11,6 +11,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -298,13 +300,13 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
         cancel = asyncio.Event() if cooperative else None
         loop = asyncio.get_running_loop()
 
-        def wait_for_cancellation(proc, job, deadline):
+        def wait_for_cancellation(proc, job, deadline, **kwargs):
             loop.call_soon_threadsafe(cleanup_entered.set)
             try:
                 if not release_cleanup.wait(3):
                     raise AssertionError("test did not release cleanup")
             finally:
-                _stop_tree(proc, job, deadline)
+                _stop_tree(proc, job, deadline, **kwargs)
 
         with subprocess.Popen([sys.executable, "-c", SLEEP_CODE]) as control:
             try:
@@ -349,6 +351,52 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 control.kill()
 
+    @unittest.skipUnless(sys.platform == "linux" and hasattr(os, "pidfd_open"), "requires Linux pidfds")
+    async def test_nested_worker_probe_stays_owned_on_outer_cancellation(self) -> None:
+        pidfile = self._tmp / "nested.pid"
+        nested_worker = (
+            "import os, sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "from deploom_mcp.process_runner import run_process\n"
+            "probe = run_process([sys.executable, '-c', sys.argv[2], sys.argv[3]], "
+            "cwd=os.getcwd(), env=dict(os.environ), timeout=float(sys.argv[4]), inherit_worker_group=True)\n"
+            "assert probe.timed_out and probe.returncode != 0\n"
+            "print('worker still running')\n"
+        )
+        leaf = (
+            "import os, sys, time; from pathlib import Path; "
+            "ready = Path(sys.argv[1]); pending = ready.with_suffix('.tmp'); "
+            "pending.write_text(f'{os.getpid()} {os.getppid()}'); pending.replace(ready); time.sleep(8)"
+        )
+        args = (str(ROOT / "src"), leaf, str(pidfile))
+        task = asyncio.create_task(self._run(nested_worker, args=(*args, "7")))
+        pidfd = None
+        try:
+            deadline = time.monotonic() + 5
+            while not pidfile.is_file():
+                self.assertLess(time.monotonic(), deadline, "nested probe failed to start")
+                await asyncio.sleep(.01)
+            child, worker = (int(value) for value in pidfile.read_text().split())
+            pidfd = os.pidfd_open(child)
+            watcher = select.poll()
+            watcher.register(pidfd, select.POLLIN)
+            self.assertFalse(watcher.poll(0), "nested child must be live before cancellation")
+            self.assertEqual(os.getpgid(child), worker)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertTrue(watcher.poll(0), "nested child must exit before cancellation returns")
+        finally:
+            if pidfd is not None:
+                if not watcher.poll(0):
+                    signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                os.close(pidfd)
+            await _close_fixture_task(task)
+
+        result = await self._run(nested_worker, args=(*args, ".3"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("worker still running", result.stdout)
+
     async def test_task_cancellation_while_worker_is_queued_does_not_spawn(self) -> None:
         queued = asyncio.Event()
 
@@ -384,6 +432,16 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
         job = Mock(attached=True)
         with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
             _stop_tree(proc, job, time.monotonic() + 1)
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux process observation")
+    def test_unconfirmed_group_observation_still_reaps_parent(self) -> None:
+        proc = Mock(pid=42)
+        with patch("deploom_mcp.process_runner._parent_exited"), \
+             patch("deploom_mcp.process_runner.os.killpg"), \
+             patch("deploom_mcp.process_runner._linux_group_alive", side_effect=OSError):
+            with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
+                _stop_tree(proc, None, time.monotonic() + 1)
+        proc.wait.assert_called_once()
 
     async def test_many_calls_succeed_after_previous_cancellation(self) -> None:
         cancel = asyncio.Event()

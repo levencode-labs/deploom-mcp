@@ -162,14 +162,11 @@ class SupervisorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bounded_reap_cannot_report_unconfirmed_stop_as_success(self):
         from deploom_mcp import process_runner
-        proc=SimpleNamespace(wait=AsyncMock(return_value=0))
-        async def expired(awaitable,*,timeout):
-            self.assertEqual(timeout,10.0)
-            awaitable.close()
-            raise asyncio.TimeoutError
-        with patch.object(process_runner.asyncio,'wait_for',side_effect=expired):
-            with self.assertRaisesRegex(RuntimeError,'PROCESS_TREE_STOP_UNCONFIRMED'):
-                await process_runner._wait_killed_process(proc)
+        failure = RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED")
+        with patch.object(process_runner, "_run_process", side_effect=failure):
+            with self.assertRaises(RuntimeError) as caught:
+                await process.supervised_current_read(*self.ids, self.reg)
+        self.assertIs(caught.exception, failure)
 
     async def test_real_worker_seventh_argument_dispatch_preserves_terminal_pin(self):
         import os,subprocess,sys

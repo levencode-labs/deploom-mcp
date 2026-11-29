@@ -16,9 +16,11 @@ import asyncio
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, List, Optional
 
 _DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024
@@ -100,31 +102,62 @@ def _drain_available(streams) -> bool:
     return activity
 
 
-def _stop_tree(proc, job, deadline) -> None:
-    if job is None:
+def _linux_group_alive(pgid: int) -> bool:
+    proc_root = Path("/proc")
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
         try:
-            _parent_exited(proc)
-        except ChildProcessError as exc:
-            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader reaped externally") from exc
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    elif job.attached:
-        try:
-            job.stop(deadline)
-        except OSError as exc:
-            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: Windows job stop failed") from exc
-    else:
-        # Assignment failed before any child code executed.
-        proc.kill()
+            fields = (entry / "stat").read_bytes().rpartition(b")")[2].split()
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        if len(fields) >= 3 and int(fields[2]) == pgid and fields[0] not in {b"Z", b"X"}:
+            return True
+    return False
+
+
+def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
     try:
-        proc.wait(timeout=max(0, deadline - time.monotonic()))
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: parent still running") from exc
+        if job is None and owns_posix_group:
+            try:
+                _parent_exited(proc)
+            except ChildProcessError as exc:
+                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader reaped externally") from exc
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError as exc:
+                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group stop failed") from exc
+            if sys.platform == "linux":
+                # Verify even descendants that do not hold our output pipes.
+                # The leader remains waitable, so this group ID cannot be recycled.
+                try:
+                    while _linux_group_alive(proc.pid):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group still running")
+                        time.sleep(min(.05, remaining))
+                except OSError as exc:
+                    raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group observation failed") from exc
+        elif job is not None and job.attached:
+            try:
+                job.stop(deadline)
+            except OSError as exc:
+                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: Windows job stop failed") from exc
+        else:
+            # A nested probe owns only its direct child. On Windows this branch
+            # means Job assignment failed before any child code executed.
+            proc.kill()
+    finally:
+        try:
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: parent still running") from exc
 
 
-def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None) -> ProcessRun:
+def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None,
+                 inherit_worker_group=False) -> ProcessRun:
     out = _TailBuffer(max_output_bytes)
     err = _TailBuffer(max_output_bytes)
     if stop is not None and stop.is_set():
@@ -135,6 +168,7 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None) -> Pro
     job = None
     streams = []
     ready_to_drain = False
+    owns_posix_group = True
     try:
         if os.name == "nt":
             from ._windows_job import WindowsJob
@@ -142,8 +176,10 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None) -> Pro
             job = WindowsJob()
             kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW | 0x00000004}  # CREATE_SUSPENDED
         else:
-            # shortcut: only the private POSIX group is owned, use a namespace if detached workers are needed.
-            kwargs = {"start_new_session": True}
+            # Probes launched by a private worker session leader stay within
+            # that session's group so the worker's supervisor can stop them.
+            owns_posix_group = not (inherit_worker_group and os.getpid() == os.getsid(0))
+            kwargs = {"start_new_session": owns_posix_group}
         proc = subprocess.Popen(
             argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, **kwargs,
@@ -167,7 +203,7 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None) -> Pro
         try:
             if proc is not None:
                 cleanup_deadline = time.monotonic() + 5
-                _stop_tree(proc, job, cleanup_deadline)
+                _stop_tree(proc, job, cleanup_deadline, owns_posix_group=owns_posix_group)
                 if ready_to_drain:
                     while not all(stream.closed for stream, _ in streams):
                         remaining = cleanup_deadline - time.monotonic()
@@ -193,10 +229,12 @@ def run_process(
     env: Dict[str, str],
     timeout: Optional[float] = None,
     max_output_bytes: int = _DEFAULT_MAX_OUTPUT_BYTES,
+    inherit_worker_group: bool = False,
 ) -> ProcessRun:
-    """Run one child synchronously with tree ownership and bounded output."""
+    """Run a child, optionally keeping a leaf probe in its POSIX worker group."""
     return _run_process(
         argv, cwd=cwd, env=env, timeout=timeout, max_output_bytes=max_output_bytes,
+        inherit_worker_group=inherit_worker_group,
     )
 
 
