@@ -42,7 +42,6 @@ import json
 import math
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple, TypedDict
 from deploom_mcp.dependency_audit import AuditError
@@ -61,7 +60,7 @@ from deploom_mcp.blueprint import (
     BlueprintPolicy,
     generate_upgrade_blueprint,
     generate_upgrade_blueprint_async,
-    resolve_output_outside,
+    resolve_output_outside, temporary_output_roots,
 )
 from deploom_mcp.decisions import (
     MAX_DRAFT_CANDIDATES, OBJECTIVES, decision_evidence, normalize_decision_contract,
@@ -174,19 +173,8 @@ def _state_candidates(primary):
     yield primary
     if server.pilot_project is not None:
         return
-    # gettempdir() probes candidates by writing a file before the isolation guard.
-    configured = tempfile.tempdir
-    if configured is not None:
-        candidates = [os.fsdecode(configured)]
-    else:
-        candidates = [os.environ.get(key) for key in ("TMPDIR", "TEMP", "TMP")]
-        if os.name == "nt":
-            candidates.append(str(Path.home() / "AppData" / "Local" / "Temp"))
-        else:
-            candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
-    for candidate in candidates:
-        if candidate and Path(candidate).is_absolute() and Path(candidate).is_dir():
-            yield Path(candidate) / "deploom-mcp"
+    for candidate in temporary_output_roots():
+        yield candidate / "deploom-mcp"
 
 
 def _error(code: str, message: str, detail: Optional[Any] = None) -> Dict[str, Any]:
