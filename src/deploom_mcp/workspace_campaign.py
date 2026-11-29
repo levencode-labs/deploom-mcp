@@ -19,7 +19,9 @@ from deploom_mcp.workspace_inventory import _pairs, _read_bytes, observe_npm_wor
 from deploom_mcp.workspace_policy_delivery import load_delivery_policy
 from deploom_mcp.workspace_policy_request import validate_workspace_policy
 from deploom_mcp.workspace_source_delivery import _authorized_files, deliver_workspace_source
-from deploom_mcp.workspace_verification_attempt import run_workspace_attempt
+from deploom_mcp.workspace_verification_attempt import (
+    run_workspace_attempt, workspace_verification_admission, workspace_verification_profile,
+)
 
 _SHA = re.compile(r"[0-9a-f]{64}")
 _KEY = re.compile(r"[0-9a-f]{32}")
@@ -191,22 +193,31 @@ def _check_initial(project, plan):
             versions[key] = row["toVersion"]
 
 
-def _source(root, state, budget):
+def _assert_delivery_binding(proof, checkpoint, parent_key, request):
+    policy = request["goal"] == "MONOREPO_TO_POLICY" and checkpoint["cohortId"] == request["cohorts"][-1]["id"]
+    expected = {
+        "schemaVersion": 1, "status": "POLICY_WORKSPACE_SOURCE_DELIVERED" if policy else "TARGETED_WORKSPACE_SOURCE_DELIVERED",
+        "finalPolicy": "PASS" if policy else "NOT_ASSESSED", "sourceSnapshotDirectory": "verified-source",
+        "baselineSourceSnapshotKey": parent_key, "sourceSnapshotKey": checkpoint["sourceSnapshotKey"],
+        "deliveredSourceSnapshotKey": checkpoint["sourceSnapshotKey"], "lockSha256": checkpoint["lockSha256"],
+        "resolverIdentitySha256": checkpoint["resolverIdentitySha256"], "toolchain": request["toolchain"],
+        "profileSha256": checkpoint["profileSha256"], "verificationReceiptSha256": checkpoint["verificationReceiptSha256"],
+        "attemptId": checkpoint["verificationAttemptId"], "admissionSha256": checkpoint["admissionSha256"],
+        "physicalTreeSha256": checkpoint["physicalTreeSha256"], "checkCount": len(request["checks"]),
+        "installation": "FRESH_COLD_FROZEN_INSTALL_OBSERVED", "applyAuthorized": False, "fullAcceptance": False,
+    }
+    _require(isinstance(proof, dict) and expected.keys() <= proof.keys()
+             and canonical_digest({key: proof[key] for key in expected}) == canonical_digest(expected),
+             "CAMPAIGN_DELIVERY_BINDING_MISMATCH")
+    if policy:
+        _require(proof.get("policyEvidence", {}).get("policySha256") == canonical_digest(request["policy"]),
+                 "CAMPAIGN_DELIVERY_BINDING_MISMATCH")
+
+
+def _open_bound_source(root, snapshot_path, expected_key, expected_lock, budget):
     from source_snapshot import open_source_snapshot
     from verification_source_closure import require_complete_source_policy
 
-    plan = state["plan"]
-    _require(workspace_toolchain() == plan["toolchain"], "CAMPAIGN_TOOLCHAIN_CHANGED")
-    current = _checkpoint(state)
-    if current:
-        delivery = _plain_under(root / "attempts" / current["attemptId"] / "delivery", root)
-        _require(_sha(_read(delivery / "receipt.json", root)) == current["deliverySha256"],
-                 "CAMPAIGN_CHECKPOINT_RECEIPT_CHANGED")
-        snapshot_path = delivery / "verified-source"
-        expected_key, expected_lock = current["sourceSnapshotKey"], current["lockSha256"]
-    else:
-        snapshot_path = root / "baseline"
-        expected_key, expected_lock = plan["sourceSnapshotKey"], plan["baselineLockSha256"]
     snapshot_path = _plain_under(snapshot_path, root)
     _plain_under(snapshot_path / "manifest.json", root)
     _plain_under(snapshot_path / "tree", root)
@@ -218,11 +229,29 @@ def _source(root, state, budget):
     return snapshot.root
 
 
+def _source(root, state, budget):
+    request = state["plan"]
+    _require(workspace_toolchain() == request["toolchain"], "CAMPAIGN_TOOLCHAIN_CHANGED")
+    current = _checkpoint(state)
+    if not current:
+        return _open_bound_source(root, root / "baseline", request["sourceSnapshotKey"], request["baselineLockSha256"], budget)
+    delivery = _plain_under(root / "attempts" / current["attemptId"] / "delivery", root)
+    raw = _read(delivery / "receipt.json", root)
+    _require(_sha(raw) == current["deliverySha256"], "CAMPAIGN_CHECKPOINT_RECEIPT_CHANGED")
+    parent = state["checkpoints"][-2] if len(state["checkpoints"]) > 1 else request
+    _assert_delivery_binding(_json(raw), current, parent["sourceSnapshotKey"], request)
+    return _open_bound_source(root, delivery / "verified-source", current["sourceSnapshotKey"], current["lockSha256"], budget)
+
+
 def _begin(args, budget):
-    from source_snapshot import persist_source_snapshot, source_snapshot_live_source_continuity, verification_source_snapshot_scope
+    from source_snapshot import (
+        _tree_object_identity, persist_source_snapshot, source_snapshot_fingerprint, verification_source_snapshot_scope,
+    )
     from source_snapshot_storage import prefer_snapshot_parent
 
     project, root = _directory(args.project), args.state.absolute()
+    original_identity = _tree_object_identity(project)
+    _require(original_identity is not None, "CAMPAIGN_BASELINE_SOURCE_UNPROVEN")
     parent = _directory(root.parent)
     _plain_under(root, parent)
     _disjoint(project, root)
@@ -240,15 +269,19 @@ def _begin(args, budget):
         staging = Path(directory) / "campaign"
         staging.mkdir()
         with prefer_snapshot_parent(staging), verification_source_snapshot_scope(
-            project, timeout_seconds=budget.remaining(), strict_cleanup=True, observe_live_source=True
+            project, timeout_seconds=budget.remaining(), strict_cleanup=True
         ) as snapshot:
             _require(snapshot.key == plan["sourceSnapshotKey"] and snapshot.capture_root == project,
                      "CAMPAIGN_BASELINE_SOURCE_MISMATCH")
             persist_source_snapshot(snapshot, staging / "baseline", timeout_seconds=budget.remaining())
             _check_initial(_source(staging, state, budget), plan)
-            _require(source_snapshot_live_source_continuity(snapshot, timeout_seconds=budget.remaining()),
-                     "CAMPAIGN_BASELINE_SOURCE_CHANGED")
         _save(staging, state)
+        # The live watcher uses a Windows write barrier. Re-read the full live
+        # manifest instead, without a memo or a sentinel in the user's tree.
+        _require(_tree_object_identity(project) == original_identity
+                 and source_snapshot_fingerprint(project, remaining_budget=budget.remaining) == plan["sourceSnapshotKey"]
+                 and _directory(project) == project and _tree_object_identity(project) == original_identity,
+                 "CAMPAIGN_BASELINE_SOURCE_CHANGED")
         _require(not root.exists(), "CAMPAIGN_STATE_EXISTS")
         staging.rename(root)
     return _status(state)
@@ -401,6 +434,8 @@ def _advance(root, state, args, base, budget):
         write_atomic(policy_path, request["policy"])
         policy = load_delivery_policy(args.audit_report, args.audit_sha256, policy_path, plan)
     commands = request["checks"]
+    profile = workspace_verification_profile(plan, commands, True)
+    admission = workspace_verification_admission(trial, prepared["sourceSnapshotKey"], plan, profile)
     verification = attempt / "verification.json"
     receipt = run_workspace_attempt(
         verification, trial, source_key=prepared["sourceSnapshotKey"], plan=plan, commands=commands, install=True,
@@ -411,27 +446,50 @@ def _advance(root, state, args, base, budget):
         ),
     )
     _require(receipt["status"] == "CURRENT_WORKSPACE_PROFILE_OBSERVED", receipt.get("error", "CAMPAIGN_CHECK_UNPROVEN"))
+    verification_digest = canonical_digest(receipt)
+    _require(receipt.get("verificationAdmissionSha256") == canonical_digest(admission)
+             and _KEY.fullmatch(receipt.get("verificationAttemptId", "")), "CAMPAIGN_VERIFICATION_BINDING_MISMATCH")
+    parent_key = (_checkpoint(state) or request)["sourceSnapshotKey"]
     delivery = _plain_under(attempt / "delivery", root)
     proof = deliver_workspace_source(
-        delivery, base, trial, baseline_key=(_checkpoint(state) or request)["sourceSnapshotKey"],
+        delivery, base, trial, baseline_key=parent_key,
         source_key=prepared["sourceSnapshotKey"], plan=plan, resolver=resolver, commands=commands,
-        attempt_receipt=verification, expected_receipt_sha256=canonical_digest(receipt),
+        attempt_receipt=verification, expected_receipt_sha256=verification_digest,
         source_repairs=cohort.get("sourceRepairs", []), seconds=budget.remaining(), policy_evidence=policy,
     )
+    raw = _read(delivery / "receipt.json", root)
+    persisted = _json(raw)
+    _require(canonical_digest(persisted) == canonical_digest(proof), "CAMPAIGN_DELIVERY_RECEIPT_CHANGED")
     checkpoint = {key: prepared[key] for key in ("attemptId", "cohortId", "sourceSnapshotKey", "lockSha256",
                                                  "resolverIdentitySha256", "campaignId", "planDigest")}
-    checkpoint.update(parentCheckpointId=_base_id(state), profileSha256=proof["profileSha256"],
-                      deliverySha256=_sha(_read(delivery / "receipt.json", root)),
+    checkpoint.update(parentCheckpointId=_base_id(state), profileSha256=canonical_digest(profile),
+                      deliverySha256=_sha(raw), verificationReceiptSha256=verification_digest,
+                      verificationAttemptId=receipt["verificationAttemptId"], admissionSha256=canonical_digest(admission),
+                      physicalTreeSha256=receipt["materializedDependencyObligations"]["materializedTreeObservationDigest"],
                       relativeSource=(delivery / "verified-source" / "tree").relative_to(root).as_posix(),
-                      finalPolicy=proof["finalPolicy"], checkCount=proof["checkCount"])
+                      finalPolicy="PASS" if policy_stage else "NOT_ASSESSED", checkCount=len(commands))
+    _assert_delivery_binding(persisted, checkpoint, parent_key, request)
+    _open_bound_source(root, delivery / "verified-source", checkpoint["sourceSnapshotKey"], checkpoint["lockSha256"], budget)
     state["checkpoints"].append({**checkpoint, "checkpointId": canonical_digest(checkpoint)})
     state.update(phase="READY" if _cohort(state) else "COMPLETE", prepared=None, attemptId=None)
     _save(root, state)
 
 
+def _admit_command(root, args):
+    state = _load(root)
+    project = Path(state["projectPath"])
+    _plain_under(project, project)
+    _disjoint(project, root)
+    if args.campaign_operation != "status":
+        _require(args.campaign_id == state["campaignId"] and args.expect_checkpoint == _base_id(state)
+                 and args.plan_digest == state["planDigest"], "CAMPAIGN_CONTINUATION_IDENTITY_MISMATCH")
+    return state
+
+
 def _command(root, args, budget):
     from run_writer_lock import acquire, release
 
+    admitted = _admit_command(root, args)
     _plain_under(root.with_name("." + root.name + ".writer-lock"), root.parent)
     writer = _plain_under(root / "writer.json", root)
     operation = args.campaign_operation
@@ -440,20 +498,17 @@ def _command(root, args, budget):
                         timeout=0 if operation == "status" else min(3, budget.remaining()))
     except TimeoutError:
         if operation == "status":
-            return {**_status(_load(root)), "writerBusy": True}
+            return {**_status(_admit_command(root, args)), "writerBusy": True}
         raise
     try:
-        state = _load(root)
+        state = _admit_command(root, args)
+        _require((admitted["campaignId"], admitted["planDigest"]) == (state["campaignId"], state["planDigest"]),
+                 "CAMPAIGN_CONTINUATION_IDENTITY_MISMATCH")
         if state["phase"] in _IN_FLIGHT:
             state.update(phase="PAUSED", stopReason="CAMPAIGN_OPERATION_INTERRUPTED", prepared=None)
             _save(root, state)
         if operation == "status":
             return _status(state)
-        project = Path(state["projectPath"])
-        _plain_under(project, project)
-        _disjoint(project, root)
-        _require(args.campaign_id == state["campaignId"] and args.expect_checkpoint == _base_id(state)
-                 and args.plan_digest == state["planDigest"], "CAMPAIGN_CONTINUATION_IDENTITY_MISMATCH")
         try:
             base = _source(root, state, budget)
             if operation == "pause":

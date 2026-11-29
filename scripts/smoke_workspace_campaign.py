@@ -138,8 +138,28 @@ assert.equal(get('is-number')('NaN'), false);
                         "--approve", current["prepared"]["sha256"], expected=expected)
 
     wrong = {"id": "react-pair", "changes": selected}
-    bad, status = begin("wrong", {**request, "cohorts": [tools_cohort, wrong]})
-    good, initial = begin("approved", request)
+    write_observation = "PLATFORM_WATCHER_NOT_APPLICABLE"
+    if os.name == "nt":
+        from source_snapshot import _DirectoryWatcher, _drain_watcher
+
+        watcher = _DirectoryWatcher(out)
+        if not watcher.start():
+            raise RuntimeError("original checkout watcher did not arm")
+        try:
+            bad, status = begin("wrong", {**request, "cohorts": [tools_cohort, wrong]})
+            good, initial = begin("approved", request)
+            if not _drain_watcher(watcher, out) or watcher.errors:
+                raise RuntimeError("original checkout write observation is incomplete")
+            writes = [name for _action, name in watcher.events
+                      if name.replace(chr(92), "/").startswith(project.name + "/")]
+            if writes:
+                raise RuntimeError(f"campaign wrote into original checkout: {writes}")
+            write_observation = "NO_WINDOWS_WRITE_NOTIFICATIONS"
+        finally:
+            watcher.stop()
+    else:
+        bad, status = begin("wrong", {**request, "cohorts": [tools_cohort, wrong]})
+        good, initial = begin("approved", request)
     status = advance("wrong-baseline", bad, prepare("wrong-baseline-prepared", bad, status, "baseline"))
     initial = advance("approved-baseline", good, prepare("approved-baseline-prepared", good, initial, "baseline"))
     preimage = initial["activeCheckpoint"]
@@ -187,6 +207,7 @@ assert.equal(get('is-number')('NaN'), false);
             raise RuntimeError("accepted checkpoint lacked its full fresh profile")
     (out / "report.json").write_bytes(dump({"status": "P01_FIXTURE_PASSED", "baseline": preimage,
                                           "intermediate": intermediate, "final": active, "failedStopReason": failed["stopReason"],
+                                          "originalCheckoutAtBegin": write_observation,
                                           "wrongOrder": rejected["error"]["code"],
                                           "foreignResume": foreign["error"]["code"]}))
 
