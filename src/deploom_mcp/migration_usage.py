@@ -1,6 +1,7 @@
 """Local syntax observations only. No source bodies leave the trusted host."""
 from __future__ import annotations
-import json,os,shutil,stat,time,uuid
+import hashlib,json,os,shutil,stat,time,uuid
+from deploom_mcp import migration_observation_cache as syntax_cache
 from contextlib import ExitStack
 from itertools import groupby
 from pathlib import Path
@@ -16,6 +17,7 @@ EXCLUDED={'node_modules','.git','.dependency-roadmap','.idea','.vs','.vscode','.
 _BUNDLED_PARSER=Path(__file__).with_name('resources')/'typescript'/'lib'/'typescript.js'
 _BUNDLED_PARSER_SHA256='569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39'
 _PARSER_VERSION='6.0.3'
+_PARSER_COUNTS = ('parseErrors', 'dynamicLoads', 'aliasLoads', 'dynamicConfigs', 'omittedObservations', 'omittedSymbols')
 
 def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE');project=Path(project);state=Path(state)
@@ -47,6 +49,45 @@ def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=
             return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle)
     except (OSError, GoalContractError):
         return _app(reason='USAGE_ROOT_UNAVAILABLE')
+
+
+def _node_digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def _parse_files(payload, state, node, helper, parser, env, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise GoalContractError('USAGE_DEADLINE')
+    input_path = state / ('migration-usage-input-' + uuid.uuid4().hex + '.json')
+    created = False
+    try:
+        _plain_under(input_path, state)
+        state.mkdir(parents=True, exist_ok=True)
+        with input_path.open('xb') as stream:
+            created = True
+            stream.write(payload)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise GoalContractError('USAGE_DEADLINE')
+        observed = run_process([str(node), str(helper), str(parser), str(input_path)],
+                               cwd=str(helper.parent), env=env, timeout=min(10, remaining),
+                               max_output_bytes=65536, inherit_worker_group=True)
+        if observed.timed_out or observed.returncode:
+            raise GoalContractError('USAGE_PARSER_INCOMPLETE')
+        parsed = json.loads(observed.stdout)
+        if (not isinstance(parsed, dict) or parsed.get('parserVersion') != _PARSER_VERSION
+                or parsed.get('sourceEvaluationPerformed') is not False or parsed.get('projectImportsResolved') is not False
+                or not isinstance(parsed.get('observations'), list)
+                or any(type(parsed.get(name)) is not int or parsed[name] < 0 for name in _PARSER_COUNTS)
+                or any(not isinstance(row, dict) or not isinstance(row.get('path'), str)
+                       or not isinstance(row.get('package'), str) for row in parsed['observations'])):
+            raise GoalContractError('USAGE_PARSER_PROTOCOL_INVALID')
+        return parsed
+    finally:
+        if created:
+            input_path.unlink(missing_ok=True)
 
 
 def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle):
@@ -121,22 +162,50 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             return _app(reason='PROJECT_NODE_EXECUTABLE_REJECTED')
     except (OSError,RuntimeError):
         return _app(reason='USAGE_NODE_UNAVAILABLE')
-    input_path=state/('migration-usage-input-'+uuid.uuid4().hex+'.json')
-    created=False
     try:
-        _plain_under(input_path,state)
-        state.mkdir(parents=True,exist_ok=True)
-        with input_path.open('xb') as stream:
-            created=True
-            stream.write(encoded({'packages':packages,'files':files}))
-        remaining=deadline-time.monotonic()
-        if remaining<=0:return _app(reason='USAGE_DEADLINE')
-        observed=run_process([str(node),str(helper),str(parser),str(input_path)],cwd=str(helper.parent),env={k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}},timeout=min(10,remaining),max_output_bytes=65536,inherit_worker_group=True)
-        if observed.timed_out or observed.returncode:return _app(reason='USAGE_PARSER_INCOMPLETE')
-        parsed=json.loads(observed.stdout)
-        if (parsed.get('parserVersion')!=_PARSER_VERSION or parsed.get('sourceEvaluationPerformed') is not False
-                or parsed.get('projectImportsResolved') is not False):return _app(reason='USAGE_PARSER_PROTOCOL_INVALID')
-        if digest(parser.read_bytes())!=expected or digest(helper.read_bytes())!=helper_digest:return _app(status='STALE',reason='USAGE_IMPLEMENTATION_CHANGED')
+        full_payload = encoded({'packages': packages, 'files': files})
+        if len(full_payload) > 2 * 1024 * 1024:
+            return _app(reason='USAGE_PARSER_INCOMPLETE')
+        env = {k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}}
+        node_digest = _node_digest(node)
+        root_identity = project.stat()
+        context = digest(encoded([str(project), root_identity.st_dev, root_identity.st_ino, packages,
+                                  str(parser), expected, _PARSER_VERSION, str(helper), helper_digest,
+                                  str(node), node_digest, digest(encoded(env))]))
+        keys, hits, missing = syntax_cache.select(files, identities, context)
+        parser_started = False
+
+        def parse(batch):
+            nonlocal parser_started
+            parser_started = True
+            payload = full_payload if len(batch) == len(files) else encoded({'packages': packages, 'files': batch})
+            return _parse_files(payload, state, node, helper, parser, env, deadline)
+
+        parsed = None
+        if missing or not hits:
+            try:
+                parsed = parse(missing)
+            except json.JSONDecodeError:
+                if not hits:
+                    raise
+            except GoalContractError as error:
+                if not hits or error.code not in {'USAGE_PARSER_INCOMPLETE', 'USAGE_PARSER_PROTOCOL_INVALID'}:
+                    raise
+        else:
+            parsed = syntax_cache.empty(_PARSER_VERSION)
+        combined = syntax_cache.combine(files, hits, parsed) if parsed is not None else None
+        if combined is None:
+            # A partial parse can hit the transport cap before earlier cached
+            # files would have filled the observation limits in full order.
+            combined = parse(files)
+            if parsed is not None:
+                combined['parserReportedCpuSeconds'] = (
+                    (parsed.get('parserReportedCpuSeconds') or 0) + (combined.get('parserReportedCpuSeconds') or 0)
+                )
+        parsed = combined
+        if (digest(parser.read_bytes()) != expected or digest(helper.read_bytes()) != helper_digest
+                or (parser_started and _node_digest(node) != node_digest)):
+            return _app(status='STALE',reason='USAGE_IMPLEMENTATION_CHANGED')
         for parent, inputs in groupby(identities, key=lambda row: (project / row[0]).parent):
             with bound_directory(project, parent, root_handle) as binding:
                 for relative, expected_sha in inputs:
@@ -144,10 +213,13 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                         return _app(reason='USAGE_DEADLINE')
                     if digest(_read_bytes(project / relative, 131072, parent_binding=binding)) != expected_sha:
                         return _app(status='STALE', reason='USAGE_SOURCE_CHANGED')
+        if time.monotonic() >= deadline:
+            return _app(reason='USAGE_DEADLINE')
+        syntax_cache.remember(keys, parsed)
         hashes = dict(identities)
         for row in parsed['observations']:
             row['beforeSha256'] = hashes[row['path']]
-        coverage.update(parseErrors=parsed['parseErrors'],dynamicLoads=parsed['dynamicLoads'],aliasLoads=parsed['aliasLoads'],dynamicConfigs=parsed['dynamicConfigs'],omittedObservations=parsed['omittedObservations'],omittedSymbols=parsed['omittedSymbols'])
+        coverage.update({name: parsed[name] for name in _PARSER_COUNTS})
         incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached','parseErrors','dynamicLoads','aliasLoads','dynamicConfigs','omittedObservations','omittedSymbols'])
         result.update(status='UNKNOWN' if incomplete else ('OBSERVED_SYNTAX_ONLY' if parsed['observations'] else 'NOT_OBSERVED_SCOPED'),
             reason='PARTIAL_OR_DYNAMIC_SCOPE' if incomplete else 'DECLARED_JS_TS_SYNTAX_SCOPE_ONLY',sourceIdentity=source_identity,
@@ -155,7 +227,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             parser={'name':'typescript','version':_PARSER_VERSION,'sha256':expected,'helperSha256':helper_digest},parserReportedCpuSeconds=parsed.get('parserReportedCpuSeconds'),
             absenceClaimScope='INSPECTED_JS_TS_FILES_ONLY_NOT_RUNTIME_OR_WHOLE_PROJECT')
         return result
-    except (OSError,ValueError,KeyError,TypeError,GoalContractError):return _app(reason='USAGE_INPUT_OR_OUTPUT_UNAVAILABLE')
-    finally:
-        if created:
-            input_path.unlink(missing_ok=True)
+    except GoalContractError as error:
+        reason = error.code if error.code in {'USAGE_DEADLINE', 'USAGE_PARSER_INCOMPLETE', 'USAGE_PARSER_PROTOCOL_INVALID'} else 'USAGE_INPUT_OR_OUTPUT_UNAVAILABLE'
+        return _app(reason=reason)
+    except (OSError,ValueError,KeyError,TypeError):return _app(reason='USAGE_INPUT_OR_OUTPUT_UNAVAILABLE')

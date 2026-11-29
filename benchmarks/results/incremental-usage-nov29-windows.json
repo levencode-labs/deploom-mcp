@@ -1,0 +1,1192 @@
+{
+  "baselineCommit": "87a749851f15ec6975e4ba3431de02b6c0f1f331",
+  "command": "python benchmarks/incremental_usage.py [--python-memory] [--source-root REPO]",
+  "scope": "Native Windows, pinned TypeScript, synthetic file-local JS/TS. Five runs per profile and implementation, matching observations and coverage digests. Time includes content hashing and second source reads. Separate Python memory observations do not include Node RSS.",
+  "runs": {
+    "baseline": {
+      "os": "win32",
+      "python": "3.14.3",
+      "node": "v24.18.0",
+      "typescriptSha256": "569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39",
+      "rows": [
+        {
+          "series": 0,
+          "phase": "cold",
+          "wallMs": 2557.466,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.624,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "warm",
+          "wallMs": 1213.103,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.483,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "one-change",
+          "wallMs": 1236.511,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.593,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 0,
+          "phase": "capped",
+          "wallMs": 1267.62,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 1,
+          "phase": "cold",
+          "wallMs": 1342.135,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.561,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "warm",
+          "wallMs": 1210.144,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.592,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "one-change",
+          "wallMs": 1311.609,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.562,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 1,
+          "phase": "capped",
+          "wallMs": 1288.139,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.577,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 2,
+          "phase": "cold",
+          "wallMs": 1397.211,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.593,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "warm",
+          "wallMs": 1212.655,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "one-change",
+          "wallMs": 1111.215,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.5,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 2,
+          "phase": "capped",
+          "wallMs": 1198.124,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.53,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 3,
+          "phase": "cold",
+          "wallMs": 1476.301,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.687,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "warm",
+          "wallMs": 1164.365,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.515,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "one-change",
+          "wallMs": 1130.801,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.499,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 3,
+          "phase": "capped",
+          "wallMs": 1150.8,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.499,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 4,
+          "phase": "cold",
+          "wallMs": 1415.615,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.562,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "warm",
+          "wallMs": 1227.547,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.593,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "one-change",
+          "wallMs": 1303.667,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 4,
+          "phase": "capped",
+          "wallMs": 1385.116,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.686,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        }
+      ],
+      "mediansMs": {
+        "cold": 1415.615,
+        "warm": 1212.655,
+        "one-change": 1236.511,
+        "capped": 1267.62
+      }
+    },
+    "initialFallbackPrototype": {
+      "os": "win32",
+      "python": "3.14.3",
+      "node": "v24.18.0",
+      "typescriptSha256": "569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39",
+      "rows": [
+        {
+          "series": 0,
+          "phase": "cold",
+          "wallMs": 1692.844,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.577,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "warm",
+          "wallMs": 839.51,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "one-change",
+          "wallMs": 1635.131,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.546,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 0,
+          "phase": "capped",
+          "wallMs": 2254.179,
+          "parserCalls": 2,
+          "parsedFiles": [
+            1,
+            48
+          ],
+          "parserCpuSeconds": 1.108,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 1,
+          "phase": "cold",
+          "wallMs": 1602.601,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "warm",
+          "wallMs": 816.947,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "one-change",
+          "wallMs": 1677.875,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.531,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 1,
+          "phase": "capped",
+          "wallMs": 2134.396,
+          "parserCalls": 2,
+          "parsedFiles": [
+            1,
+            48
+          ],
+          "parserCpuSeconds": 0.9830000000000001,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 2,
+          "phase": "cold",
+          "wallMs": 1637.186,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.53,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "warm",
+          "wallMs": 658.59,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "one-change",
+          "wallMs": 1248.534,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.561,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 2,
+          "phase": "capped",
+          "wallMs": 2128.805,
+          "parserCalls": 2,
+          "parsedFiles": [
+            1,
+            48
+          ],
+          "parserCpuSeconds": 1.123,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 3,
+          "phase": "cold",
+          "wallMs": 1487.72,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.531,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "warm",
+          "wallMs": 635.038,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "one-change",
+          "wallMs": 1359.449,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.531,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 3,
+          "phase": "capped",
+          "wallMs": 1936.36,
+          "parserCalls": 2,
+          "parsedFiles": [
+            1,
+            48
+          ],
+          "parserCpuSeconds": 1.0910000000000002,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 4,
+          "phase": "cold",
+          "wallMs": 1584.457,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.53,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "warm",
+          "wallMs": 656.482,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "one-change",
+          "wallMs": 1334.681,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.499,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 4,
+          "phase": "capped",
+          "wallMs": 1961.741,
+          "parserCalls": 2,
+          "parsedFiles": [
+            1,
+            48
+          ],
+          "parserCpuSeconds": 1.045,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        }
+      ],
+      "mediansMs": {
+        "cold": 1602.601,
+        "warm": 658.59,
+        "one-change": 1359.449,
+        "capped": 2128.805
+      }
+    },
+    "candidate": {
+      "os": "win32",
+      "python": "3.14.3",
+      "node": "v24.18.0",
+      "typescriptSha256": "569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39",
+      "rows": [
+        {
+          "series": 0,
+          "phase": "cold",
+          "wallMs": 1959.107,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.5,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "warm",
+          "wallMs": 850.211,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "one-change",
+          "wallMs": 1556.774,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.562,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 0,
+          "phase": "capped",
+          "wallMs": 1569.919,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.577,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 1,
+          "phase": "cold",
+          "wallMs": 1811.792,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.624,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "warm",
+          "wallMs": 936.994,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "one-change",
+          "wallMs": 1580.984,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.531,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 1,
+          "phase": "capped",
+          "wallMs": 1592.107,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.593,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 2,
+          "phase": "cold",
+          "wallMs": 1707.445,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.593,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "warm",
+          "wallMs": 881.129,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "one-change",
+          "wallMs": 1560.475,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.499,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 2,
+          "phase": "capped",
+          "wallMs": 1555.385,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.53,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 3,
+          "phase": "cold",
+          "wallMs": 1731.089,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.562,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "warm",
+          "wallMs": 773.202,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "one-change",
+          "wallMs": 1506.464,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.53,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 3,
+          "phase": "capped",
+          "wallMs": 1464.812,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.514,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 4,
+          "phase": "cold",
+          "wallMs": 1525.775,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "warm",
+          "wallMs": 771.658,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "one-change",
+          "wallMs": 1484.189,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.484,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 4,
+          "phase": "capped",
+          "wallMs": 1690.623,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.514,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        }
+      ],
+      "mediansMs": {
+        "cold": 1731.089,
+        "warm": 850.211,
+        "one-change": 1556.774,
+        "capped": 1569.919
+      }
+    },
+    "baselineMemory": {
+      "os": "win32",
+      "python": "3.14.3",
+      "node": "v24.18.0",
+      "typescriptSha256": "569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39",
+      "rows": [
+        {
+          "series": 0,
+          "phase": "cold",
+          "wallMs": 1398.617,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.53,
+          "peakPythonAllocatedBytes": 9743796,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "warm",
+          "wallMs": 1409.917,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.514,
+          "peakPythonAllocatedBytes": 9247759,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "one-change",
+          "wallMs": 1920.405,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "peakPythonAllocatedBytes": 9248121,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 0,
+          "phase": "capped",
+          "wallMs": 1305.326,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.452,
+          "peakPythonAllocatedBytes": 9255656,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 1,
+          "phase": "cold",
+          "wallMs": 1550.455,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.531,
+          "peakPythonAllocatedBytes": 9246770,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "warm",
+          "wallMs": 1253.699,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.561,
+          "peakPythonAllocatedBytes": 9246543,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "one-change",
+          "wallMs": 1267.884,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "peakPythonAllocatedBytes": 9247586,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 1,
+          "phase": "capped",
+          "wallMs": 1293.103,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.53,
+          "peakPythonAllocatedBytes": 9255068,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 2,
+          "phase": "cold",
+          "wallMs": 1575.532,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.499,
+          "peakPythonAllocatedBytes": 9246444,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "warm",
+          "wallMs": 1385.07,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.531,
+          "peakPythonAllocatedBytes": 9246263,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "one-change",
+          "wallMs": 1259.285,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.5,
+          "peakPythonAllocatedBytes": 9247368,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 2,
+          "phase": "capped",
+          "wallMs": 1303.716,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.515,
+          "peakPythonAllocatedBytes": 9254960,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 3,
+          "phase": "cold",
+          "wallMs": 1361.614,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.577,
+          "peakPythonAllocatedBytes": 9246391,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "warm",
+          "wallMs": 1187.607,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.53,
+          "peakPythonAllocatedBytes": 9246198,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "one-change",
+          "wallMs": 1292.105,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.577,
+          "peakPythonAllocatedBytes": 9247306,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 3,
+          "phase": "capped",
+          "wallMs": 1535.366,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.64,
+          "peakPythonAllocatedBytes": 9254903,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 4,
+          "phase": "cold",
+          "wallMs": 1502.043,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.452,
+          "peakPythonAllocatedBytes": 9246343,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "warm",
+          "wallMs": 1393.314,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "peakPythonAllocatedBytes": 9246159,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "one-change",
+          "wallMs": 1311.849,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.609,
+          "peakPythonAllocatedBytes": 9247223,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 4,
+          "phase": "capped",
+          "wallMs": 1440.755,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.578,
+          "peakPythonAllocatedBytes": 9254719,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        }
+      ],
+      "mediansPeakPythonAllocatedBytes": {
+        "cold": 9246444,
+        "warm": 9246263,
+        "one-change": 9247368,
+        "capped": 9254960
+      }
+    },
+    "candidateMemory": {
+      "os": "win32",
+      "python": "3.14.3",
+      "node": "v24.18.0",
+      "typescriptSha256": "569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39",
+      "rows": [
+        {
+          "series": 0,
+          "phase": "cold",
+          "wallMs": 1667.807,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.53,
+          "peakPythonAllocatedBytes": 9772623,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "warm",
+          "wallMs": 1102.433,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "peakPythonAllocatedBytes": 9252505,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 0,
+          "phase": "one-change",
+          "wallMs": 1814.249,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.515,
+          "peakPythonAllocatedBytes": 9253717,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 0,
+          "phase": "capped",
+          "wallMs": 1751.554,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.405,
+          "peakPythonAllocatedBytes": 9260011,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 1,
+          "phase": "cold",
+          "wallMs": 2000.458,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.624,
+          "peakPythonAllocatedBytes": 9254619,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "warm",
+          "wallMs": 1136.861,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "peakPythonAllocatedBytes": 9249625,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 1,
+          "phase": "one-change",
+          "wallMs": 1514.573,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.374,
+          "peakPythonAllocatedBytes": 9253037,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 1,
+          "phase": "capped",
+          "wallMs": 1619.913,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.452,
+          "peakPythonAllocatedBytes": 9259555,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 2,
+          "phase": "cold",
+          "wallMs": 1904.176,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.624,
+          "peakPythonAllocatedBytes": 9254259,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "warm",
+          "wallMs": 1057.594,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "peakPythonAllocatedBytes": 9249385,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 2,
+          "phase": "one-change",
+          "wallMs": 1664.629,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.499,
+          "peakPythonAllocatedBytes": 9252853,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 2,
+          "phase": "capped",
+          "wallMs": 1586.951,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.499,
+          "peakPythonAllocatedBytes": 9259427,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 3,
+          "phase": "cold",
+          "wallMs": 1872.382,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.499,
+          "peakPythonAllocatedBytes": 9254187,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "warm",
+          "wallMs": 963.717,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "peakPythonAllocatedBytes": 9249353,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 3,
+          "phase": "one-change",
+          "wallMs": 1516.22,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.436,
+          "peakPythonAllocatedBytes": 9252829,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 3,
+          "phase": "capped",
+          "wallMs": 1683.271,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.562,
+          "peakPythonAllocatedBytes": 9259363,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        },
+        {
+          "series": 4,
+          "phase": "cold",
+          "wallMs": 1792.401,
+          "parserCalls": 1,
+          "parsedFiles": [
+            48
+          ],
+          "parserCpuSeconds": 0.546,
+          "peakPythonAllocatedBytes": 9254179,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "warm",
+          "wallMs": 861.764,
+          "parserCalls": 0,
+          "parsedFiles": [],
+          "parserCpuSeconds": 0.0,
+          "peakPythonAllocatedBytes": 9249353,
+          "observableSha256": "f40f1bce392c989be108fb0a007e45143bde8d9fc5de0fdcdfecd8efdf8c5862"
+        },
+        {
+          "series": 4,
+          "phase": "one-change",
+          "wallMs": 1495.408,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.499,
+          "peakPythonAllocatedBytes": 9252829,
+          "observableSha256": "b02f9519c6ac104b8ad7845a62da85db9068c594f53494051493bd09272da21a"
+        },
+        {
+          "series": 4,
+          "phase": "capped",
+          "wallMs": 1566.349,
+          "parserCalls": 1,
+          "parsedFiles": [
+            1
+          ],
+          "parserCpuSeconds": 0.499,
+          "peakPythonAllocatedBytes": 9259359,
+          "observableSha256": "b5fef4f1128f3806e3e1141f487ccd4edbcf591a718e03d5a2e872ed57c88da0"
+        }
+      ],
+      "mediansPeakPythonAllocatedBytes": {
+        "cold": 9254259,
+        "warm": 9249385,
+        "one-change": 9252853,
+        "capped": 9259427
+      }
+    }
+  }
+}
