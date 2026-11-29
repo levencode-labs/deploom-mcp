@@ -4,6 +4,8 @@ Use the installed `deploom-workspace campaign` command for an explicitly approve
 
 The project must be the workspace and source root. Use an existing npm cache seeded from the approved HTTPS registry. Keep the cache and campaign directory outside the project and disjoint from each other. npm lifecycle scripts are disabled during installation. Supply only project commands you are authorized to run.
 
+Use the [workspace path planner](NPM_WORKSPACE_PATH.md) to evaluate bounded intermediate versions before approving a campaign.
+
 ## Approve the plan
 
 Prepare a JSON file with the following fields.
