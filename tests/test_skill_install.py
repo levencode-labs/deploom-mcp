@@ -123,6 +123,22 @@ class InstallerTests(unittest.TestCase):
         for candidate in ("opencode.json", ".mcp.json", "config.toml"):
             self.assertFalse((self.project / candidate).exists(), f"installer must not write {candidate}")
 
+    def test_opencode_prints_current_and_legacy_config_without_writing(self) -> None:
+        for flags, version in (([], 2), (["--opencode-config-version", "1"], 1)):
+            with self.subTest(version=version):
+                result = run_installer(self.project, "--client", "opencode", "--print-mcp-config", *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                config = json.loads(result.stdout)["mcp"]
+                server = config["servers"]["deploom"] if version == 2 else config["deploom"]
+                self.assertEqual(server["type"], "local")
+                self.assertEqual(server["command"][-2:], ["-m", "deploom_mcp"])
+                self.assertIn("DEPLOOM_MCP_STATE_DIR", server["environment"])
+                if version == 2:
+                    self.assertNotIn("enabled", server)
+                else:
+                    self.assertTrue(server["enabled"])
+        self.assertEqual(list(self.project.iterdir()), [])
+
     def test_print_mcp_config_writes_nothing(self) -> None:
         result = run_installer(self.project, "--client", "codex", "--print-mcp-config")
         self.assertEqual(result.returncode, 0, result.stderr)

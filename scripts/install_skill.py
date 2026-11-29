@@ -167,18 +167,17 @@ def write_receipt(canonical_root: Path, target: Path) -> None:
         path.write_text(data, encoding="utf-8", newline="\n")
 
 
-def print_mcp_config(client: str) -> None:
+def opencode_config(python: str, environment: dict[str, str], version: int = 2) -> dict:
+    server = {"type": "local", "command": [python, "-m", "deploom_mcp"], "environment": environment}
+    if version == 1:
+        return {"mcp": {"deploom": {**server, "enabled": True}}}
+    return {"mcp": {"servers": {"deploom": server}}}
+
+
+def print_mcp_config(client: str, opencode_version: int = 2) -> None:
     if client == "opencode":
-        print(json_dumps_indent({
-            "mcp": {
-                "deploom": {
-                    "type": "local",
-                    "command": ["<abs path to python of the deploom-mcp venv>", "-m", "deploom_mcp"],
-                    "environment": {"DEPLOOM_MCP_STATE_DIR": "<abs path, outside any project>"},
-                    "enabled": True,
-                }
-            }
-        }))
+        print(json_dumps_indent(opencode_config("<abs path to python of the deploom-mcp venv>",
+              {"DEPLOOM_MCP_STATE_DIR": "<abs path, outside any project>"}, opencode_version)))
     elif client == "claude-code":
         print("claude mcp add --scope project --transport stdio deploom -- \"<abs python>\" -m deploom_mcp")
     elif client == "codex":
@@ -206,12 +205,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="repair/replace differing canonical files; preserve foreign extras")
     parser.add_argument("--verify", action="store_true", help="print explicit byte-identity verification (always checked)")
     parser.add_argument("--print-mcp-config", action="store_true", help="print the client MCP config snippet (no writes)")
+    parser.add_argument("--opencode-config-version", type=int, choices=(1, 2),
+                        help="OpenCode configuration version for --print-mcp-config (default: 2)")
     args = parser.parse_args(argv)
+    if args.opencode_config_version is not None and not (args.client == "opencode" and args.print_mcp_config):
+        parser.error("--opencode-config-version requires --client opencode --print-mcp-config")
 
     if args.print_mcp_config:
         if not args.client:
             raise SystemExit("ERROR: --client is required with --print-mcp-config")
-        print_mcp_config(args.client)
+        print_mcp_config(args.client, args.opencode_config_version or 2)
         return 0
 
     if not args.client and not args.target:
