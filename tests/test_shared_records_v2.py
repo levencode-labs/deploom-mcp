@@ -314,6 +314,51 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
             if timer.ident is not None:
                 timer.join()
 
+    def test_keyboard_interrupt_during_drain_preserves_cancellation_and_waits(self):
+        from threading import Event, Timer
+        from concurrent.futures import wait as real_wait
+
+        record = dict(self.record, id="react-dom-drain-held")
+        raw = encode({"schema": 2, "records": [record]})
+        digest = hashlib.sha256(raw).hexdigest()
+        path = f"shards/{self.bucket}/{digest}.json"
+        self.index["buckets"][self.bucket].append({"path": path, "sha256": digest, "bytes": len(raw), "records": 1})
+        self.index["recordCount"] = 2
+        self._update()
+        self.resources[v2.BASE + path] = raw
+        active = Event()
+        release = Event()
+        complete = Event()
+        def fetch(url, limit):
+            if url == v2.BASE + self.path:
+                assert active.wait(2)
+                raise OSError("First shard refused")
+            if url == v2.BASE + path:
+                active.set()
+                try:
+                    assert release.wait(4)
+                    return self.fetch(url, limit)
+                finally:
+                    complete.set()
+            return self.fetch(url, limit)
+
+        timer = Timer(0.15, release.set)
+        def interrupt_on_first_wait(results):
+            if timer.ident is None:
+                timer.start()
+                raise KeyboardInterrupt()
+            return real_wait(results)
+
+        try:
+            with patch.object(v2, "wait", side_effect=interrupt_on_first_wait), self.assertRaises(KeyboardInterrupt):
+                v2.refresh(self.root, fetch, parallel=True)
+            self.assertTrue(complete.is_set())
+        finally:
+            release.set()
+            if timer.ident is not None:
+                timer.join()
+        self.assertIsNone(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1"))
+
     def test_background_shard_read_does_not_delay_process_exit(self):
         import subprocess
         import sys

@@ -247,7 +247,17 @@ def _prepare_shards(db, index, read, *, parallel):
                     retain(*result.result())
             finally:
                 # Pending workers can skip I/O. Running reads finish before rollback.
-                wait([result for result in pending if not result.cancel()])
+                running = [result for result in pending if not result.cancel()]
+                interrupted = None
+                while running:
+                    try:
+                        wait(running)
+                    except KeyboardInterrupt as exc:
+                        interrupted = exc
+                    else:
+                        break
+                if interrupted is not None:
+                    raise interrupted
     if len(seen) != index["recordCount"]:
         raise ValueError("Incomplete knowledge edition")
     return shards
@@ -281,7 +291,7 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA, p
             freshness.current(statement, time.time())
             _check_successor(old, previous_pair, index, raw, statement)
             shards = _prepare_shards(db, index, read, parallel=parallel)
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN EXCLUSIVE" if statement is not None else "BEGIN IMMEDIATE")
             stored = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
             latest_pair = freshness.stored_pair(db)
             if stored != (old[1] if old else None) or latest_pair != previous_pair:
