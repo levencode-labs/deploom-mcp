@@ -24,6 +24,8 @@ class CurrentSecurityProjectionTests(unittest.TestCase):
             {"status": "UNKNOWN", "reason": "MISSING_SEVERITY", "osvReason": "MISSING_SEVERITY",
              "registryReason": "COVERAGE_UNCONFIRMED"},
             {"status": "UNKNOWN", "reason": "NON_REGISTRY_SPEC"},
+            {"status": "UNKNOWN", "reason": "SNAPSHOT_INTEGRITY_UNCONFIRMED",
+             "osvReason": "SNAPSHOT_INTEGRITY_UNCONFIRMED"},
             None,
         ]
         for index, result in enumerate(results):
@@ -42,9 +44,10 @@ class CurrentSecurityProjectionTests(unittest.TestCase):
         self.assertEqual(len(compact["dependencies"]), 1)
         self.assertEqual(compact["dependencies"][0]["evidence"]["currentSecurityEvidence"], results[0])
         self.assertNotIn("unpublished provider body", json.dumps(bp))
-        expected = {"totalRows": 5, "unreportedRows": 1,
+        expected = {"totalRows": 6, "unreportedRows": 1,
                     "assessedBySource": {"OFFLINE_OSV_NPM": 1, "REGISTRY_BULK_ADVISORY": 1},
-                    "unknownByReason": {"MISSING_SEVERITY": 1, "NON_REGISTRY_SPEC": 1}}
+                    "unknownByReason": {"MISSING_SEVERITY": 1, "NON_REGISTRY_SPEC": 1,
+                                        "SNAPSHOT_INTEGRITY_UNCONFIRMED": 1}}
         self.assertEqual(bp["summary"]["currentSecurityCoverage"], expected)
         self.assertEqual(compact["summary"]["currentSecurityCoverage"], expected)
 

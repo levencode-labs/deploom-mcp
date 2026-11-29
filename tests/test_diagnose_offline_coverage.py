@@ -50,13 +50,27 @@ class SavedRunDiagnosisTests(unittest.TestCase):
             with closing(sqlite3.connect(database)) as conn:
                 conn.execute("CREATE TABLE advisory(name,id,severity,versions,ranges)")
             manifest = {"schema": 1, "ecosystem": "npm", "sha256": db_sha,
-                        "databaseSha256": hashlib.sha256(database.read_bytes()).hexdigest()}
+                        "databaseSha256": hashlib.sha256(database.read_bytes()).hexdigest(),
+                        "unpacked": database.stat().st_size, "published": 1}
             (directory / "active.json").write_text(json.dumps(manifest))
             result["planningOptions"] = {"securitySnapshot": {"status": "ready", "sha256": db_sha}}
             result_file.write_text(json.dumps(result))
-            with mock.patch.dict("os.environ", {"DEPLOOM_MCP_PUBLIC_NAMES": "", "DEPLOOM_MCP_PRIVATE_SCOPES": ""}):
+            saved = json.loads(plan)
+            saved["proposals"][0]["rows"].append(dict(rows[0]))
+            plan = json.dumps(saved).encode()
+            (directory / "plan.json").write_bytes(plan)
+            result["hashes"]["plan"] = hashlib.sha256(plan).hexdigest()
+            result_file.write_text(json.dumps(result))
+            with mock.patch.dict("os.environ", {"DEPLOOM_MCP_PUBLIC_NAMES": "", "DEPLOOM_MCP_PRIVATE_SCOPES": ""}), mock.patch(
+                    "sqlite3.connect", wraps=sqlite3.connect) as connect:
                 report = diagnose(result_file, snapshot_dir=directory)
-            self.assertEqual({"PUBLIC_PACKAGE_UNCONFIRMED": 1}, report["replayOfLegacyUnknownsWithSuppliedPolicy"])
+            self.assertEqual({"PUBLIC_PACKAGE_UNCONFIRMED": 2}, report["replayOfLegacyUnknownsWithSuppliedPolicy"])
+            connect.assert_called_once()
+            original = database.read_bytes()
+            database.write_bytes(b"!" * len(original))
+            self.assertEqual({"SNAPSHOT_INTEGRITY_UNCONFIRMED": 2},
+                             diagnose(result_file, snapshot_dir=directory)["replayOfLegacyUnknownsWithSuppliedPolicy"])
+            database.write_bytes(original)
             result["planningOptions"]["securitySnapshot"]["sha256"] = "b" * 64
             result_file.write_text(json.dumps(result))
             with self.assertRaisesRegex(ValueError, "edition differs"):
