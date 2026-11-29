@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from deploom_mcp.goal_contract import GoalContractError,assert_current_binding,canonical_digest
 from deploom_mcp.goal_execution_registry import load_host_registration,require_registered_execution_class,private_execution_budgets
-from deploom_mcp.process_runner import run_process_async
+from deploom_mcp.process_runner import run_process_async, supports_owned_process_tree
 
 
 def invoke_target_only(registration,*,verifier,config_factory,proof_cache_dir: Path,remaining_seconds: float,invocation_observer=None):
@@ -57,6 +57,8 @@ async def verify_goal_candidate(run_id: str,candidate_id: str,expected_binding_d
         remaining=registration.deadline-time.time()
         if remaining<=0:raise GoalContractError("EXECUTION_DEADLINE_EXCEEDED")
         ids=(run_id,candidate_id,expected_binding_digest,authorization) if registration.candidate_files else ()
+        if ids and not supports_owned_process_tree():
+            raise GoalContractError("PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
         budgets=private_execution_budgets(registration)
         process=await run_process_async(_worker_argv(*ids),cwd=str(Path(__file__).parent),env=dict(os.environ),
             timeout=min(remaining,budgets['workerSeconds'] if ids else 30),max_output_bytes=32768)

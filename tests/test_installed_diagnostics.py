@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from deploom_mcp import installed_diagnostics as diagnostic, refresh_history
+from deploom_mcp import __version__, installed_diagnostics as diagnostic, refresh_history
 from deploom_mcp import public_cache, shared_records_v2
 import test_public_cache as osv_fixtures
 import test_shared_records_v2 as knowledge_fixtures
@@ -194,13 +194,13 @@ class RuntimeProvenanceTests(unittest.TestCase):
         files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.core.iterdir()}
         spec = {'revision': 'a' * 40, 'version': '0.1.22', 'files': files,
                 'contentSha256': hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest()}
-        self.manifest.write_text(json.dumps({'mcpVersion': '0.2.34', 'core': spec}))
+        self.manifest.write_text(json.dumps({'mcpVersion': __version__, 'core': spec}))
         self.addCleanup(patch.stopall)
         patch.object(diagnostic, '__file__', str(self.package / 'installed_diagnostics.py')).start()
         patch.object(diagnostic.distribution, 'resolve_core_dir', return_value=self.core).start()
         patch.object(diagnostic.distribution, 'release_manifest_path', return_value=self.manifest).start()
 
-    def dist(self, version='0.2.34', editable=False):
+    def dist(self, version=__version__, editable=False):
         # Keep the synthetic credential URL at runtime, without a credential-
         # shaped literal in the public release surface (the scanner rejects it).
         synthetic_url = 'https://' + 'user:credential-should-not-leak@example.invalid/secret?token=secret'
