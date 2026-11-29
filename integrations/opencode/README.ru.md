@@ -14,6 +14,8 @@ Deploom — локальный **stdio MCP-сервер** и необязате�
 
 ### Пример OpenCode V2
 
+Команда `deploom-install-skill --client opencode --print-mcp-config` печатает формат V2. Для клиента V1 добавьте `--opencode-config-version 1`.
+
 Добавьте сервер в существующий `mcp.servers` (замените путь):
 
 ```jsonc
