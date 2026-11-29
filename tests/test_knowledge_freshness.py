@@ -8,7 +8,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from deploom_mcp import cache_status, knowledge_freshness as life
-from deploom_mcp import shared_knowledge_batch, shared_records, shared_records_v2 as v2
+from deploom_mcp import shared_knowledge_batch, shared_knowledge_evidence, shared_records, shared_records_v2 as v2
 import test_shared_records_v2 as fixtures
 import test_shared_records_v3 as scoped_fixtures
 
@@ -80,6 +80,8 @@ class FreshnessTests(unittest.TestCase):
         with patch.dict("os.environ", {"DEPLOOM_MCP_LOCAL_CACHE_ONLY": "1"}):
             self.clock.return_value = NOW + life.AGE - 1
             self.assertEqual("found", v2.lookup(self.root, *POSITIONAL)["status"])
+            pin = shared_knowledge_batch.lookup_batch(self.root, [QUERY])["results"][0]["evidenceRequest"]
+            self.assertEqual("FRESH", shared_knowledge_evidence.lookup_evidence(self.root, **pin)["freshness"])
             self.clock.return_value = NOW + life.AGE
             status = cache_status.knowledge_status(self.root)
             self.assertEqual(("UNKNOWN", life.EXPIRED, "EXPIRED", NOW, NOW + life.AGE),
@@ -88,6 +90,11 @@ class FreshnessTests(unittest.TestCase):
             batch = shared_knowledge_batch.lookup_batch(self.root, [QUERY])
             self.assertEqual(life.EXPIRED, batch["reason"])
             self.assertEqual([], batch["results"][0]["knowledge"])
+            for request in (QUERY, pin):
+                evidence = shared_knowledge_evidence.lookup_evidence(self.root, **request)
+                self.assertEqual(life.EXPIRED, evidence["reason"])
+                self.assertEqual([], evidence["knowledge"])
+                self.assertEqual([], evidence["recipes"])
 
     def test_renewal_changes_time_without_equal_revision_index_substitution(self):
         self.edition(71)
@@ -166,6 +173,7 @@ class FreshnessTests(unittest.TestCase):
         self.assertEqual(2, cache_status.status_all(root / "osv", root)["preferredKnowledgeSchema"])
         self.assertEqual(2, shared_knowledge_batch.lookup_batch(root, [QUERY])["snapshotSchema"])
         self.assertEqual(2, shared_records.lookup(root, *POSITIONAL)["snapshotSchema"])
+        self.assertEqual(2, shared_knowledge_evidence.lookup_evidence(root, **QUERY)["snapshotSchema"])
         self.clock.return_value = NOW + life.AGE
         self.assertEqual(life.EXPIRED, shared_records.lookup(root, *POSITIONAL)["reason"])
 
