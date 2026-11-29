@@ -41,6 +41,8 @@ Set `DEPLOOM_MCP_LOCAL_CACHE_ONLY=1` in the MCP server's environment and restart
 
 If the OSV snapshot has a coverage gap, the planner can send a package name and exact version to npm's Bulk Advisory endpoint only after verifying the version against anonymous public npm metadata. A completed zero-finding assessment needs no second query. Set `DEPLOOM_MCP_PUBLIC_ADVISORY_FALLBACK=0` to disable those public advisory requests.
 
+For private dependencies, configure `DEPLOOM_MCP_PRIVATE_SCOPES` and the approved corporate registry as described in the [user guide](USERGUIDE.md#6-network-and-security). `DEPLOOM_MCP_DISABLE_EXTERNAL_EVIDENCE=1` selects restricted evidence sources; without `DEPLOOM_MCP_RECORDS_MIRROR_ONLY=1`, it also disables shared-knowledge reads. None of these flags is a system-wide network sandbox for npm, installation scripts, or project commands.
+
 ## Transport
 
 For HTTP/container use, see [Streamable HTTP deployment](docs/HTTP_DEPLOYMENT.md). The default local transport is **stdio**. **Remote HTTP has no built-in user authentication or per-user project isolation**; do not expose it without an authenticated gateway and least-privilege isolation.
