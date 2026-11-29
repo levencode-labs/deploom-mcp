@@ -394,14 +394,17 @@ def main() -> int:
         patch_command.add_argument("patch", type=Path)
         patch_command.add_argument("sha256")
     from deploom_mcp.workspace_campaign import add_campaign_parser, campaign_command
-
     from deploom_mcp.workspace_experience import add_experience_parser, experience_command
+    from deploom_mcp.workspace_path import add_workspace_path_parser, workspace_path_command
 
     add_campaign_parser(commands)
+    add_workspace_path_parser(commands)
     add_experience_parser(commands)
     args = parser.parse_args()
     if args.operation == "campaign":
         return campaign_command(args)
+    if args.operation == "plan-path":
+        return workspace_path_command(args)
     if args.operation == "experience":
         return experience_command(args)
     project = Path(os.path.abspath(args.project))
