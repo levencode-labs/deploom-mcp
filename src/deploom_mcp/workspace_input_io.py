@@ -39,7 +39,7 @@ def _windows_file_api():
 
 
 @contextmanager
-def _windows_fd(path, directory):
+def _windows_fd(path, directory, *, share_write=False):
     import ctypes
     import msvcrt
 
@@ -47,7 +47,8 @@ def _windows_fd(path, directory):
     before=path.lstat()
     if not _plain(before,directory):raise GoalContractError('WORKSPACE_UNSAFE_INPUT')
     flags=0x00200000 | (0x02000000 if directory else 0)  # OPEN_REPARSE_POINT, BACKUP_SEMANTICS
-    handle=create(str(path),0x80000000,1,None,3,flags,None)
+    share = 1 | (2 if share_write else 0)  # Never share deletion of a bound object.
+    handle=create(str(path),0x80000000,share,None,3,flags,None)
     if handle == ctypes.c_void_p(-1).value:raise ctypes.WinError(ctypes.get_last_error())
     fd=None
     try:
@@ -81,16 +82,16 @@ class DirectoryBinding:
 
 
 @contextmanager
-def bound_directory(root: Path, directory: Path, root_fd=None):
+def bound_directory(root: Path, directory: Path, root_fd=None, *, share_child_writes=False):
     """Keep the selected namespace bound while opening or enumerating a child."""
     relative=directory.relative_to(root)
     with ExitStack() as held:
         if os.name=='nt':
             current=root
-            fd=root_fd if root_fd is not None else held.enter_context(_windows_fd(current,True))
+            fd=root_fd if root_fd is not None else held.enter_context(_windows_fd(current,True,share_write=share_child_writes))
             for part in relative.parts:
                 current=current/part
-                fd=held.enter_context(_windows_fd(current,True))
+                fd=held.enter_context(_windows_fd(current,True,share_write=share_child_writes))
             yield DirectoryBinding(directory,fd)
         else:
             if not hasattr(os,'O_NOFOLLOW') or os.open not in os.supports_dir_fd or os.scandir not in os.supports_fd:
