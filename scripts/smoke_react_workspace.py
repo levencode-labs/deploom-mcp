@@ -38,11 +38,12 @@ def verification_diagnostics(out):
     """Retain bounded guard facts, never paths, raw command output or authority."""
     events = []
     allowed = {
+        "workspace.input-rejected": ("failureReason", "expectedDigest", "observedDigest"),
         "filesystem.watcher.armed": ("backend", "outcome", "bufferBytes"),
         "source.snapshot.live-continuity": (
             "outcome", "failureReason", "deliveredEventCount", "relevantEventCount",
             "watchedRootsCount", "rootIdentityMatches", "projectIdentityMatches",
-            "watcherThreadAlive", "finalManifestComparison", "continuityRestored",
+            "watcherThreadAlive", "finalManifestComparison", "continuityRestored", "expectedDigest", "observedDigest",
         ),
     }
     raw = out / "verification-observations.jsonl"
@@ -58,6 +59,14 @@ def verification_diagnostics(out):
                 clean = {"event": row["event"]}
                 for key in allowed[row["event"]]:
                     value = row.get(key)
+                    if key in ("expectedDigest", "observedDigest"):
+                        if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value):
+                            clean[key] = value
+                        continue
+                    if row["event"] == "workspace.input-rejected" and value not in (
+                            "SOURCE_CONTINUITY", "LOCK_IDENTITY", "RESOLVED_LOCK_IDENTITY", "TOOLCHAIN_IDENTITY",
+                            "UNSTABLE_READ", "SOURCE_READ_UNCONFIRMED"):
+                        continue
                     if (type(value) in (int, bool)
                             or isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value)):
                         clean[key] = value
