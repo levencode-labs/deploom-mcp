@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
 
 _DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024
@@ -71,23 +71,9 @@ class _TailBuffer:
 def _parent_exited(proc) -> bool:
     if os.name == "nt":
         return proc.poll() is not None
-    # Keep the leader waitable until after signalling its private group.
-    # Reaping it first would allow a later killpg to target a recycled PGID.
-    if hasattr(os, "waitid"):
-        return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-    # Python 3.12 on macOS exposes kqueue but has no os.waitid.
-    import select
-    from contextlib import closing
+    from ._posix_wait import waitable_child_exited
 
-    with closing(select.kqueue()) as watcher:
-        event = select.kevent(
-            proc.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
-            fflags=select.KQ_NOTE_EXIT,
-        )
-        try:
-            return bool(watcher.control([event], 1, 0))
-        except ProcessLookupError:
-            return True
+    return waitable_child_exited(proc.pid)
 
 
 def _drain_available(streams) -> bool:
@@ -127,8 +113,10 @@ def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
         if job is None and owns_posix_group:
             try:
                 parent_exited = _parent_exited(proc)
-            except ChildProcessError as exc:
+            except (ChildProcessError, ProcessLookupError) as exc:
                 raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader reaped externally") from exc
+            except OSError as exc:
+                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader identity unproven") from exc
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -154,14 +142,13 @@ def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
             raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: parent still running") from exc
 
 
-def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None,
+def _run_process(argv, *, cwd, env, deadline, max_output_bytes, stop=None,
                  inherit_worker_group=False) -> ProcessRun:
     out = _TailBuffer(max_output_bytes)
     err = _TailBuffer(max_output_bytes)
     if stop is not None and stop.is_set():
         return ProcessRun(-1, "", "")
 
-    deadline = None if timeout is None else time.monotonic() + timeout
     proc = None
     job = None
     linux_owner = None
@@ -187,6 +174,10 @@ def _run_process(argv, *, cwd, env, timeout, max_output_bytes, stop=None,
             # that session's group so the worker's supervisor can stop them.
             owns_posix_group = not (inherit_worker_group and os.getpid() == os.getsid(0))
             kwargs = {"start_new_session": owns_posix_group, "env": env}
+        if deadline is not None and time.monotonic() >= deadline:
+            return ProcessRun(-1, "", "", timed_out=True)
+        if stop is not None and stop.is_set():
+            return ProcessRun(-1, "", "")
         proc = subprocess.Popen(
             launch_argv, cwd=cwd, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, **kwargs,
@@ -247,8 +238,9 @@ def run_process(
     inherit_worker_group: bool = False,
 ) -> ProcessRun:
     """Run a child, optionally keeping a leaf probe in its POSIX worker group."""
+    deadline = None if timeout is None else time.monotonic() + timeout
     return _run_process(
-        argv, cwd=cwd, env=env, timeout=timeout, max_output_bytes=max_output_bytes,
+        argv, cwd=cwd, env=env, deadline=deadline, max_output_bytes=max_output_bytes,
         inherit_worker_group=inherit_worker_group,
     )
 
@@ -262,7 +254,12 @@ async def run_process_async(
     max_output_bytes: int = _DEFAULT_MAX_OUTPUT_BYTES,
     cancel_event: Optional[asyncio.Event] = None,
 ) -> ProcessRun:
-    """Run one owned child off the event loop, waiting for cleanup on cancellation."""
+    """Include executor queue time in the timeout and retain ownership through cleanup."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+
+    def remaining_time():
+        return None if deadline is None else max(0, deadline - time.monotonic())
+
     if cancel_event is not None and cancel_event.is_set():
         return ProcessRun(-1, "", "")
     stop = threading.Event()
@@ -272,11 +269,14 @@ async def run_process_async(
     def execute():
         nonlocal started
         with launch_lock:
+            remaining = remaining_time()
+            if remaining == 0:
+                return ProcessRun(-1, "", "", timed_out=True)
             if stop.is_set():
                 return ProcessRun(-1, "", "")
             started = True
         return _run_process(
-            argv, cwd=cwd, env=env, timeout=timeout, max_output_bytes=max_output_bytes, stop=stop,
+            argv, cwd=cwd, env=env, deadline=deadline, max_output_bytes=max_output_bytes, stop=stop,
         )
 
     def request_stop() -> bool:
@@ -287,13 +287,20 @@ async def run_process_async(
     worker = asyncio.create_task(asyncio.to_thread(execute))
     cancel_wait = None
     try:
+        pending = [worker]
         if cancel_event is not None:
             cancel_wait = asyncio.create_task(cancel_event.wait())
-            await asyncio.wait((worker, cancel_wait), return_when=asyncio.FIRST_COMPLETED)
-            if cancel_event.is_set() and not request_stop():
-                worker.cancel()
-                return ProcessRun(-1, "", "")
+            pending.append(cancel_wait)
+        done, _ = await asyncio.wait(
+            pending, timeout=remaining_time(), return_when=asyncio.FIRST_COMPLETED,
+        )
+        timed_out = not done
+        if (timed_out or (cancel_event is not None and cancel_event.is_set())) and not request_stop():
+            worker.cancel()
+            return ProcessRun(-1, "", "", timed_out=timed_out)
         result = await asyncio.shield(worker)
+        if timed_out:
+            return replace(result, timed_out=True)
         if cancel_event is not None and cancel_event.is_set() and result.returncode == 0:
             return ProcessRun(-1, result.stdout, result.stderr, result.timed_out)
         return result

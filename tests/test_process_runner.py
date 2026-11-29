@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -485,6 +486,32 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
                 await _close_fixture_task(task)
         spawn.assert_not_called()
 
+    async def test_timeout_while_executor_slot_is_held_does_not_spawn(self) -> None:
+        loop = asyncio.get_running_loop()
+        worker_ready = asyncio.Event()
+        release_worker = threading.Event()
+
+        def occupy_executor():
+            loop.call_soon_threadsafe(worker_ready.set)
+            release_worker.wait(5)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            loop.set_default_executor(executor)
+            occupied = loop.run_in_executor(None, occupy_executor)
+            try:
+                await asyncio.wait_for(worker_ready.wait(), timeout=2)
+                with patch("deploom_mcp.process_runner.subprocess.Popen") as spawn:
+                    result = await asyncio.wait_for(self._run(SLEEP_CODE, timeout=.1), timeout=2)
+                    self.assertTrue(result.timed_out)
+                    self.assertFalse(occupied.done(), "result must arrive while the only slot is occupied")
+                    release_worker.set()
+                    await occupied
+                    await loop.run_in_executor(None, lambda: None)
+                    spawn.assert_not_called()
+            finally:
+                release_worker.set()
+                await occupied
+
     async def test_pre_cancelled_event_does_not_spawn(self) -> None:
         cancel = asyncio.Event()
         cancel.set()
@@ -493,6 +520,18 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
         spawn.assert_not_called()
         self.assertNotEqual(result.returncode, 0)
 
+    def test_lost_process_identity_never_signals_group(self) -> None:
+        for error in (ProcessLookupError, ChildProcessError):
+            with self.subTest(error=error):
+                proc = Mock(pid=42)
+                with patch("deploom_mcp.process_runner.os.name", "posix"), \
+                     patch("deploom_mcp._posix_wait.waitable_child_exited", side_effect=error), \
+                     patch("deploom_mcp.process_runner.os.killpg", create=True) as kill:
+                    with self.assertRaisesRegex(RuntimeError, "PROCESS_TREE_STOP_UNCONFIRMED"):
+                        _stop_tree(proc, None, time.monotonic() + 2)
+                kill.assert_not_called()
+                proc.wait.assert_called_once()
+
     def test_darwin_denied_group_signal_requires_no_live_members(self) -> None:
         for member_state in ("Z+", "S"):
             with self.subTest(member_state=member_state):
@@ -500,6 +539,7 @@ class ProcessRunnerAsyncTests(unittest.IsolatedAsyncioTestCase):
                 observed = subprocess.CompletedProcess([], 0, stdout=f"42 {member_state}\n43 S\n")
                 with patch("deploom_mcp.process_runner.sys.platform", "darwin"), \
                      patch("deploom_mcp.process_runner._parent_exited", return_value=True), \
+                     patch("deploom_mcp.process_runner.signal.SIGKILL", 9, create=True), \
                      patch("deploom_mcp.process_runner.os.killpg", side_effect=PermissionError, create=True), \
                      patch("deploom_mcp.process_runner.subprocess.run", return_value=observed):
                     if member_state == "S":
