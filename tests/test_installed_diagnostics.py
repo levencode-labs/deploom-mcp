@@ -18,6 +18,14 @@ import test_public_cache as osv_fixtures
 import test_shared_records_v2 as knowledge_fixtures
 
 
+class HostPythonRangeTests(unittest.TestCase):
+    def test_boundaries(self):
+        from deploom_mcp.distribution import supported_host_python
+        for minor in (11, 12, 13, 14, 15):
+            with self.subTest(minor=minor):
+                self.assertEqual(supported_host_python((3, minor)), minor in (12, 13, 14))
+
+
 class InstalledStateTests(unittest.TestCase):
     def setUp(self):
         self.osv = osv_fixtures.PublicCacheTests()
