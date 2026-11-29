@@ -56,6 +56,16 @@ class ReactWorkspaceDiagnosticsTests(unittest.TestCase):
             self.assertNotIn("private", json.dumps(result))
             self.assertEqual(json.loads((root / "verification-diagnostics.json").read_bytes()), result)
 
+    def test_rejection_keeps_only_reviewed_reasons_and_hex_digests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            row = {"event": "workspace.input-rejected", "failureReason": "LOCK_IDENTITY",
+                   "expectedDigest": "a" * 64, "observedDigest": "private-value"}
+            (root / "verification-observations.jsonl").write_text(json.dumps(row))
+            diagnostic = verification_diagnostics(root)["events"][0]
+            self.assertEqual(diagnostic, {"event": row["event"], "expectedDigest": row["expectedDigest"],
+                                          "failureReason": row["failureReason"]})
+
     def test_missing_or_bursty_observations_do_not_invent_success(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
