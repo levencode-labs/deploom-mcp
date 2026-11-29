@@ -1,11 +1,13 @@
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from deploom_mcp import workspace_path as path
+from deploom_mcp import workspace_campaign, workspace_path as path
 from deploom_mcp.goal_contract import GoalContractError
 
 
@@ -77,6 +79,94 @@ class WorkspacePathTests(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertNotIn("campaignPlan", result)
 
+    def test_path_is_not_returned_after_final_hashing_or_cleanup_exhausts_budget(self):
+        path._core()
+        campaign = {**self.campaign, "toolchain": {}, "sourceSnapshotKey": "f" * 32}
+        payload = {"start": "old", "goal": "goal"}
+        found = {"status": "PATH_PROVEN", "path": [self.bridge], "campaignPlan": campaign,
+                 "edges": [self.bridge], "search": {"states": 2}}
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            project, cache, scratch = (root / name for name in ("project", "cache", "scratch"))
+            for location in (project, cache, scratch):
+                location.mkdir()
+            snapshot = SimpleNamespace(key=campaign["sourceSnapshotKey"], capture_root=project, root=project)
+            for delayed in ("initial hashing", "source hashing", "final hashing", "cleanup"):
+                with self.subTest(delayed=delayed):
+                    now = [100.0]
+                    hash_count = [0]
+
+                    def toolchain():
+                        hash_count[0] += 1
+                        if (delayed, hash_count[0]) in {("initial hashing", 1), ("final hashing", 2)}:
+                            now[0] += 1.5
+                        return {}
+
+                    def source_key(*_, **__):
+                        if delayed == "source hashing":
+                            now[0] += 1.5
+                        return snapshot.key
+
+                    @contextmanager
+                    def temporary(**_):
+                        yield str(scratch)
+                        if delayed == "cleanup":
+                            now[0] += 1.5
+
+                    with (
+                        patch.object(path, "_request", return_value=(campaign, [], {"old": []}, {}, {**self.limits, "maxSeconds": 1})),
+                        patch.object(path, "workspace_toolchain", side_effect=toolchain),
+                        patch.object(path, "TemporaryDirectory", side_effect=temporary),
+                        patch.object(path, "_baseline", return_value=(self.start, {})),
+                        patch.object(path, "_search", return_value=found),
+                        patch("source_snapshot.verification_source_snapshot_scope", return_value=nullcontext(snapshot)),
+                        patch("source_snapshot.source_snapshot_fingerprint", side_effect=source_key),
+                        patch.object(workspace_campaign.time, "monotonic", side_effect=lambda: now[0]),
+                    ):
+                        result = path.plan_workspace_path(project, payload, cache, scratch)
+                    self.assertEqual(result["status"], "BUDGET_EXHAUSTED")
+                    self.assertEqual(result["reason"], "MAX_SECONDS")
+                    self.assertEqual(result["path"], [])
+                    self.assertNotIn("campaignPlan", result)
+
+    def test_subsecond_budget_never_enters_the_native_resolver(self):
+        path._core()
+        campaign = {**self.campaign, "registry": "https://registry.npmjs.org"}
+        budget = SimpleNamespace(remaining=lambda: 0.02)
+        with (
+            patch.object(workspace_campaign, "observe_npm_workspace", return_value=({}, b"{}", {}, frozenset(), None)),
+            patch("workspace_npm_preflight.run_workspace_npm_preflight",
+                  return_value={"status": "UNKNOWN", "code": "TEST_RESOLVER"}) as native,
+        ):
+            with self.assertRaisesRegex(GoalContractError, "CAMPAIGN_DEADLINE_EXCEEDED"):
+                path._probe(self.start, self.bridge, campaign, self.root, self.root, budget, ())
+            native.assert_not_called()
+            # The existing P01 entry keeps its whole-second minimum.
+            workspace_campaign._resolve_cohort(self.root, self.root, campaign, self.bridge["cohort"], self.root, budget)
+            self.assertEqual(native.call_args.kwargs["timeout_seconds"], 1)
+
+    def test_search_cannot_spend_native_budget_with_less_than_a_second(self):
+        with patch.object(path, "_probe") as probe:
+            result = path._search(self.start, self.root, self.campaign, {"old": [self.bridge]}, ["."], "goal",
+                                  self.limits, self.root, self.root, SimpleNamespace(remaining=lambda: 0.02))
+        probe.assert_not_called()
+        self.assertEqual((result["status"], result["reason"]), ("BUDGET_EXHAUSTED", "MAX_SECONDS"))
+        self.assertEqual(result["search"]["nativeInvocationsUpperBound"], 0)
+
+    def test_replaced_predecessor_config_is_refused_before_native_invocation(self):
+        path._core()
+        campaign = {**self.campaign, "registry": "https://registry.npmjs.org"}
+        accepted = path.Candidate(self.start.node, self.root, self.start.lock, self.start.manifests,
+                                  npmrc_sha256=sha256(b"save-exact=true\n").hexdigest())
+        with (
+            patch.object(workspace_campaign, "observe_npm_workspace",
+                         return_value=({}, b"{}", {}, frozenset(), b"save-exact=true\r\n")),
+            patch("workspace_npm_preflight.run_workspace_npm_preflight") as native,
+        ):
+            with self.assertRaisesRegex(GoalContractError, "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"):
+                path._probe(accepted, self.bridge, campaign, self.root, self.root, path._Budget(30), ())
+            native.assert_not_called()
+
     def test_state_budget_keeps_distinct_native_locks_for_the_same_vector(self):
         branch = self.edge("other", "old", "middle", "5.0.0", "6.0.0", cost=2)
 
@@ -121,22 +211,35 @@ class WorkspacePathTests(unittest.TestCase):
                         "reauthor": None, "mutable": [key], "assignment": [[*key, "6.0.0"]]}
 
             controls = [
-                ({}, lock, None, "NO_PROVEN_PATH", "ERESOLVE"),
-                ({}, lock, {}, "UNKNOWN", "WORKSPACE_PATH_RESOLVER_RECEIPT_UNBOUND"),
-                ({}, b"different prior lock", None, "UNKNOWN", "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"),
-                ({"sourceManifestSha256": {".": "4" * 64}}, lock, None, "UNKNOWN", "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"),
+                ({}, lock, None, None, None, "NO_PROVEN_PATH", "ERESOLVE"),
+                ({}, lock, {}, None, None, "UNKNOWN", "WORKSPACE_PATH_RESOLVER_RECEIPT_UNBOUND"),
+                ({}, b"different prior lock", None, None, None, "UNKNOWN", "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"),
+                ({"sourceManifestSha256": {".": "4" * 64}}, lock, None, None, None,
+                 "UNKNOWN", "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"),
+                ({}, lock, None, b"save-exact=true\n", None, "UNKNOWN", "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"),
+                ({}, lock, None, b"save-exact=true\n", b"save-exact=true\n", "NO_PROVEN_PATH", "ERESOLVE"),
+                ({}, lock, None, b"save-exact=true\r\n", b"save-exact=true\n", "UNKNOWN", "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"),
             ]
-            for drift, source_lock, disk, expected, reason in controls:
-                with self.subTest(drift=drift, source_lock=source_lock, disk=disk):
+            for drift, source_lock, disk, config, predecessor_config, expected, reason in controls:
+                with self.subTest(drift=drift, source_lock=source_lock, disk=disk, config=config,
+                                  predecessor_config=predecessor_config):
+                    accepted = path.Candidate("old", base, current.lock, current.manifests,
+                                              npmrc_sha256=hash_bytes(predecessor_config) if predecessor_config else None)
                     (base / "package-lock.json").write_bytes(source_lock)
                     observed = {**identity, **drift}
+                    if config is not None:
+                        # The previous state observed absence. The next native
+                        # attempt has internally consistent, newly added bytes.
+                        (base / ".npmrc").write_bytes(config)
+                        (native / ".npmrc").write_bytes(config)
+                        observed["rootNpmrcSha256"] = hash_bytes(config)
                     receipt = {"status": "RESOLUTION_FAILED", "code": "ERESOLVE", "authority": "LOCKFILE_ONLY",
                                "baselineLockSha256": current.lock, "candidateLockSha256": hash_bytes(lock),
                                "resolverIdentitySha256": hash_bytes(json.dumps(observed, sort_keys=True).encode())}
                     raw = json.dumps({"identity": observed, "receipt": receipt if disk is None else disk}).encode()
                     (native / "receipt.json").write_bytes(raw)
                     with patch.object(path, "_resolve_cohort", return_value={**receipt, "workspace": str(native)}):
-                        result = path._search(current, base, campaign, {"old": [self.bridge]}, {".": "x"},
+                        result = path._search(accepted, base, campaign, {"old": [self.bridge]}, {".": "x"},
                                               "goal", self.limits, scratch, cache, path._Budget(30))
                     self.assertEqual(result["status"], expected)
                     edge = result["edges"][0]
@@ -145,6 +248,7 @@ class WorkspacePathTests(unittest.TestCase):
                         self.assertEqual(edge["resolverIdentitySha256"], receipt["resolverIdentitySha256"])
                         self.assertEqual(edge["resolverReceiptSha256"], hash_bytes(raw))
                         self.assertEqual(edge["resolverToolchain"], tools)
+                        self.assertEqual(edge["rootNpmrcSha256"], accepted.npmrc_sha256)
                     else:
                         self.assertNotIn("resolverReceiptSha256", edge)
 

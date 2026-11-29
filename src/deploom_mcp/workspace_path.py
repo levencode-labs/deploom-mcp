@@ -31,10 +31,11 @@ class Candidate:
     lock: str
     manifests: str
     repairs: tuple = ()
+    npmrc_sha256: str | None = None
 
     @property
     def key(self):
-        return self.node, self.lock, self.manifests, self.repairs
+        return self.node, self.lock, self.manifests, self.npmrc_sha256, self.repairs
 
 
 def _changes(selectors, before, after):
@@ -119,7 +120,9 @@ def _baseline(project, campaign, selectors, start, versions):
             actual = npm_lock_resolved_instance(packages, name, "" if owner == "." else owner)
             _require(declarations.get((owner, section, name)) == version and actual and actual[1] == version
                      and not packages[actual[0]].get("link"), "WORKSPACE_PATH_BASELINE_VECTOR_MISMATCH")
-        return Candidate(start, project, lock_hash, canonical_digest(owners)), owners
+        config = inputs.get(".npmrc")
+        return Candidate(start, project, lock_hash, canonical_digest(owners),
+                         npmrc_sha256=_sha(config) if config is not None else None), owners
 
     return observe_npm_workspace(project, plan_snapshot=bind)
 
@@ -172,7 +175,7 @@ def _bound_resolver(current, outcome, cohort, campaign, scratch):
              and canonical_digest(identity["sourceManifestSha256"]) == current.manifests
              and identity["registrySha256"] == _sha(campaign["registry"].encode())
              and identity["npmPolicy"] == ["install", "--package-lock-only", *WORKSPACE_NPM_POLICY]
-             and identity.get("rootNpmrcSha256") == config_sha == staged_config_sha
+             and identity.get("rootNpmrcSha256") == config_sha == staged_config_sha == current.npmrc_sha256
              and identity["reauthor"] is None
              and identity.get("immutableInstances", []) == sorted(campaign.get("immutableInstances", []))
              and {tuple(row) for row in identity["mutable"]} == requested.keys()
@@ -183,14 +186,16 @@ def _bound_resolver(current, outcome, cohort, campaign, scratch):
     _require({owner: _sha(raw) for owner, raw in manifests.items()} == identity["candidateManifestSha256"],
              "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT")
     details = {"resolverIdentitySha256": identity_sha, "resolverReceiptSha256": _sha(receipt_bytes),
-               "resolverToolchain": tools, "sourceManifestSetSha256": current.manifests}
+               "resolverToolchain": tools, "sourceManifestSetSha256": current.manifests,
+               "rootNpmrcSha256": current.npmrc_sha256}
     return directory, resolver, baseline, lock, manifests, details
 
 
 def _probe(current, edge, campaign, scratch, cache, budget, repairs):
     from workspace_npm_obligations import compile_npm_workspace_obligations
 
-    outcome = _resolve_cohort(current.project, scratch, campaign, edge["cohort"], cache, budget)
+    outcome = _resolve_cohort(current.project, scratch, campaign, edge["cohort"], cache, budget,
+                              strict_deadline=True, expected_npmrc_sha256=current.npmrc_sha256)
     code, status = outcome["code"], outcome["status"]
     if status not in {"RESOLUTION_PASSED", "RESOLUTION_FAILED"}:
         return "UNKNOWN", code, None, {}
@@ -208,7 +213,7 @@ def _probe(current, edge, campaign, scratch, cache, budget, repairs):
         return "BLOCKED", "CAMPAIGN_HELD_OR_FOREIGN_DECLARATION", None, details
     _authorized_files(resolver, plan, edge.get("sourceRepairs", []))
     candidate = Candidate(edge["to"], directory, plan["approvedLockSha256"],
-                          canonical_digest(identity["candidateManifestSha256"]), repairs)
+                          canonical_digest(identity["candidateManifestSha256"]), repairs, current.npmrc_sha256)
     return "LOCK_ADMISSIBLE", code, candidate, {**details, "candidateLockSha256": candidate.lock}
 
 
@@ -251,6 +256,7 @@ def _search(initial, project, campaign, edges, owners, goal, limits, scratch, ca
                     if native + 2 > limits["maxNativeInvocations"]:
                         budget_reason = "MAX_NATIVE_INVOCATIONS"
                         break
+                    _require(budget.remaining() >= 1, "CAMPAIGN_DEADLINE_EXCEEDED")
                     # Core runs at most the npm resolver and the native peer
                     # observer for one cohort without reauthoring.
                     native += 2
@@ -286,34 +292,43 @@ def plan_workspace_path(project, payload, cache, scratch):
     from source_snapshot_storage import prefer_snapshot_parent
 
     campaign, selectors, nodes, edges, limits = _request(payload)
+    budget = _Budget(limits["maxSeconds"])
+    request_digest = canonical_digest(payload)
     project, cache, scratch = map(_directory, (project, cache, scratch))
     for other in (cache, scratch):
         _disjoint(project, other)
     _disjoint(cache, scratch)
-    _require(workspace_toolchain() == campaign["toolchain"], "CAMPAIGN_TOOLCHAIN_CHANGED")
-    budget = _Budget(limits["maxSeconds"])
-    with TemporaryDirectory(prefix="deploom-path-", dir=scratch) as directory:
-        temporary = Path(directory)
-        with prefer_snapshot_parent(temporary), verification_source_snapshot_scope(
-            project, timeout_seconds=budget.remaining(), strict_cleanup=True
-        ) as snapshot:
-            _require(snapshot.key == campaign["sourceSnapshotKey"] and snapshot.capture_root == project,
-                     "WORKSPACE_PATH_BASELINE_SOURCE_MISMATCH")
-            initial, owners = _baseline(snapshot.root, campaign, selectors, payload["start"], nodes[payload["start"]])
-            result = _search(initial, snapshot.root, campaign, edges, owners, payload["goal"], limits,
-                             temporary / "edges", cache, budget)
+    result = {"edges": [], "search": {"states": 0, "transitions": 0, "nativeInvocationsUpperBound": 0}}
+    try:
+        tools = workspace_toolchain()
+        budget.remaining()
+        _require(tools == campaign["toolchain"], "CAMPAIGN_TOOLCHAIN_CHANGED")
+        with TemporaryDirectory(prefix="deploom-path-", dir=scratch) as directory:
+            temporary = Path(directory)
+            with prefer_snapshot_parent(temporary), verification_source_snapshot_scope(
+                project, timeout_seconds=budget.remaining(), strict_cleanup=True
+            ) as snapshot:
+                _require(snapshot.key == campaign["sourceSnapshotKey"] and snapshot.capture_root == project,
+                         "WORKSPACE_PATH_BASELINE_SOURCE_MISMATCH")
+                initial, owners = _baseline(snapshot.root, campaign, selectors, payload["start"], nodes[payload["start"]])
+                result = _search(initial, snapshot.root, campaign, edges, owners, payload["goal"], limits,
+                                 temporary / "edges", cache, budget)
+            if result["status"] != "BUDGET_EXHAUSTED":
+                source_key = source_snapshot_fingerprint(project, remaining_budget=budget.remaining)
+                budget.remaining()
+                _require(source_key == campaign["sourceSnapshotKey"], "WORKSPACE_PATH_BASELINE_SOURCE_CHANGED")
+                tools = workspace_toolchain()
+                budget.remaining()
+                _require(tools == campaign["toolchain"], "CAMPAIGN_TOOLCHAIN_CHANGED")
         if result["status"] != "BUDGET_EXHAUSTED":
-            try:
-                _require(source_snapshot_fingerprint(project, remaining_budget=budget.remaining) == campaign["sourceSnapshotKey"],
-                         "WORKSPACE_PATH_BASELINE_SOURCE_CHANGED")
-                _require(workspace_toolchain() == campaign["toolchain"], "CAMPAIGN_TOOLCHAIN_CHANGED")
-            except GoalContractError as exc:
-                if exc.code != "CAMPAIGN_DEADLINE_EXCEEDED":
-                    raise
-                result = {"status": "BUDGET_EXHAUSTED", "reason": "MAX_SECONDS", "path": [],
-                          "edges": result["edges"], "search": result["search"]}
+            budget.remaining()
+    except GoalContractError as exc:
+        if exc.code != "CAMPAIGN_DEADLINE_EXCEEDED":
+            raise
+        result = {"status": "BUDGET_EXHAUSTED", "reason": "MAX_SECONDS", "path": [],
+                  "edges": result["edges"], "search": result["search"]}
     return {"ok": True, "authority": "PLANNING_ONLY", "verification": "NOT_RUN", "executionReady": False,
-            "scope": "DECLARED_EXACT_NPM_WORKSPACE_GRAPH", "requestDigest": canonical_digest(payload),
+            "scope": "DECLARED_EXACT_NPM_WORKSPACE_GRAPH", "requestDigest": request_digest,
             "limits": limits, **result}
 
 

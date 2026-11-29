@@ -22,9 +22,9 @@ The project is read-only. Scratch and the preseeded npm cache must be existing, 
 
 The graph can give the same owner/package several exact versions on successive edges. Put coupled changes in one edge. For example, a graph can declare old, bridge, and goal vectors with is-number 5.0.0, 6.0.0, and 7.0.0 for one tools owner. A direct edge that requires the bridge source hash is tested and blocked when the original source has a different preimage.
 
-A state includes the resolved lock, exact manifests, and the sequence of authorized source hashes. A recipe edge checks its preimage before running npm. It carries the approved postimage hash forward for subsequent edges. The actual postimage files are inputs to P01. A recipe hash match does not verify application behavior.
+A state includes the resolved lock, exact manifests, root .npmrc identity or its absence, and the sequence of authorized source hashes. A recipe edge checks its preimage before running npm. It carries the approved postimage hash forward for subsequent edges. The actual postimage files are inputs to P01. A recipe hash match does not verify application behavior.
 
-The native invocation budget reserves two launches per probed edge for npm resolution and its peer observer. The report gives a conservative upper bound. The objective is minimum declared cost among proven edges examined within the supplied graph and limits.
+The native invocation budget reserves two launches per probed edge for npm resolution and its peer observer. The report gives a conservative upper bound. Search skips native resolution with less than one second remaining. Expiry during final hashing or scratch cleanup also yields BUDGET_EXHAUSTED. The objective is minimum declared cost among proven edges examined within the supplied graph and limits.
 
 ## Read the result
 

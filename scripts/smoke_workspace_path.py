@@ -98,6 +98,7 @@ def run(out, cache):
         f"{tools}/package.json": owner("tools", {"is-number": "5.0.0"}),
         f"{legacy}/package.json": owner("held", {"js-tokens": "4.0.0"}),
         "migration-mode.cjs": modes[0],
+        ".npmrc": b"save-exact=true\n",
         "verify.cjs": _CHECK,
     })
     execute("baseline-lock", [*npm, "install", "--package-lock-only", *WORKSPACE_NPM_POLICY, *common],
@@ -153,6 +154,7 @@ def run(out, cache):
             or observed["split"]["status"] != "BLOCKED"
             or observed["split"]["reason"] not in {"ERESOLVE", "LOCK_PEER_MISMATCH", "HELD_LOCK_PROVIDER_CHANGED"}
             or observed["split"]["resolverToolchain"] != graph["campaign"]["toolchain"]
+            or any(observed[edge]["rootNpmrcSha256"] != original[".npmrc"] for edge in ("split", "bridge", "finish"))
             or len(observed["split"]["resolverIdentitySha256"]) != 64
             or len(observed["split"]["resolverReceiptSha256"]) != 64
             or len(observed["split"]["sourceManifestSetSha256"]) != 64
