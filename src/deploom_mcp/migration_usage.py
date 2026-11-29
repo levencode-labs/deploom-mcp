@@ -144,6 +144,9 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                         return _app(reason='USAGE_DEADLINE')
                     if digest(_read_bytes(project / relative, 131072, parent_binding=binding)) != expected_sha:
                         return _app(status='STALE', reason='USAGE_SOURCE_CHANGED')
+        hashes = dict(identities)
+        for row in parsed['observations']:
+            row['beforeSha256'] = hashes[row['path']]
         coverage.update(parseErrors=parsed['parseErrors'],dynamicLoads=parsed['dynamicLoads'],aliasLoads=parsed['aliasLoads'],dynamicConfigs=parsed['dynamicConfigs'],omittedObservations=parsed['omittedObservations'],omittedSymbols=parsed['omittedSymbols'])
         incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached','parseErrors','dynamicLoads','aliasLoads','dynamicConfigs','omittedObservations','omittedSymbols'])
         result.update(status='UNKNOWN' if incomplete else ('OBSERVED_SYNTAX_ONLY' if parsed['observations'] else 'NOT_OBSERVED_SCOPED'),
