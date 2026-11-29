@@ -143,35 +143,73 @@ def _recipe_state(edge, current, baseline, owners, held, memo):
     return None, tuple(sorted(changed.items()))
 
 
-def _probe(current, edge, campaign, scratch, cache, budget, repairs):
+def _bound_resolver(current, outcome, cohort, campaign, scratch):
     from deploom_mcp.workspace_acceptance import _candidate_manifests
+    from workspace_npm_preflight import WORKSPACE_NPM_POLICY
+
+    directory = _plain_under(Path(outcome["workspace"]), scratch)
+    receipt_bytes = _read(directory / "receipt.json", scratch)
+    resolver = _json(receipt_bytes)
+    identity, receipt = resolver["identity"], resolver["receipt"]
+    identity_sha = _sha(json.dumps(identity, sort_keys=True).encode())
+    returned = {key: value for key, value in outcome.items() if key != "workspace"}
+    _require(canonical_digest(receipt) == canonical_digest(returned)
+             and receipt["authority"] == "LOCKFILE_ONLY"
+             and receipt["resolverIdentitySha256"] == identity_sha,
+             "WORKSPACE_PATH_RESOLVER_RECEIPT_UNBOUND")
+
+    tools = {"nodeSha256": identity.get("nodeBinarySha256"), "npmCliSha256": identity.get("npmEntrypointSha256")}
+    baseline = _read(current.project / "package-lock.json", current.project)
+    lock = _read(directory / "package-lock.json", scratch)
+    npmrc = _plain_under(current.project / ".npmrc", current.project)
+    staged_npmrc = _plain_under(directory / ".npmrc", scratch)
+    config_sha = _sha(_read(npmrc, current.project)) if npmrc.exists() else None
+    staged_config_sha = _sha(_read(staged_npmrc, scratch)) if staged_npmrc.exists() else None
+    requested = {_selector(change): change["toVersion"] for change in cohort["changes"]}
+    assignment = {tuple(row[:3]): row[3] for row in identity["assignment"]}
+    _require(tools == campaign["toolchain"]
+             and identity["baselineLockSha256"] == receipt["baselineLockSha256"] == current.lock == _sha(baseline)
+             and canonical_digest(identity["sourceManifestSha256"]) == current.manifests
+             and identity["registrySha256"] == _sha(campaign["registry"].encode())
+             and identity["npmPolicy"] == ["install", "--package-lock-only", *WORKSPACE_NPM_POLICY]
+             and identity.get("rootNpmrcSha256") == config_sha == staged_config_sha
+             and identity["reauthor"] is None
+             and identity.get("immutableInstances", []) == sorted(campaign.get("immutableInstances", []))
+             and {tuple(row) for row in identity["mutable"]} == requested.keys()
+             and all(assignment.get(key) == version for key, version in requested.items())
+             and _sha(lock) == receipt["candidateLockSha256"],
+             "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT")
+    manifests = _candidate_manifests(directory, resolver)
+    _require({owner: _sha(raw) for owner, raw in manifests.items()} == identity["candidateManifestSha256"],
+             "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT")
+    details = {"resolverIdentitySha256": identity_sha, "resolverReceiptSha256": _sha(receipt_bytes),
+               "resolverToolchain": tools, "sourceManifestSetSha256": current.manifests}
+    return directory, resolver, baseline, lock, manifests, details
+
+
+def _probe(current, edge, campaign, scratch, cache, budget, repairs):
     from workspace_npm_obligations import compile_npm_workspace_obligations
 
     outcome = _resolve_cohort(current.project, scratch, campaign, edge["cohort"], cache, budget)
-    code = outcome["code"]
-    if outcome["status"] != "RESOLUTION_PASSED":
-        return ("BLOCKED" if outcome["status"] == "RESOLUTION_FAILED" else "UNKNOWN"), code, None, {}
-    directory = _plain_under(Path(outcome["workspace"]), scratch)
-    resolver = _json(_read(directory / "receipt.json", scratch))
-    lock = _read(directory / "package-lock.json", scratch)
-    plan = compile_npm_workspace_obligations(_read(current.project / "package-lock.json", current.project), lock,
-                                              _candidate_manifests(directory, resolver), resolver)
+    code, status = outcome["code"], outcome["status"]
+    if status not in {"RESOLUTION_PASSED", "RESOLUTION_FAILED"}:
+        return "UNKNOWN", code, None, {}
+    if not outcome.get("workspace"):
+        return "UNKNOWN", "WORKSPACE_PATH_RESOLVER_RECEIPT_UNBOUND", None, {}
+    directory, resolver, baseline, lock, manifests, details = _bound_resolver(
+        current, outcome, edge["cohort"], campaign, scratch)
+    if status == "RESOLUTION_FAILED":
+        return "BLOCKED", code, None, details
+
+    plan = compile_npm_workspace_obligations(baseline, lock, manifests, resolver)
     identity = resolver["identity"]
-    source_manifest_hash = canonical_digest(identity["sourceManifestSha256"])
-    if (plan["baselineLockSha256"] != current.lock or source_manifest_hash != current.manifests
-            or plan["resolverToolchain"] != campaign["toolchain"]
-            or plan["registrySha256"] != _sha(campaign["registry"].encode())
-            or plan["resolverIdentitySha256"] != outcome["resolverIdentitySha256"]
-            or plan["approvedLockSha256"] != outcome["candidateLockSha256"]):
-        return "UNKNOWN", "WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT", None, {}
     held = campaign["heldOwners"]
     if any(identity["sourceManifestSha256"][owner] != identity["candidateManifestSha256"][owner] for owner in held):
-        return "BLOCKED", "CAMPAIGN_HELD_OR_FOREIGN_DECLARATION", None, {}
+        return "BLOCKED", "CAMPAIGN_HELD_OR_FOREIGN_DECLARATION", None, details
     _authorized_files(resolver, plan, edge.get("sourceRepairs", []))
     candidate = Candidate(edge["to"], directory, plan["approvedLockSha256"],
                           canonical_digest(identity["candidateManifestSha256"]), repairs)
-    return "LOCK_ADMISSIBLE", code, candidate, {"candidateLockSha256": candidate.lock,
-                                               "resolverIdentitySha256": plan["resolverIdentitySha256"]}
+    return "LOCK_ADMISSIBLE", code, candidate, {**details, "candidateLockSha256": candidate.lock}
 
 
 def _search(initial, project, campaign, edges, owners, goal, limits, scratch, cache, budget):

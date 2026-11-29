@@ -69,8 +69,8 @@ def run(out, cache):
             raise RuntimeError(f"{label} exited {result.returncode}: {result.stdout[-2400:]} {result.stderr[-2400:]}")
         return result.stdout.strip()
 
-    def cli(label, *args):
-        return json.loads(execute(label, [sys.executable, "-m", "deploom_mcp.workspace_edits", *args]))
+    def cli(label, *args, environment=None):
+        return json.loads(execute(label, [sys.executable, "-m", "deploom_mcp.workspace_edits", *args], environment=environment))
 
     if (execute("node", [npm[0], "--version"]), execute("npm", [*npm, "--version"])) != ("v24.18.0", "11.16.0"):
         raise RuntimeError("unexpected Node/npm toolchain")
@@ -126,25 +126,36 @@ def run(out, cache):
         "limits": {"maxStates": 8, "maxTransitions": 8, "maxNativeInvocations": 12, "maxSeconds": 120},
     }
 
-    def plan(label, request, cache_dir=cache):
+    def plan(label, request, cache_dir=cache, environment=None):
         path = out / (label + ".json")
         path.write_bytes(dump(request))
-        return cli(label, "plan-path", project, path, "--cache", cache_dir, "--scratch", scratch)
+        return cli(label, "plan-path", project, path, "--cache", cache_dir, "--scratch", scratch, environment=environment)
 
     selected = plan("found", graph)
     no_path = plan("no-path", {**graph, "edges": [graph["edges"][0]]})
     unknown = plan("unknown", {**graph, "edges": [graph["edges"][2]]}, empty_cache)
     exhausted = plan("budget", {**graph, "edges": [graph["edges"][2]],
                                 "limits": {**graph["limits"], "maxNativeInvocations": 0}})
-    if ([row["status"] for row in (selected, no_path, unknown, exhausted)] !=
-            ["PATH_PROVEN", "NO_PROVEN_PATH", "UNKNOWN", "BUDGET_EXHAUSTED"]):
-        raise RuntimeError(f"unexpected planning statuses: {[row['status'] for row in (selected, no_path, unknown, exhausted)]}")
+    fake_npm = out / "foreign-npm" / "npm-cli.js"
+    place(fake_npm.parent, {fake_npm.name: b"console.error('npm error code ERESOLVE'); process.exitCode = 1;\n"})
+    foreign = plan("foreign", {**graph, "edges": [graph["edges"][2]]},
+                   environment={**os.environ, "DEPLOOM_WORKSPACE_NPM_ENTRYPOINT": str(fake_npm)})
+    terminal = (selected, no_path, unknown, exhausted, foreign)
+    if ([row["status"] for row in terminal] !=
+            ["PATH_PROVEN", "NO_PROVEN_PATH", "UNKNOWN", "BUDGET_EXHAUSTED", "UNKNOWN"]
+            or [edge["reason"] for edge in foreign["edges"]] != ["WORKSPACE_PATH_RESOLVER_IDENTITY_DRIFT"]
+            or "campaignPlan" in foreign):
+        raise RuntimeError(f"unexpected planning statuses or foreign resolver evidence: {terminal}")
     observed = {row["id"]: row for row in selected["edges"]}
     if ([row["id"] for row in selected["path"]] != ["bridge", "finish"] or selected["executionReady"] is not False
             or selected["authority"] != "PLANNING_ONLY" or selected["verification"] != "NOT_RUN"
             or observed["direct"]["reason"] != "WORKSPACE_PATH_RECIPE_PREIMAGE_MISMATCH"
             or observed["split"]["status"] != "BLOCKED"
             or observed["split"]["reason"] not in {"ERESOLVE", "LOCK_PEER_MISMATCH", "HELD_LOCK_PROVIDER_CHANGED"}
+            or observed["split"]["resolverToolchain"] != graph["campaign"]["toolchain"]
+            or len(observed["split"]["resolverIdentitySha256"]) != 64
+            or len(observed["split"]["resolverReceiptSha256"]) != 64
+            or len(observed["split"]["sourceManifestSetSha256"]) != 64
             or selected["search"]["nativeInvocationsUpperBound"] > graph["limits"]["maxNativeInvocations"]):
         raise RuntimeError(f"search evidence or bounded authority differs: {selected}")
 
@@ -178,7 +189,9 @@ def run(out, cache):
     check_pinned_artifacts(json.loads((result / "package-lock.json").read_bytes())["packages"], artifacts, registry)
     (out / "report.json").write_bytes(dump({"status": "P02_FIXTURE_PASSED", "planning": selected, "checkpoint": active,
                                           "negativeCases": {label: row["status"] for label, row in
-                                                            zip(("exhausted", "unknown", "noPath"), (exhausted, unknown, no_path))}}))
+                                                            zip(("exhausted", "unknown", "noPath", "foreignResolver"),
+                                                                (exhausted, unknown, no_path, foreign))},
+                                          "foreignResolver": foreign["edges"]}))
 
 
 if __name__ == "__main__":

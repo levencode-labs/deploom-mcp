@@ -29,7 +29,7 @@ The native invocation budget reserves two launches per probed edge for npm resol
 ## Read the result
 
 - **PATH_PROVEN** provides the selected lock-admissible path and a P01 campaignPlan. An unknown alternative can leave optimality unproven.
-- **NO_PROVEN_PATH** means the reachable admitted graph was exhausted with conclusive stops.
+- **NO_PROVEN_PATH** means the reachable admitted graph was exhausted with conclusive stops. A native failure counts only when its receipt matches the approved toolchain and the exact predecessor inputs.
 - **UNKNOWN** means at least one reachable edge lacks enough evidence and no path was selected.
 - **BUDGET_EXHAUSTED** names the exhausted limit. A partial search does not rule out additional paths.
 
