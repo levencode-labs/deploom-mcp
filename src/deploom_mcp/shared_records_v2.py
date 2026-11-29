@@ -10,7 +10,7 @@ import re
 import sqlite3
 import time
 from contextlib import closing
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from http.client import HTTPException
 from pathlib import Path
 from threading import Thread
@@ -153,22 +153,23 @@ def _tables(db):
     db.execute("CREATE TABLE IF NOT EXISTS shard (path TEXT PRIMARY KEY,data BLOB NOT NULL)")
 
 
-def refresh(root, fetch=get, *, if_due=False, base=BASE, database=DB, domain=DOMAIN, schema=SCHEMA):
+def refresh(root, fetch=get, *, if_due=False, base=BASE, database=DB, domain=DOMAIN, schema=SCHEMA, parallel=None):
     """Download a complete publisher-chosen edition or retain the last trusted one."""
     if mirror_knowledge_only() or any(os.environ.get(flag) == "1" for flag in
            ("DEPLOOM_MCP_LOCAL_CACHE_ONLY", "DEPLOOM_MCP_DISABLE_EXTERNAL_EVIDENCE",
             "DEPLOOM_MCP_MIGRATION_OFFLINE", "DEPLOOM_MCP_KNOWLEDGE_DISABLED")):
         return False
     return _refresh(root, lambda path, limit: fetch(base + path, limit)[0], if_due=if_due,
-                    database=database, domain=domain, schema=schema)
+                    database=database, domain=domain, schema=schema,
+                    parallel=(fetch is get) if parallel is None else parallel)
 
 
-def refresh_from_mirror(root, read, *, if_due=False, database=DB, domain=DOMAIN, schema=SCHEMA):
-    """Import signed bytes from a host-configured mirror using relative paths."""
+def refresh_from_mirror(root, read, *, if_due=False, database=DB, domain=DOMAIN, schema=SCHEMA, parallel=False):
+    """Import signed mirror bytes. Opt in to parallel reads only with a thread-safe reader."""
     if any(os.environ.get(flag) == "1" for flag in
            ("DEPLOOM_MCP_LOCAL_CACHE_ONLY", "DEPLOOM_MCP_MIGRATION_OFFLINE", "DEPLOOM_MCP_KNOWLEDGE_DISABLED")):
         return False
-    return _refresh(root, read, if_due=if_due, database=database, domain=domain, schema=schema)
+    return _refresh(root, read, if_due=if_due, database=database, domain=domain, schema=schema, parallel=parallel)
 
 
 def _check_successor(old, previous_pair, index, raw, statement):
@@ -193,7 +194,7 @@ def _check_successor(old, previous_pair, index, raw, statement):
             raise freshness.FreshnessError(freshness.INVALID)
 
 
-def _prepare_shards(db, index, read):
+def _prepare_shards(db, index, read, *, parallel):
     shards, seen, missing = {}, set(), []
     def retain(desc, payload, records):
         for record in records:
@@ -217,13 +218,18 @@ def _prepare_shards(db, index, read):
                     continue
             missing.append((bucket, desc))
 
-    if missing:
-        def download(entry):
-            bucket, desc = entry
-            payload = read(desc["path"], desc["bytes"])
-            return desc, payload, verified_shard(payload, desc, bucket, require_scope=index["schema"] == 3)
+    def download(entry):
+        bucket, desc = entry
+        payload = read(desc["path"], desc["bytes"])
+        return desc, payload, verified_shard(payload, desc, bucket, require_scope=index["schema"] == 3)
 
+    if not parallel or len(missing) <= 1:
+        for entry in missing:
+            retain(*download(entry))
+    else:
         def fetch_one(entry, result):
+            if not result.set_running_or_notify_cancel():
+                return
             try:
                 result.set_result(download(entry))
             except BaseException as exc:
@@ -231,22 +237,23 @@ def _prepare_shards(db, index, read):
 
         for first in range(0, len(missing), 4):
             pending = []
-            # Background refresh must never delay interpreter exit on an outstanding network read.
-            for entry in missing[first:first + 4]:
-                result = Future()
-                thread = Thread(target=fetch_one, args=(entry, result), daemon=True)
-                thread.start()
-                pending.append((thread, result))
-            for thread, _ in pending:
-                thread.join()
-            for _, result in pending:
-                retain(*result.result())
+            try:
+                for entry in missing[first:first + 4]:
+                    result = Future()
+                    pending.append(result)
+                    # Background refresh must not hold up interpreter shutdown.
+                    Thread(target=fetch_one, args=(entry, result), daemon=True).start()
+                for result in pending:
+                    retain(*result.result())
+            finally:
+                # Pending workers can skip I/O. Running reads finish before rollback.
+                wait([result for result in pending if not result.cancel()])
     if len(seen) != index["recordCount"]:
         raise ValueError("Incomplete knowledge edition")
     return shards
 
 
-def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
+def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA, parallel=False):
     try:
         root = Path(root)
         root.mkdir(parents=True, exist_ok=True)
@@ -273,7 +280,7 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
             statement = verified_freshness(*pair, raw, index) if pair is not None else None
             freshness.current(statement, time.time())
             _check_successor(old, previous_pair, index, raw, statement)
-            shards = _prepare_shards(db, index, read)
+            shards = _prepare_shards(db, index, read, parallel=parallel)
             db.execute("BEGIN IMMEDIATE")
             stored = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
             latest_pair = freshness.stored_pair(db)
@@ -291,6 +298,7 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA):
             db.execute("INSERT INTO edition(id,raw,sig,checked) VALUES (1,?,?,?) "
                        "ON CONFLICT(id) DO UPDATE SET raw=excluded.raw,sig=excluded.sig,checked=excluded.checked",
                        (raw, signature, int(time.time())))
+            freshness.current(statement, time.time())
             db.commit()
             return True
     except ERRORS:

@@ -58,6 +58,25 @@ class FreshnessTests(unittest.TestCase):
         self.assertTrue(v2.refresh(self.root, self.fetch))
         self.assertEqual("FRESH", cache_status.knowledge_status(self.root)["freshness"])
 
+    def test_expiry_during_sqlite_activation_rolls_back_complete_edition(self):
+        self.edition(70)
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        self.edition(71)
+        self.publish(lifetime=60)
+        connect = sqlite3.connect
+
+        def expires_during_write(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            def notice(statement):
+                if statement.startswith("INSERT INTO shard"):
+                    self.clock.return_value = NOW + 60
+            db.set_trace_callback(notice)
+            return db
+
+        with patch.object(v2.sqlite3, "connect", side_effect=expires_during_write):
+            self.assertFalse(v2.refresh(self.root, self.fetch))
+        self.assertEqual(cache_status.knowledge_status(self.root)["revision"], 70)
+
     def test_network_failure_cannot_make_a_window_unbounded(self):
         def offline_fetch(url, limit):
             if url.endswith("freshness.json"):

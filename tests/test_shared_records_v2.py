@@ -188,6 +188,19 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             v2.verified_shard(self.shard, self.index["buckets"][self.bucket][0], wrong_bucket)
 
+    def test_custom_mirror_callback_stays_on_caller_thread_by_default(self):
+        with closing(sqlite3.connect(":memory:")) as store:
+            store.execute("CREATE TABLE payload (path TEXT, data BLOB)")
+            store.executemany("INSERT INTO payload VALUES (?,?)",
+                              [(name.removeprefix(v2.BASE), data) for name, data in self.resources.items()])
+            def read(path, limit):
+                row = store.execute("SELECT data FROM payload WHERE path=?", (path,)).fetchone()
+                if row is None:
+                    raise FileNotFoundError(path)
+                self.assertLessEqual(len(row[0]), limit)
+                return row[0]
+            self.assertTrue(v2.refresh_from_mirror(self.root, read))
+
     def test_stalled_shard_allows_concurrent_newer_activation(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
@@ -252,11 +265,54 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
             finally:
                 with lock:
                     active -= 1
-        self.assertTrue(v2.refresh(self.root, fetch))
+        self.assertTrue(v2.refresh(self.root, fetch, parallel=True))
         self.assertEqual((peak, count), (4, 8))
         self.assertTrue(v2.refresh(self.root, fetch))
         self.assertEqual(count, 8)
         self.assertEqual(len(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1")["knowledge"]), 8)
+
+    def test_interrupted_parallel_refresh_drains_current_batch_without_committing(self):
+        from concurrent.futures import Future
+        from threading import Event, Timer
+
+        for i in range(2):
+            record = dict(self.record, id=f"react-dom-cancel-{i}")
+            raw = encode({"schema": 2, "records": [record]})
+            digest = hashlib.sha256(raw).hexdigest()
+            path = f"shards/{self.bucket}/{digest}.json"
+            self.index["buckets"][self.bucket].append({"path": path, "sha256": digest, "bytes": len(raw), "records": 1})
+            self.resources[v2.BASE + path] = raw
+        self.index["recordCount"] = 3
+        self.resources[v2.BASE + "index.json"] = encode(self.index)
+        self.resources[v2.BASE + "index.sig"] = self.key.sign(
+            v2.DOMAIN + hashlib.sha256(self.resources[v2.BASE + "index.json"]).digest())
+        active = Event()
+        finished = Event()
+
+        def read(url, limit):
+            if url == v2.BASE + self.path:
+                active.set()
+                finished.wait(4)
+            return self.fetch(url, limit)
+
+        class InterruptedFuture(Future):
+            def result(self, timeout=None):
+                if not finished.is_set():
+                    assert active.wait(2)
+                    timer.start()
+                    raise KeyboardInterrupt()
+                return super().result(timeout)
+
+        timer = Timer(0.15, finished.set)
+        try:
+            with patch.object(v2, "Future", InterruptedFuture), self.assertRaises(KeyboardInterrupt):
+                v2.refresh(self.root, read, parallel=True)
+            self.assertTrue(finished.is_set())
+            self.assertIsNone(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1"))
+        finally:
+            finished.set()
+            if timer.ident is not None:
+                timer.join()
 
     def test_background_shard_read_does_not_delay_process_exit(self):
         import subprocess

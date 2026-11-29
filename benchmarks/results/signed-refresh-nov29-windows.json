@@ -638,6 +638,165 @@
           "peakPythonBytes": 146112
         }
       }
+    },
+    "candidateAfterReview": {
+      "python": "3.14.3",
+      "platform": "win32",
+      "indexSha256": "1457f7200042a6330738b5eb6aee94f98e4e12848d80bf572459d090db8f6331",
+      "shards": 16,
+      "injectedMsPerShard": 10,
+      "trials": {
+        "cold": [
+          {
+            "active": 0,
+            "peakConcurrentReads": 4,
+            "shardReads": 16,
+            "shardBytes": 14694,
+            "wallMs": 131.609,
+            "writeTransactionMs": 4.066,
+            "peakPythonBytes": 273149
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 4,
+            "shardReads": 16,
+            "shardBytes": 14694,
+            "wallMs": 109.094,
+            "writeTransactionMs": 5.98,
+            "peakPythonBytes": 137384
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 4,
+            "shardReads": 16,
+            "shardBytes": 14694,
+            "wallMs": 105.928,
+            "writeTransactionMs": 5.257,
+            "peakPythonBytes": 137264
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 4,
+            "shardReads": 16,
+            "shardBytes": 14694,
+            "wallMs": 104.592,
+            "writeTransactionMs": 5.178,
+            "peakPythonBytes": 137136
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 4,
+            "shardReads": 16,
+            "shardBytes": 14694,
+            "wallMs": 104.284,
+            "writeTransactionMs": 4.915,
+            "peakPythonBytes": 137024
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 4,
+            "shardReads": 16,
+            "shardBytes": 14694,
+            "wallMs": 103.136,
+            "writeTransactionMs": 4.921,
+            "peakPythonBytes": 136912
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 4,
+            "shardReads": 16,
+            "shardBytes": 14694,
+            "wallMs": 109.516,
+            "writeTransactionMs": 4.264,
+            "peakPythonBytes": 136816
+          }
+        ],
+        "warm": [
+          {
+            "active": 0,
+            "peakConcurrentReads": 0,
+            "shardReads": 0,
+            "shardBytes": 0,
+            "wallMs": 35.005,
+            "writeTransactionMs": 3.529,
+            "peakPythonBytes": 146699
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 0,
+            "shardReads": 0,
+            "shardBytes": 0,
+            "wallMs": 35.176,
+            "writeTransactionMs": 4.663,
+            "peakPythonBytes": 146579
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 0,
+            "shardReads": 0,
+            "shardBytes": 0,
+            "wallMs": 31.494,
+            "writeTransactionMs": 2.547,
+            "peakPythonBytes": 146477
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 0,
+            "shardReads": 0,
+            "shardBytes": 0,
+            "wallMs": 45.689,
+            "writeTransactionMs": 3.578,
+            "peakPythonBytes": 146339
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 0,
+            "shardReads": 0,
+            "shardBytes": 0,
+            "wallMs": 42.423,
+            "writeTransactionMs": 5.002,
+            "peakPythonBytes": 146229
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 0,
+            "shardReads": 0,
+            "shardBytes": 0,
+            "wallMs": 43.603,
+            "writeTransactionMs": 5.606,
+            "peakPythonBytes": 146115
+          },
+          {
+            "active": 0,
+            "peakConcurrentReads": 0,
+            "shardReads": 0,
+            "shardBytes": 0,
+            "wallMs": 50.816,
+            "writeTransactionMs": 5.043,
+            "peakPythonBytes": 146103
+          }
+        ]
+      },
+      "medians": {
+        "cold": {
+          "active": 0,
+          "peakConcurrentReads": 4,
+          "shardReads": 16,
+          "shardBytes": 14694,
+          "wallMs": 105.928,
+          "writeTransactionMs": 4.921,
+          "peakPythonBytes": 137136
+        },
+        "warm": {
+          "active": 0,
+          "peakConcurrentReads": 0,
+          "shardReads": 0,
+          "shardBytes": 0,
+          "wallMs": 42.423,
+          "writeTransactionMs": 4.663,
+          "peakPythonBytes": 146339
+        }
+      }
     }
   }
 }

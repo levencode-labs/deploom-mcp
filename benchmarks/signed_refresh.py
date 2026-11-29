@@ -1,5 +1,6 @@
 """Measure a fixed signed 16-shard refresh with injected 10 ms per shard read."""
 import hashlib
+import inspect
 import json
 from pathlib import Path
 import sqlite3
@@ -69,11 +70,12 @@ def measure(root, payloads):
         db.set_trace_callback(trace)
         return db
 
+    parallel = {"parallel": True} if "parallel" in inspect.signature(v2.refresh_from_mirror).parameters else {}
     tracemalloc.start()
     started = time.perf_counter()
     try:
         with patch.object(v2.sqlite3, "connect", traced_connect):
-            assert v2.refresh_from_mirror(root, read)
+            assert v2.refresh_from_mirror(root, read, **parallel)
         elapsed = (time.perf_counter() - started) * 1000
         peak = tracemalloc.get_traced_memory()[1]
     finally:
