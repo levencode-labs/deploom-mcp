@@ -194,6 +194,10 @@ baseline must carry the same configuration. This route supports the root
 setting only. It does not authorize scoped registries, authentication
 directives or member configuration files during frozen installation.
 
+### Run an approved cohort campaign
+
+Use the installed [workspace campaign command](NPM_WORKSPACE_CAMPAIGN.md) for an ordered sequence of exact owner-scoped changes, full-profile checkpoints, and pause/resume.
+
 ### Observe an approved local trial
 
 The host-only `workspace_acceptance verify` command takes the approved
