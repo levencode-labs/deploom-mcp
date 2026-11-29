@@ -277,7 +277,7 @@ def _attach_private(response, observation):
     if not rows:
         return
     try:
-        snapshot = private.load_snapshot(_private_package)
+        snapshot = private.load_snapshot()
     except private.SNAPSHOT_ERRORS:
         for row in rows:
             row["status"] = "private-snapshot-unavailable"

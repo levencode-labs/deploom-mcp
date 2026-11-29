@@ -161,7 +161,7 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
     records, snapshot = None, None
     if private_package(package):
         try:
-            loaded = private.load_snapshot(private_package)
+            loaded = private.load_snapshot()
             if loaded is None:
                 return _result("skipped-private-scope", snapshotSource="none")
             by_package, source_pattern, digest = loaded

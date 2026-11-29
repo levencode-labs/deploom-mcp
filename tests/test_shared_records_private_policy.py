@@ -1,8 +1,10 @@
 """Single and batch readers must honor the same host-selected trust domain."""
+from contextlib import nullcontext
 import unittest
 from unittest.mock import patch
 
-from deploom_mcp import shared_records, shared_knowledge_batch as batch
+from deploom_mcp import host_evidence_policy, shared_records, shared_knowledge_batch as batch
+from deploom_mcp.shared_knowledge_evidence import lookup_evidence
 import test_shared_knowledge_batch as fixtures
 
 
@@ -72,6 +74,25 @@ class SingleKnowledgePrivatePolicyTests(unittest.TestCase):
             self.assertEqual(multiple["status"], single["status"])
             self.assertEqual([], single["knowledge"])
             self.assertEqual("none", single["snapshotSource"])
+
+    def test_unreadable_scope_policy_cannot_admit_a_signed_private_corpus(self):
+        record = self.fixture._record()
+        record["evidence"]["source"] = "https://git.example.invalid/team/knowledge/-/blob/" + "b" * 40 + "/fixtures/widget/check.cjs"
+        _, settings = self.fixture._private_snapshot(records=[record])
+        with patch.dict("os.environ", settings | {"DEPLOOM_MCP_PRIVATE_SCOPES": "@org"}):
+            for result in self.pair():
+                self.assertEqual("private-snapshot-unavailable", result["status"], result)
+        for missing_core in (False, True):
+            scopes = "@org" if missing_core else "@org,@@bad"
+            policy = patch.object(host_evidence_policy, "_scope_normalizer", side_effect=ValueError("Missing Core policy"))
+            with self.subTest(missing_core=missing_core), patch.dict("os.environ", settings | {
+                "DEPLOOM_MCP_PRIVATE_SCOPES": scopes,
+            }), (policy if missing_core else nullcontext()):
+                single, multiple = self.pair("react-dom")
+                detail = lookup_evidence(self.fixture.root, "react-dom", "18.2.0", "18.3.1")
+                for result in (single, multiple, detail):
+                    self.assertEqual("private-snapshot-unavailable", result["status"], result)
+                    self.assertEqual([], result["knowledge"])
 
     def test_private_no_match_does_not_fall_back_to_public_same_name(self):
         record = self.fixture._record()
