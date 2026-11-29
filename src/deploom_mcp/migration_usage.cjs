@@ -101,7 +101,8 @@ for(const file of payload.files){
   }
   return null;
  }
- const modifiedModules=new Set(Array.from(memberWrites,node=>requiredBinding(node.expression)?.call).filter(Boolean));
+ // Requiring the same specifier again returns the cached CommonJS export object.
+ const modifiedModules=new Set(Array.from(memberWrites,node=>requiredBinding(node.expression)?.specifier).filter(Boolean));
  function requiredSymbols(pattern){
   const elements=pattern.elements.filter(element=>ts.isIdentifier(element.name)
    &&!element.initializer&&!element.dotDotDotToken);
@@ -115,7 +116,7 @@ for(const file of payload.files){
   return selected;
  }
  function requiredNames(node,binding){
-  if(!binding.stable||modifiedModules.has(binding.call)){
+  if(!binding.stable||modifiedModules.has(binding.specifier)){
    aliasLoads++;
    return [];
   }
@@ -270,7 +271,7 @@ for(const file of payload.files){
      const packageName=targetOf(specifier);
      if(packageName){
       const parent=node.parent;
-      const names=isRequire?requiredNames(parent,{call:node,stable:true}):[];
+      const names=isRequire?requiredNames(parent,{specifier,stable:true}):[];
       const editable=isRequire&&packageName==='@testing-library/jest-dom'&&ts.isExpressionStatement(parent)
        ?{specifierSpan:byteSpan(node.arguments[0])}:null;
       add(node,packageName,isImport?'DYNAMIC_IMPORT_LITERAL':'REQUIRE_LITERAL',
