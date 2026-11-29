@@ -1,10 +1,11 @@
 """Replay the 32 exact queries from mcp/main-inspection.json of the November audit."""
 import asyncio
+import hashlib
+import os
 import json
 import sqlite3
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,17 +15,27 @@ from deploom_mcp.shared_knowledge_evidence import lookup_evidence
 
 class RecordedBatchTests(unittest.TestCase):
     def test_revision_67_answers_every_query_with_pinned_detail(self):
-        archive = Path(__file__).parent / "fixtures" / "reaudit-batch-revision-67.zip"
-        with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as fixture:
+        fixture = json.loads((Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "reaudit-batch-revision-67.json").read_bytes())
+        site = Path(os.environ["DEPLOOM_BATCH_FIXTURE_V3"]).resolve()
+        raw = (site / "index.json").read_bytes()
+        self.assertEqual(fixture["indexSha256"], hashlib.sha256(raw).hexdigest())
+        sig = bytes.fromhex(fixture["signatureHex"])
+        index = batch.scoped.verified_index(raw, sig)
+        self.assertEqual(fixture["revision"], index["revision"])
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            queries = json.loads(fixture.read("queries.json"))
+            queries = fixture["queries"]
             self.assertEqual(32, len(queries))
+            buckets = {hashlib.sha256(q["package"].encode()).hexdigest()[:2] for q in queries}
             with sqlite3.connect(root / batch.scoped.DB) as db:
                 batch.signed._tables(db)
-                db.execute("INSERT INTO edition VALUES (1,?,?,0)", (fixture.read("index.json"), fixture.read("index.sig")))
-                for name in fixture.namelist():
-                    if name not in {"index.json", "index.sig", "queries.json"}:
-                        db.execute("INSERT INTO shard VALUES (?,?)", (name, fixture.read(name)))
+                db.execute("INSERT INTO edition VALUES (1,?,?,0)", (raw, sig))
+                for bucket in buckets:
+                    for descriptor in index["buckets"][bucket]:
+                        name = descriptor["path"]
+                        data = (site / name).read_bytes()
+                        batch.scoped.verified_shard(data, descriptor, bucket)
+                        db.execute("INSERT INTO shard VALUES (?,?)", (name, data))
             db.close()
             with patch.dict("os.environ", {"DEPLOOM_MCP_LOCAL_CACHE_ONLY":"1","DEPLOOM_MCP_DISABLE_EXTERNAL_EVIDENCE":"0"}):
                 result = batch.lookup_batch(root, queries)
@@ -36,7 +47,9 @@ class RecordedBatchTests(unittest.TestCase):
                     wire = asyncio.run(get_shared_migration_knowledge_batch_tool(queries))
                 data = wire.model_dump(by_alias=True, exclude_none=True)
                 message = json.dumps({"jsonrpc":"2.0","id":17,"result":data}, ensure_ascii=False, separators=(",", ":"))
-                self.assertLessEqual(len(message.encode("utf-8")), 32768)
+                wire_bytes = len(message.encode("utf-8"))
+                print(f"32-query signed replay, JSON-RPC response: {wire_bytes} UTF-8 bytes")
+                self.assertLessEqual(wire_bytes, 32768)
                 structured = data["structuredContent"]
                 self.assertEqual(structured, json.loads(wire.content[0].text))
                 self.assertEqual(32, len(structured["results"]))
@@ -68,3 +81,7 @@ class RecordedBatchTests(unittest.TestCase):
                     conditions = (app["contradictedConditions"] if "contradictedConditions" in app
                                   else projected["contradictedConditions"][app["contradictionSet"]])
                     self.assertIn("query-manager", [entry["conditionId"] for entry in conditions])
+
+
+if __name__ == "__main__":
+    unittest.main()

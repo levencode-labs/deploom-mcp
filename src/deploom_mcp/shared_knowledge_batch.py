@@ -205,6 +205,19 @@ def compact_tool_payload(response, fits):
     if not fits(result):
         return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                 "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
+    # Keep the caller's existing copy-and-call detail request and check fields where possible.
+    for item, original in zip(result["results"], response["results"]):
+        if "evidenceRequest" in original:
+            item["evidenceRequest"] = original["evidenceRequest"]
+            if not fits(result):
+                del item["evidenceRequest"]
+        if item["knowledge"]:
+            card = original["knowledge"][0]
+            fields = {k: card[k] for k in ("id", "evidenceScope", "verification") if k in card}
+            item["knowledge"][0].update(fields)
+            if not fits(result):
+                for key in fields:
+                    del item["knowledge"][0][key]
     # Prefer the original highest-ranked detail when it fits without displacing any summary.
     for row, original in zip(result["results"], response["results"]):
         if row["knowledge"] and original["knowledge"][0].get("detailLevel") != "summary":
