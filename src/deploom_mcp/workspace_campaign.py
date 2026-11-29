@@ -214,7 +214,7 @@ def _assert_delivery_binding(proof, checkpoint, parent_key, request):
                  "CAMPAIGN_DELIVERY_BINDING_MISMATCH")
 
 
-def _open_bound_source(root, snapshot_path, expected_key, expected_lock, budget):
+def _open_bound_source(root, snapshot_path, expected_key, expected_lock, budget, *, as_snapshot=False):
     from source_snapshot import open_source_snapshot
     from verification_source_closure import require_complete_source_policy
 
@@ -226,21 +226,23 @@ def _open_bound_source(root, snapshot_path, expected_key, expected_lock, budget)
     _require(snapshot.project_relative == Path(".")
              and _sha(_read(snapshot.root / "package-lock.json", root)) == expected_lock,
              "CAMPAIGN_CHECKPOINT_SOURCE_CHANGED")
-    return snapshot.root
+    return snapshot if as_snapshot else snapshot.root
 
 
-def _source(root, state, budget):
+def _source(root, state, budget, *, as_snapshot=False):
     request = state["plan"]
     _require(workspace_toolchain() == request["toolchain"], "CAMPAIGN_TOOLCHAIN_CHANGED")
     current = _checkpoint(state)
     if not current:
-        return _open_bound_source(root, root / "baseline", request["sourceSnapshotKey"], request["baselineLockSha256"], budget)
+        return _open_bound_source(root, root / "baseline", request["sourceSnapshotKey"],
+                                  request["baselineLockSha256"], budget, as_snapshot=as_snapshot)
     delivery = _plain_under(root / "attempts" / current["attemptId"] / "delivery", root)
     raw = _read(delivery / "receipt.json", root)
     _require(_sha(raw) == current["deliverySha256"], "CAMPAIGN_CHECKPOINT_RECEIPT_CHANGED")
     parent = state["checkpoints"][-2] if len(state["checkpoints"]) > 1 else request
     _assert_delivery_binding(_json(raw), current, parent["sourceSnapshotKey"], request)
-    return _open_bound_source(root, delivery / "verified-source", current["sourceSnapshotKey"], current["lockSha256"], budget)
+    return _open_bound_source(root, delivery / "verified-source", current["sourceSnapshotKey"],
+                              current["lockSha256"], budget, as_snapshot=as_snapshot)
 
 
 def _begin(args, budget):

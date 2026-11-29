@@ -228,6 +228,11 @@ assert.equal(get('is-number')('NaN'), false);
             or any(result["history"][0]["status"] != "HISTORICAL_CANDIDATE" for result in advised["results"])
             or any(result["history"][0]["entryId"] != remembered["entryId"] for result in advised["results"])):
         raise RuntimeError("The preventive report failed to bind the exact local predecessor.")
+    proposal_file.write_bytes(dump({"inventoryDigest": observe_npm_workspace(previous)["inventoryDigest"],
+                                   "targets": selected[:1]}))
+    subset = experience("experience-subset", "report", previous, proposal_file)
+    if subset["results"][0]["history"][0]["reason"] != "RECIPIENT_COHORT_DIFFERS":
+        raise RuntimeError("The preventive report admitted a subset of a coupled cohort.")
     source_bytes = hashes(project)
     proposal_file.write_bytes(dump({"inventoryDigest": observe_npm_workspace(project)["inventoryDigest"],
                                     "targets": selected}))
@@ -239,7 +244,11 @@ assert.equal(get('is-number')('NaN'), false);
                                           "intermediate": intermediate, "final": active, "failedStopReason": failed["stopReason"],
                                           "originalCheckoutAtBegin": write_observation,
                                           "wrongOrder": rejected["error"]["code"],
-                                          "foreignResume": foreign["error"]["code"]}))
+                                          "foreignResume": foreign["error"]["code"],
+                                          "localExperience": {"entryId": remembered["entryId"],
+                                                              "wholeCohort": [r["history"][0]["status"] for r in advised["results"]],
+                                                              "partialCohort": subset["results"][0]["history"][0]["reason"],
+                                                              "changedSource": [r["history"][0]["status"] for r in changed["results"]]}}))
 
 
 if __name__ == "__main__":
