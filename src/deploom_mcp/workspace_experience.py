@@ -207,11 +207,12 @@ def add_experience_parser(commands):
 
 def experience_command(args):
     try:
+        campaign._core()
         operation = remember if args.experience_action == "remember" else report
         result = operation(args, campaign._Budget(args.deadline_seconds))
     except GoalContractError as exc:
         result = {"ok": False, "error": {"code": exc.code}}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ImportError, OSError, ValueError, KeyError, TypeError):
         result = {"ok": False, "error": {"code": "EXPERIENCE_INPUT_UNAVAILABLE"}}
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     return 0 if result["ok"] else 1
