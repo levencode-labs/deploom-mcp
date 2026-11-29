@@ -27,7 +27,8 @@ class WorkspaceCampaignTest(unittest.TestCase):
                                                                     "toVersion": "19.0.0"}]}]}
         self.state = {"schemaVersion": 1, "campaignId": "a" * 32, "planDigest": canonical_digest(self.plan),
                       "plan": self.plan, "phase": "READY", "stopReason": None, "attemptId": None,
-                      "projectPath": str(self.project), "prepared": None, "checkpoints": []}
+                      "projectPath": str(self.project), "statePathDigest": canonical_digest(str(self.state_dir)),
+                      "prepared": None, "checkpoints": []}
         self.campaign = self.state["campaignId"]
         self.digest = self.state["planDigest"]
         campaign._core()
@@ -64,6 +65,14 @@ class WorkspaceCampaignTest(unittest.TestCase):
         self.assertEqual(resumed["phase"], "READY")
         self.assertEqual(resumed["nextCohort"], "joint")
         self.assertIsNone(campaign._load(self.state_dir)["attemptId"])
+
+    def test_copied_state_cannot_continue_the_same_campaign_at_a_foreign_path(self):
+        campaign._save(self.state_dir, self.state)
+        foreign = self.parent / "copy"
+        foreign.mkdir()
+        (foreign / "state.json").write_bytes((self.state_dir / "state.json").read_bytes())
+        with self.assertRaisesRegex(GoalContractError, "CAMPAIGN_STATE_CHANGED"):
+            campaign._command(foreign, self.args("status"), campaign._Budget(30))
 
     def test_preparation_approval_mismatch_never_reaches_the_verifier(self):
         pending = {"attemptId": "1" * 32, "cohortId": "baseline", "checkpointId": "initial",

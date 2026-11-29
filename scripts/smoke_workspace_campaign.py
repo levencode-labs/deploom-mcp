@@ -33,7 +33,10 @@ def run(out, cache):
     os.environ["GIT_CEILING_DIRECTORIES"] = str(out)
     registry = "https://registry.npmjs.org"
     fixture = json.loads((Path(__file__).resolve().parents[1] / "tests/fixtures/react_workspace.json").read_bytes())
-    checks = ["npm ls --all", "node app.cjs", "node held.cjs"]
+    independent = {"name": "is-number", "version": "6.0.0", "url": registry + "/is-number/-/is-number-6.0.0.tgz",
+                   "integrity": "sha512-Wu1VHeILBK8KAWJUAiSZQX94GmOE45Rg6/538fKwiloUu21KncEkYGPqob2oSZ5mUT73vLGrHQjKw3KMPwfDzg=="}
+    artifacts = {**fixture["artifacts"], "is-number@6.0.0": independent}
+    checks = ["npm ls --all", "node app.cjs", "node held.cjs", "node tools.cjs"]
     npm = _npm_command()
     pin = lambda cwd, artifact: sha256((cwd / artifact).read_bytes()).hexdigest()
     env = isolated_workspace_npm_environment(os.environ)
@@ -53,14 +56,14 @@ def run(out, cache):
         (out / name).touch(exist_ok=False)
     common = ["--registry", registry, "--cache", cache, "--userconfig", out / "user.npmrc",
               "--globalconfig", out / "global.npmrc"]
-    if not cache.exists():
-        cache.mkdir()
-        for index, row in enumerate(fixture["artifacts"].values()):
-            spec = f'{row["name"]}@{row["version"]}'
-            found = execute(f"pinned-{index}", [*npm, "view", spec, "dist.integrity", "--json", *common], environment=env)
-            if json.loads(found) != row["integrity"]:
-                raise RuntimeError("published npm integrity differs from the retained fixture")
-            execute(f"cache-{index}", [*npm, "cache", "add", spec, "--ignore-scripts", *common], environment=env)
+    seed = [independent] if cache.exists() else artifacts.values()
+    cache.mkdir(exist_ok=True)
+    for index, row in enumerate(seed):
+        spec = f'{row["name"]}@{row["version"]}'
+        found = execute(f"pinned-{index}", [*npm, "view", spec, "dist.integrity", "--json", *common], environment=env)
+        if json.loads(found) != row["integrity"]:
+            raise RuntimeError("published npm integrity differs from the retained fixture")
+        execute(f"cache-{index}", [*npm, "cache", "add", spec, "--ignore-scripts", *common], environment=env)
 
     project = out / "preimage"
     legacy, app, tools = ("packages/" + name for name in ("legacy", "app", "tools"))
@@ -70,8 +73,8 @@ def run(out, cache):
         "package.json": dump({"name": "deploom-campaign-fixture", "version": "1.0.0", "private": True,
                               "workspaces": ["packages/*"], "dependencies": {"react": "18.3.1"}}),
         f"{app}/package.json": owner("app", {"react": "18.3.1", "react-dom": "18.3.1"}),
-        f"{legacy}/package.json": owner("legacy", {"is-number": "7.0.0"}),
-        f"{tools}/package.json": owner("tools", {"react": "18.3.1"}),
+        f"{legacy}/package.json": owner("legacy", {"js-tokens": "4.0.0"}),
+        f"{tools}/package.json": owner("tools", {"is-number": "6.0.0"}),
         "app.cjs": b"""const assert = require('node:assert/strict');
 const get = require('node:module').createRequire(require('node:path').resolve('packages/app/package.json'));
 const React = get('react');
@@ -82,21 +85,27 @@ assert.equal(get('react-dom/server').renderToString(React.createElement('main', 
         "campaign-mode.cjs": b"module.exports = '18.3.1';\n",
         "held.cjs": b"""const assert = require('node:assert/strict');
 const get = require('node:module').createRequire(require('node:path').resolve('packages/legacy/package.json'));
-assert.equal(get('is-number/package.json').version, '7.0.0');
+assert.equal(get('js-tokens/package.json').version, '4.0.0');
+assert.deepEqual('const value = 7'.match(get('js-tokens')), ['const', ' ', 'value', ' ', '=', ' ', '7']);
+""",
+        "tools.cjs": b"""const assert = require('node:assert/strict');
+const get = require('node:module').createRequire(require('node:path').resolve('packages/tools/package.json'));
 assert.equal(get('is-number')('23'), true);
+assert.equal(get('is-number')('NaN'), false);
 """,
         "unrelated.txt": b"original campaign input\n",
     })
     execute("baseline-lock", [*npm, "install", "--package-lock-only", *WORKSPACE_NPM_POLICY, *common],
             cwd=project, environment=env)
-    check_pinned_artifacts(json.loads((project / "package-lock.json").read_bytes())["packages"], fixture["artifacts"], registry)
+    check_pinned_artifacts(json.loads((project / "package-lock.json").read_bytes())["packages"], artifacts, registry)
     original = hashes(project)
     proposed = out / "repairs"
     place(proposed, {"campaign-mode.cjs": b"module.exports = '19.0.0';\n"})
     version = lambda owner, name: {"owner": owner, "section": "dependencies", "name": name,
                                    "fromSpec": "18.3.1", "toVersion": "19.0.0"}
     selected = [version(".", "react"), version(app, "react"), version(app, "react-dom")]
-    tools_cohort = {"id": "tools", "changes": [version(tools, "react")]}
+    tools_cohort = {"id": "tools", "changes": [{"owner": tools, "section": "dependencies", "name": "is-number",
+                                                  "fromSpec": "6.0.0", "toVersion": "7.0.0"}]}
     repair = {"path": "campaign-mode.cjs", "beforeSha256": original["campaign-mode.cjs"],
               "afterSha256": pin(proposed, "campaign-mode.cjs")}
     request = {"schemaVersion": 1, "goal": "TARGETED_UPGRADE", "sourceSnapshotKey": source_snapshot_fingerprint(project),
@@ -167,7 +176,7 @@ assert.equal(get('is-number')('23'), true);
             or active["parentCheckpointId"] != intermediate["checkpointId"]):
         raise RuntimeError("the campaign did not accept its exact cohort")
     recovered = good / active["relativeSource"]
-    check_pinned_artifacts(json.loads((recovered / "package-lock.json").read_bytes())["packages"], fixture["artifacts"], registry)
+    check_pinned_artifacts(json.loads((recovered / "package-lock.json").read_bytes())["packages"], artifacts, registry)
     if (hashes(project) != unchanged or pin(recovered, f"{legacy}/package.json") != original[f"{legacy}/package.json"]
             or pin(recovered, "unrelated.txt") != original["unrelated.txt"] or recovered.joinpath("node_modules").exists()):
         raise RuntimeError("verified isolated delivery modified held or live source")

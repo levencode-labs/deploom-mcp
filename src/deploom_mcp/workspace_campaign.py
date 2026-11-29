@@ -132,7 +132,7 @@ def _load(root):
     bad = "CAMPAIGN_STATE_CHANGED"
     _require(envelope["sha256"] == canonical_digest(state) and state["schemaVersion"] == 1
              and state["planDigest"] == canonical_digest(state["plan"]) and _KEY.fullmatch(state["campaignId"])
-             and state["phase"] in _PHASES, bad)
+             and state["phase"] in _PHASES and state["statePathDigest"] == canonical_digest(str(root)), bad)
     parent = "initial"
     sequence = [_BASELINE, *state["plan"]["cohorts"]]
     _require(len(state["checkpoints"]) <= len(sequence), bad)
@@ -233,6 +233,7 @@ def _begin(args, budget):
     plan = _plan(_json(plan_bytes))
     _require(plan["toolchain"] == workspace_toolchain(), "CAMPAIGN_TOOLCHAIN_CHANGED")
     state = {"schemaVersion": 1, "projectPath": str(project), "campaignId": uuid.uuid4().hex,
+             "statePathDigest": canonical_digest(str(root)),
              "plan": plan, "planDigest": canonical_digest(plan), "phase": "READY", "stopReason": None,
              "attemptId": None, "prepared": None, "checkpoints": []}
     with tempfile.TemporaryDirectory(prefix=".deploom-campaign-", dir=parent) as directory:
