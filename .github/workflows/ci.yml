@@ -177,6 +177,9 @@ jobs:
           "PYTHONPATH=$runtime" >> $env:GITHUB_ENV
       - name: Independent peer conflict, joint plan, native install and SSR
         run: python scripts/smoke_react_workspace.py --out "${{ runner.temp }}/react-workspace-smoke"
+
+      - name: Verify the npm workspace campaign with the installed wheel
+        run: python scripts/smoke_workspace_campaign.py --out "${{ runner.temp }}/workspace-campaign-smoke" --cache "${{ runner.temp }}/react-workspace-smoke/cache"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
@@ -185,6 +188,10 @@ jobs:
             ${{ runner.temp }}/react-workspace-smoke/report.json
             ${{ runner.temp }}/react-workspace-smoke/verification.json
             ${{ runner.temp }}/react-workspace-smoke/verification-diagnostics.json
+            ${{ runner.temp }}/workspace-campaign-smoke/report.json
+            ${{ runner.temp }}/workspace-campaign-smoke/*.txt
+            ${{ runner.temp }}/workspace-campaign-smoke/*/attempts/*/verification.json
+            ${{ runner.temp }}/workspace-campaign-smoke/*/attempts/*/delivery/receipt.json
           if-no-files-found: error
 
   native-macos-ownership:
