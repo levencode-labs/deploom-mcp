@@ -17,6 +17,7 @@ from pathlib import Path
 import socket
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 
 
@@ -45,12 +46,13 @@ def assert_installed():
 def publish_test_pair(root, records):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
-    from deploom_mcp import shared_records_v2 as signed, shared_records_v3 as scoped
+    from deploom_mcp import knowledge_freshness, shared_records_v2 as signed, shared_records_v3 as scoped
     key = Ed25519PrivateKey.generate()
     pin = root / "ephemeral-test-public.hex"
     pin.write_text(key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex())
     original = signed.public_key_file
     signed.public_key_file = pin
+    issued_at = int(time.time())
     try:
         for reader in (signed, scoped):
             rows = records if reader is scoped else [{k: v for k, v in r.items() if k != "evidenceScope"} for r in records]
@@ -69,7 +71,12 @@ def publish_test_pair(root, records):
             raw = canonical(index)
             resources["index.json"] = raw
             resources["index.sig"] = key.sign(reader.DOMAIN + hashlib.sha256(raw).digest())
-            # Test-only fixed bytes: no public transport or production signer.
+            statement = canonical({"schema": 1, "editionSchema": reader.SCHEMA, "revision": index["revision"],
+                                   "indexSha256": hashlib.sha256(raw).hexdigest(), "issuedAt": issued_at,
+                                   "expiresAt": issued_at + knowledge_freshness.AGE})
+            resources["freshness.json"] = statement
+            resources["freshness.sig"] = key.sign(knowledge_freshness.DOMAIN + hashlib.sha256(statement).digest())
+            # Test-only bytes: no public transport or production signer.
             assert signed._refresh(root, lambda path, limit: resources[path], if_due=False,
                                    database=reader.DB, domain=reader.DOMAIN, schema=reader.SCHEMA)
         return original

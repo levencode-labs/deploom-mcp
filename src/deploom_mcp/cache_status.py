@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 
-from . import public_cache, shared_records, shared_records_v2, shared_records_v3
+from . import knowledge_freshness, public_cache, shared_records, shared_records_v2, shared_records_v3
 
 
 def unknown(reason):
@@ -78,34 +78,42 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                 if not row:
                     return unknown("KNOWLEDGE_SNAPSHOT_INACTIVE")
                 edition = module.verified(row[0], row[1])
-                count = sum(len(edition[k]) for k in module.KINDS)
             else:
                 row = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
                 if not row:
                     return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
                 edition = module.verified_index(row[0], row[1])
-                ids = set()
-                for bucket, descriptors in edition["buckets"].items():
-                    for desc in descriptors:
-                        shard = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
-                        if shard is None:
-                            raise ValueError("Missing signed shard")
-                        for record in module.verified_shard(shard[0], desc, bucket):
-                            if record["id"] in ids:
-                                raise ValueError("Duplicate record")
-                            ids.add(record["id"])
-                count = len(ids)
-                if count != edition["recordCount"]:
-                    raise ValueError("Incomplete signed edition")
-            details = {"status": "READY", "revision": edition["revision"], "records": count,
+            details = {"status": "READY", "revision": edition["revision"],
                        "checkedAt": datetime.fromtimestamp(row[2], timezone.utc).isoformat(),
                        "signatureVerified": True, "authority": "ADVISORY_ONLY",
                        "sha256": hashlib.sha256(row[0]).hexdigest(),
                        "signatureDomain": module.DOMAIN.decode("ascii").rstrip("\x00"),
                        "freshness": "NOT_TIME_BOUNDED",
                        "publicationFreshness": "NOT_CHECKED"}
-            if not legacy:
+            if legacy:
+                details["records"] = sum(len(edition[k]) for k in module.KINDS)
+            else:
                 details["sourceSha256"] = edition["sourceSha256"]
+                try:
+                    window = module.read_freshness(db, edition, row[0])
+                    ids = set()
+                    for bucket, descriptors in edition["buckets"].items():
+                        for desc in descriptors:
+                            for record in module.read_shard(db, desc, bucket, window):
+                                if record["id"] in ids:
+                                    raise ValueError("Duplicate record")
+                                ids.add(record["id"])
+                    count = len(ids)
+                    if count != edition["recordCount"]:
+                        raise ValueError("Incomplete signed edition")
+                    details["records"] = count
+                    details.update(module.read_freshness(db, edition, row[0]))
+                    if details["freshness"] == "FRESH":
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                except knowledge_freshness.FreshnessError as exc:
+                    details.update(status="UNKNOWN", **exc.details())
+                    if exc.statement is not None:
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
             if _stable_file(path) != before:
                 raise _SnapshotBusy("Snapshot changed during verification")
             return details
@@ -123,7 +131,10 @@ def status_all(osv_root, records_root):
                "knowledgeV2": knowledge_status(Path(records_root)),
                "knowledgeV1": knowledge_status(Path(records_root), legacy=True)}
     # v1 is a compatibility fallback; prefer v3 while retaining usable v2.
-    schema = 3 if sources["knowledgeV3"]["status"] == "READY" else 2
+    scoped = sources["knowledgeV3"]
+    schema = 3 if (knowledge_freshness.is_bound(scoped)
+                   or scoped["status"] == "READY"
+                   and not knowledge_freshness.is_bound(sources["knowledgeV2"])) else 2
     required = (sources["osv"], sources["knowledgeV" + str(schema)])
     ready = sum(row["status"] == "READY" for row in required)
     return {"schemaVersion": 1, "status": "READY" if ready == 2 else "PARTIAL" if ready else "UNKNOWN",

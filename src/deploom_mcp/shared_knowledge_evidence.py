@@ -11,6 +11,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from . import knowledge_freshness
 from . import private_knowledge_snapshot as private
 from . import shared_knowledge_batch as batch
 from .host_evidence_policy import cached_knowledge_disabled, mirror_knowledge_only, private_package
@@ -175,10 +176,16 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
             if root is None or not (Path(root) / reader.DB).is_file():
                 continue
             try:
-                snapshot, records = batch.read_edition(root, [package], reader)
-                break
+                candidate, candidate_records = batch.read_edition(root, [package], reader)
+            except knowledge_freshness.FreshnessError as exc:
+                return _result("snapshot-unavailable", snapshotSource="none", **exc.details())
             except (*batch.signed.ERRORS, TypeError, KeyError, UnicodeError, IndexError):
                 continue
+            if knowledge_freshness.is_bound(candidate):
+                snapshot, records = candidate, candidate_records
+                break
+            if snapshot is None:
+                snapshot, records = candidate, candidate_records
     if snapshot is None:
         if not pinned and package_manager == "npm":
             # Preserve the existing v1/bundled fallback for the legacy call.
@@ -186,11 +193,25 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
             return _legacy_only(root, package, from_version, to_version)
         return _result("snapshot-unavailable", snapshotSource="none",
                        nextAction="Refresh the approved data source explicitly, then repeat the batch query.")
-    if pinned and (snapshot["schema"], snapshot["revision"], snapshot["sha256"]) != (
-            snapshot_schema, snapshot_revision, snapshot_sha256):
-        return _result("snapshot-changed", snapshotSource=source,
-                       expectedSnapshot={"schema": snapshot_schema, "revision": snapshot_revision, "sha256": snapshot_sha256},
-                       actualSnapshot=snapshot, nextAction="Repeat the batch query and inspect its new snapshot pin.")
+    if pinned:
+        identity = (snapshot["schema"], snapshot["revision"], snapshot["sha256"])
+        expected = (snapshot_schema, snapshot_revision, snapshot_sha256)
+        if identity == expected and snapshot.get("freshness") == "NOT_TIME_BOUNDED":
+            sibling = batch.scoped if snapshot_schema == 2 else batch.signed
+            try:
+                sibling_snapshot, _ = batch.read_edition(root, (package,), sibling)
+            except knowledge_freshness.FreshnessError as exc:
+                return _result("snapshot-unavailable", snapshotSource="none", **exc.details())
+            except (*batch.signed.ERRORS, TypeError, KeyError, UnicodeError, IndexError):
+                pass
+            else:
+                if knowledge_freshness.is_bound(sibling_snapshot):
+                    snapshot = sibling_snapshot
+                    identity = (snapshot["schema"], snapshot["revision"], snapshot["sha256"])
+        if identity != expected:
+            return _result("snapshot-changed", snapshotSource=source,
+                           expectedSnapshot={"schema": snapshot_schema, "revision": snapshot_revision, "sha256": snapshot_sha256},
+                           actualSnapshot=snapshot, nextAction="Repeat the batch query and inspect its new snapshot pin.")
 
     originals = {record["id"]: record for record in records}
     findings = batch._findings(query, records, source_pattern)
@@ -212,6 +233,7 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
                                    "totalRecords": len(findings), "unit": "source-records"},
                        truncation={"maxBytes": batch.MAX_OUTPUT_BYTES, "bytes": batch.MAX_OUTPUT_BYTES,
                                    "truncated": False, "omittedRecords": 0})
+    response.update({key: snapshot[key] for key in ("freshness", "issuedAt", "expiresAt") if key in snapshot})
     response["evidenceRequest"] = {**query, "snapshot_schema": snapshot["schema"],
                                    "snapshot_revision": snapshot["revision"], "snapshot_sha256": snapshot["sha256"]}
     for key, value in (("record_id", record_id), ("recommendation_id", recommendation_id)):

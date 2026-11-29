@@ -133,12 +133,15 @@ def lookup(root, package, from_version, to_version):
                 "snapshotSource": "none", "knowledge": [], "observations": [], "recipes": []}
     if isinstance(package, str) and private_package(package):
         return _private_lookup(package, from_version, to_version)
+    from .knowledge_freshness import is_bound
     from .shared_records_v3 import lookup as lookup_v3
     v3 = lookup_v3(root, package, from_version, to_version)
-    if v3 is not None:
+    if is_bound(v3):
         return v3
     from .shared_records_v2 import lookup as lookup_v2
     v2 = lookup_v2(root, package, from_version, to_version)
+    if v3 is not None and not is_bound(v2):
+        return v3
     if v2 is not None:
         return v2
     if mirror_knowledge_only():
