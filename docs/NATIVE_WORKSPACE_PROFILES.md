@@ -31,7 +31,8 @@ you reviewed. The `fingerprint` command reads inputs without launching the manag
 - `before` and `after` are the two fingerprints' `source` objects. Each binds
   the whole source key, root manifest, manager config and lock bytes.
 - `heldOwners` lists workspace paths whose actual dependency closures must
-  remain unchanged, including each owner's manifest and resolved peer bindings.
+  remain unchanged, including each owner's manifest, resolved peer bindings and
+  the lock integrity of installed registry artifacts.
   Use `.` for root.
 - `checks` is an ordered list of Node argv vectors. The first item in each vector
   is a project-relative `.cjs` file. Choose and review the exact app scripts and
@@ -53,12 +54,13 @@ install with the lifecycle scripts disabled. It re-observes physical
 workspace, dependency and peer bindings after app checks. Manager and
 approved Node commands use an offline preload that records guarded network
 attempts. A cache miss or a guarded network attempt leaves the attempt
-unproven. The checks are approved host code. Node runs them without child-process
-permission and grants write access for the network observation marker.
-Process-tree supervision establishes process ownership and cleanup.
+unproven. The checks are approved host code. Node denies filesystem writes and
+child-process permission for these checks. The parent records guarded calls
+from the process output. Use an OS-isolated environment for independent
+network enforcement. Process-tree supervision establishes ownership and cleanup.
 
-Delivery copies the checked source and lock into an absent sibling after a
-complete receipt and a second source bind. It delivers the source ready to
+Delivery verifies the staged copy against the approved source before atomically
+moving it to an absent sibling. An existing sibling is never replaced. It delivers the source ready to
 materialize with the same manager and cache. Recovery copies the exact
 captured preimage. An interrupted attempt without a terminal receipt
 cannot authorize delivery, and its status leaves process liveness unobserved.

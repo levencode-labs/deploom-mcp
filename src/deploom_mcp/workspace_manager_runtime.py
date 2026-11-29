@@ -8,11 +8,13 @@ const dns = require('node:dns');
 const net = require('node:net');
 const dgram = require('node:dgram');
 const {syncBuiltinESMExports} = require('node:module');
-const status = process.env.DEPLOOM_NATIVE_NETWORK_STATUS;
-fs.appendFileSync(status, 'ready\n');
+const marker = process.env.DEPLOOM_NATIVE_NETWORK_MARKER;
+delete process.env.DEPLOOM_NATIVE_NETWORK_MARKER;
+const record = fs.writeSync.bind(fs, 1);
+record('\n' + marker + ':ready\n');
 
 function deny() {
-    fs.appendFileSync(status, 'denied\n');
+    record('\n' + marker + ':denied\n');
     throw Object.assign(new Error('Network denied by native cache-only profile'),
                         {code: 'DEPLOOM_NATIVE_NETWORK_DENIED'});
 }
@@ -81,12 +83,14 @@ function resolve(file, name) {
         const target = api.resolveToUnqualified(name, file, {considerBuiltins: false});
         return target && path.normalize(path.join(target, 'package.json'));
     }
-    try {
-        return fs.realpathSync(createRequire(file).resolve(name + '/package.json'));
-    } catch (error) {
-        if (['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(error.code)) return null;
-        throw error;
+    for (const location of createRequire(file).resolve.paths(name) || []) {
+        const installed = path.join(location, name);
+        if (inside(root, installed) !== null && fs.lstatSync(installed, {throwIfNoEntry: false})) {
+            // Inspect the installed package even when its export map hides its manifest.
+            return fs.realpathSync(path.join(installed, 'package.json'));
+        }
     }
+    return null;
 }
 
 function visit(file) {

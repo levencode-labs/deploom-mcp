@@ -10,6 +10,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from deploom_mcp.goal_contract import GoalContractError, canonical_digest
 from deploom_mcp.goal_delta_trial import _core
@@ -58,10 +59,14 @@ def _read_plan(path, expected):
 
 
 def _copy(project, destination, source_key, budget):
-    from source_snapshot import materialize_source_for_verification
+    from source_snapshot import bind_source_snapshot, capture_source_snapshot, materialize_source_for_verification
 
-    trial, snapshot, _ = materialize_source_for_verification(project, destination, timeout_seconds=budget.remaining())
-    _require(trial == destination and snapshot.key == source_key, "NATIVE_SOURCE_PREIMAGE_CHANGED")
+    snapshot = capture_source_snapshot(project, timeout_seconds=budget.remaining())
+    _require(snapshot.key == source_key, "NATIVE_SOURCE_PREIMAGE_CHANGED")
+    with bind_source_snapshot(snapshot):
+        trial, observed, _ = materialize_source_for_verification(
+            project, destination, timeout_seconds=budget.remaining())
+    _require(trial == destination and observed.key == source_key, "NATIVE_SOURCE_PREIMAGE_CHANGED")
 
 
 def _source_guard(trial, sealed, manager, budget):
@@ -107,33 +112,54 @@ def _operation(node, env, evidence, preload, trial, label, argv, observations, b
     status = evidence / f"{label}.network"
     _require(not status.exists(), "NATIVE_OPERATION_ALREADY_ATTEMPTED")
     option_path = json.dumps(preload.as_posix(), ensure_ascii=False)
-    scoped = {**env, "DEPLOOM_NATIVE_NETWORK_STATUS": str(status), "NODE_OPTIONS": f"--require={option_path}"}
+    marker = f"DEPLOOM_NATIVE_{secrets.token_hex(16)}"
+    ready, denied = f"\n{marker}:ready\n", f"\n{marker}:denied\n"
+    scoped = {**env, "DEPLOOM_NATIVE_NETWORK_MARKER": marker, "NODE_OPTIONS": f"--require={option_path}"}
     if app:
-        argv = ["--permission", "--allow-fs-read=*", f"--allow-fs-write={status}", *argv]
+        argv = ["--permission", "--allow-fs-read=*", *argv]
+    pending = ""
+    preloaded = False
+
+    def record_startup(chunk):
+        nonlocal pending, preloaded
+        if preloaded:
+            return
+        pending += chunk
+        if ready in pending:
+            status.write_text("ready\n", encoding="ascii")
+            preloaded = True
+        pending = pending[-len(ready):]
+
     result = None
     try:
         result = run_supervised([str(node), *map(str, argv)], trial, base_env=scoped,
                                 timeout_seconds=budget.remaining(), max_output_bytes=4 * 1024 * 1024,
-                                require_guaranteed_tree=True, progress_label=f"Native workspace {label}")
+                                require_guaranteed_tree=True, progress_label=f"Native workspace {label}",
+                                output_observer=record_startup)
     except (KeyboardInterrupt, subprocess.TimeoutExpired) as exc:
         result = exc
         raise
     finally:
-        outbound = status.read_text(encoding="utf-8").splitlines() if status.is_file() else []
         output = getattr(result, "stdout", "") or ""
         if isinstance(output, bytes):
             output = output.decode("utf-8", errors="replace")
+        attempts = output.count(denied)
+        output = output.replace(ready, "").replace(denied, "")
+        if isinstance(result, subprocess.CompletedProcess):
+            result.stdout = output
         (evidence / f"{label}.log").write_text(output, encoding="utf-8")
         supervision = getattr(result, "supervision", None)
         observations.append({"step": label, "argvSha256": canonical_digest(list(map(str, argv))),
                              "outputSha256": _sha(output.encode()), "returnCode": getattr(result, "returncode", None),
-                             "networkAttempts": outbound.count("denied"), "networkPreloadReady": "ready" in outbound,
+                             "networkAttempts": attempts, "networkPreloadReady": preloaded,
+                             "outputTruncated": getattr(result, "output_truncated", False),
                              "supervision": getattr(supervision, "quality", None),
                              "descendantsRemaining": getattr(supervision, "descendants_remaining", None),
                              "timedOut": isinstance(result, subprocess.TimeoutExpired),
                              "cancelled": isinstance(result, KeyboardInterrupt)})
     observation = observations[-1]
-    _require(observation["networkPreloadReady"] and observation["networkAttempts"] == 0,
+    _require(observation["networkPreloadReady"] and observation["networkAttempts"] == 0
+             and not observation["outputTruncated"],
              "NATIVE_CACHE_ONLY_NETWORK_UNPROVEN")
     _require(observation["supervision"] == "guaranteed-tree" and observation["descendantsRemaining"] == 0,
              "NATIVE_PROCESS_SUPERVISION_UNPROVEN")
@@ -171,7 +197,8 @@ def _runtime(node, entry, cache, state, trial, sealed, plan, source, phase, obse
         _require(graph["loader"] == required, "NATIVE_MANAGER_RUNTIME_UNPROVEN")
         if loader_sha is not None:
             _require(_sha(_read(loader, trial, 16 * 1024 * 1024)) == loader_sha, "NATIVE_PNP_LOADER_DRIFT")
-        nodes = verify_graph(graph, source["owners"], source["optionalPlatforms"], plan["platform"])
+        nodes = verify_graph(graph, source["owners"], source["optionalPlatforms"],
+                             source["packageArtifacts"], plan["platform"])
         if held is not None:
             _require(held_graph(nodes, plan["heldOwners"]) == held, "NATIVE_HELD_OWNER_DRIFT")
         _publish(evidence / f"{label}.json", graph)
@@ -310,6 +337,21 @@ def _destination(state, path):
     return output
 
 
+def _publish_directory(staged, output):
+    if os.name == "nt":
+        staged.rename(output)  # Windows rename fails if the final name already exists.
+        return
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    rename = getattr(libc, "renameat2", None)
+    _require(rename is not None, "NATIVE_ATOMIC_DESTINATION_UNSUPPORTED")
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    cwd, no_replace = -100, 1  # AT_FDCWD, RENAME_NOREPLACE.
+    if rename(cwd, os.fsencode(staged), cwd, os.fsencode(output), no_replace):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(output))
+
+
 def finish(args, budget):
     state = _directory(args.state)
     _, plan = _read_plan(state / "plan.json", args.expected_plan_sha256)
@@ -325,7 +367,12 @@ def finish(args, budget):
     output = _destination(state, args.output)
     sealed = _directory(state / revision)
     _require(_pins(_source(sealed, plan["manager"], budget)) == plan[revision], "NATIVE_SEALED_SOURCE_CHANGED")
-    _copy(sealed, output, plan[revision]["sourceKey"], budget)
+    with TemporaryDirectory(dir=output.parent, prefix=".deploom-delivery-") as directory:
+        staged = Path(directory) / "source"
+        _copy(sealed, staged, plan[revision]["sourceKey"], budget)
+        _require(_pins(_source(staged, plan["manager"], budget)) == plan[revision], "NATIVE_STAGED_SOURCE_CHANGED")
+        _destination(state, output)
+        _publish_directory(staged, output)
     return {"status": "NATIVE_CHECKED_SOURCE_DELIVERED" if delivery else "NATIVE_EXACT_PREIMAGE_COPIED",
             "source": plan[revision], "output": str(output), "liveCheckoutWritten": False}
 

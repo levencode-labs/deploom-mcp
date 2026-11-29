@@ -1,7 +1,15 @@
 name: Native manager workspace profiles
 on:
   push:
-    branches: ['audit/nov30-native-manager-execution']
+    branches: [main, 'audit/nov30-native-manager-execution']
+    paths:
+      - .github/workflows/p04-native-managers.yml
+      - scripts/smoke_native_manager.py
+      - docs/NATIVE_WORKSPACE_PROFILES.md
+      - src/deploom_mcp/workspace_edits.py
+      - src/deploom_mcp/workspace_manager_*.py
+      - src/deploom_mcp/workspace_native_manager.py
+      - tests/test_workspace_native_manager.py
   pull_request:
     paths:
       - .github/workflows/p04-native-managers.yml
@@ -10,6 +18,7 @@ on:
       - src/deploom_mcp/workspace_edits.py
       - src/deploom_mcp/workspace_manager_*.py
       - src/deploom_mcp/workspace_native_manager.py
+      - tests/test_workspace_native_manager.py
 permissions:
   contents: read
 jobs:
@@ -51,6 +60,11 @@ jobs:
           & $p04Python -m pip install $wheel[0].FullName
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "P04_PYTHON=$p04Python" >> $env:GITHUB_ENV
+      - name: Check source delivery and physical graph boundaries
+        shell: pwsh
+        run: |
+          & $env:P04_PYTHON -m unittest discover -s tests -p test_workspace_native_manager.py -v
+          exit $LASTEXITCODE
       - name: Qualify the installed native-manager CLI
         shell: pwsh
         run: |

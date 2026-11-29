@@ -215,7 +215,8 @@ def _pnpm_lock(data, owners, manifests):
         _require(key.split("(", 1)[0] in packages and _package_reference(key) and isinstance(row, dict), bad)
         for section in ("dependencies", "optionalDependencies"):
             _require(all(_package_reference(value) for value in row.get(section, {}).values()), bad)
-    return {key: (row.get("os", []), row.get("cpu", [])) for key, row in packages.items()}
+    return ({key: (row.get("os", []), row.get("cpu", [])) for key, row in packages.items()},
+            {key: row["resolution"]["integrity"] for key, row in packages.items()})
 
 
 def _package_reference(value):
@@ -229,6 +230,7 @@ def _yarn_lock(data, owners):
     _require(isinstance(data, dict) and str(data.get("__metadata", {}).get("version")) == "8"
              and len(data) <= 513, bad)
     allowed_owners = set()
+    artifacts = {}
     for descriptor, row in data.items():
         if descriptor == "__metadata":
             continue
@@ -242,10 +244,14 @@ def _yarn_lock(data, owners):
         else:
             _require(re.fullmatch(rf"{_NAME}@npm:{_VERSION.pattern}", resolution)
                      and _hex(row.get("checksum"), re.compile(r"[0-9a-f]+/[0-9a-f]{128}")), bad)
+            name, version = resolution.rsplit("@npm:", 1)
+            key = f"{name}@{version}"
+            _require(artifacts.setdefault(key, row["checksum"]) == row["checksum"], bad)
         _require(not set(row) & {"binPlatform", "link", "remote"} and all(
             all(_yarn_dependency(spec) for spec in row.get(section, {}).values())
             for section in (*SECTIONS,)), bad)
     _require(allowed_owners == owners, bad)
+    return artifacts
 
 
 def _yarn_descriptor(value, owners):
@@ -272,9 +278,11 @@ def inspect_source(project, manager):
     allow_root = {lock_name, config_name}
     for entry in project.rglob("*"):
         relative = entry.relative_to(project).as_posix()
-        if entry.name in _GENERATED:
+        name = entry.name.casefold()
+        if name in _GENERATED:
             _require(relative in allow_root, "NATIVE_FOREIGN_MANAGER_CONFIG_OR_OUTPUT")
-        if entry.name == "package.json":
+        if name == "package.json":
+            _require(entry.name == name, "NATIVE_FOREIGN_WORKSPACE_MANIFEST")
             owner = entry.parent.relative_to(project).as_posix()
             _require(_owner(owner) and len(manifests) < 32, "NATIVE_WORKSPACE_LAYOUT_UNSUPPORTED")
             manifests[owner] = _manifest(_read(entry, project, 1024 * 1024))
@@ -295,29 +303,32 @@ def inspect_source(project, manager):
     _require(len({row["name"] for row in manifests.values()}) == len(owners), "NATIVE_WORKSPACE_NAME_COLLISION")
     lock = _read(project / lock_name, project, 4 * 1024 * 1024)
     if manager == "pnpm":
-        optional_platforms = _pnpm_lock(_yaml(lock), owners, manifests)
+        optional_platforms, artifacts = _pnpm_lock(_yaml(lock), owners, manifests)
     else:
-        _yarn_lock(_yaml(lock), owners)
-        optional_platforms = {}
+        optional_platforms, artifacts = {}, _yarn_lock(_yaml(lock), owners)
     return {"lockSha256": _sha(lock), "configSha256": _sha(config),
             "manifestSha256": _sha(_read(project / "package.json", project)),
-            "owners": sorted(owners), "optionalPlatforms": optional_platforms}
+            "owners": sorted(owners), "optionalPlatforms": optional_platforms, "packageArtifacts": artifacts}
 
 
 def _excluded_platform(constraints, actual):
     return f"!{actual}" in constraints or any(not value.startswith("!") for value in constraints) and actual not in constraints
 
 
-def verify_graph(graph, owners, optional_platforms, platform):
+def verify_graph(graph, owners, optional_platforms, package_artifacts, platform):
     nodes = graph["nodes"]
     _require(isinstance(nodes, dict) and 1 <= len(nodes) <= 512 and
              {key for key in nodes if key.startswith("workspace:")} == {"workspace:" + owner for owner in owners},
              "NATIVE_PHYSICAL_GRAPH_UNPROVEN")
     os_name, arch = platform.split("-")
-    for node in nodes.values():
+    for key, node in nodes.items():
         _require(isinstance(node, dict) and _hex(node["version"], _VERSION)
                  and _hex(node["manifestSha256"], _SHA) and re.fullmatch(_NAME, node["name"]),
                  "NATIVE_PHYSICAL_GRAPH_UNPROVEN")
+        if not key.startswith("workspace:"):
+            artifact = package_artifacts.get(f"{node['name']}@{node['version']}")
+            _require(artifact is not None, "NATIVE_PHYSICAL_ARTIFACT_UNPROVEN")
+            node["lockArtifactIntegrity"] = artifact
         for section, name, spec, dest, optional_peer in node["edges"]:
             if dest is None and optional_peer:
                 continue

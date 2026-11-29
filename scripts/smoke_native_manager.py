@@ -32,6 +32,7 @@ if (process.argv[3] === 'wait') {
   require('node:net').connect(9, '127.0.0.1');
 } else {
   assert.equal(Boolean(process.versions.pnp), mode === 'yarn');
+  assert.equal(process.permission.has('fs.write', __filename), false);
   assert.throws(() => require('node:child_process').spawnSync(process.execPath, ['--version']),
     {code: 'ERR_ACCESS_DENIED', permission: 'ChildProcess'});
   const React = require('react');
