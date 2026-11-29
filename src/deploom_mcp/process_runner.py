@@ -77,8 +77,9 @@ def _parent_exited(proc) -> bool:
         return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
     # Python 3.12 on macOS exposes kqueue but has no os.waitid.
     import select
+    from contextlib import closing
 
-    with select.kqueue() as watcher:
+    with closing(select.kqueue()) as watcher:
         event = select.kevent(
             proc.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
             fflags=select.KQ_NOTE_EXIT,

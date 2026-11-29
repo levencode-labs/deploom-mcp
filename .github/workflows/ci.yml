@@ -195,6 +195,7 @@ jobs:
       - name: Installed MCP wheel operations outside the checkout
         if: matrix.python-version == '3.13'
         run: |
+          python typescript_bundle.py
           python -m pip install build setuptools wheel
           python -m build --wheel --no-isolation
           python scripts/smoke_wheel.py
