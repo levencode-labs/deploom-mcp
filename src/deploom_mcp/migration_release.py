@@ -313,6 +313,7 @@ def collect_workspace_releases(state, queries, *, offline):
     result = run_process(
         [sys.executable, "-B", "-m", "deploom_mcp.migration_release", context],
         cwd=str(Path(__file__).parent), env=env, timeout=9, max_output_bytes=48 * 1024,
+        inherit_worker_group=True,
     )
     if result.timed_out or result.returncode:
         return {
