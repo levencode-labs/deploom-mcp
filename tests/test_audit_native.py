@@ -8,21 +8,25 @@ from __future__ import annotations
 import asyncio
 import gzip
 from hashlib import sha256
+from datetime import datetime, timedelta, timezone
+from ipaddress import IPv4Address
 import json
 import os
+import ssl
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 from deploom_mcp.dependency_audit import audit_dependencies
 
 
 class Registry:
-    def __init__(self, findings=True, fail=False, redirect=None, covered=False):
-        self.covered = covered
+    def __init__(self, findings=True, fail=False, redirect=None, covered=False, *, package="sample-dep", tls=None):
+        self.covered, self.package, self.tls = covered, package, tls
         self.findings, self.fail, self.redirect = findings, fail, redirect
         self.requests, self.payloads = [], []
 
@@ -52,19 +56,22 @@ class Registry:
                 if outer.fail:
                     return self.emit(503, {"error": "synthetic audit unavailable"})
                 if self.path.endswith("/advisories/bulk"):
-                    advisory = {"id": 123456, "name": "sample-dep", "url": "https://example.invalid/advisory", "title": "Synthetic test advisory", "severity": "high", "vulnerable_versions": "<2.0.0", "cwe": [], "cvss": {"score": 7.5, "vectorString": None}}
-                    complete = outer.covered and outer.payloads[-1] == {"sample-dep": ["1.0.0"]}
-                    return self.emit(200, {"sample-dep": [advisory] if outer.findings else []}
+                    advisory = {"id": 123456, "name": outer.package, "url": "https://example.invalid/advisory", "title": "Synthetic test advisory", "severity": "high", "vulnerable_versions": "<2.0.0", "cwe": [], "cvss": {"score": 7.5, "vectorString": None}}
+                    complete = outer.covered and outer.payloads[-1] == {outer.package: ["1.0.0"]}
+                    return self.emit(200, {outer.package: [advisory] if outer.findings else []}
                                      if outer.findings or complete else {}, coverage=complete)
                 self.emit(404, {"error": "unsupported test endpoint"})
             def do_GET(self):
                 outer.requests.append(self.path)
-                name = self.path.lstrip("/").split("?")[0]
+                name = unquote(self.path.lstrip("/").split("?")[0])
                 self.emit(200, {"name": name, "dist-tags": {"latest": "2.0.0"}, "time": {"created": "2023-01-01T00:00:00Z", "modified": "2026-01-01T00:00:00Z", "1.0.0": "2023-01-01T00:00:00Z", "2.0.0": "2026-01-01T00:00:00Z"}, "versions": {version: {"name": name, "version": version, "dist": {"tarball": outer.url + "/never-download.tgz"}} for version in ("1.0.0", "2.0.0")}})
             def log_message(self, *args):
                 pass
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        scheme = "https" if self.tls else "http"
+        if self.tls:
+            self.server.socket = self.tls.wrap_socket(self.server.socket, server_side=True)
+        self.url = f"{scheme}://127.0.0.1:{self.server.server_address[1]}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         return self
@@ -201,6 +208,43 @@ class NativeAuditTests(unittest.TestCase):
         self.assertEqual("NO_KNOWN_FINDINGS", report["security"]["verdict"])
         self.assertEqual(approved.url, report["registry"]["audit"])
         self.assertEqual("HOST_APPROVED_EXPLICIT", report["registry"]["auditSource"])
+        self.assert_preserved(before)
+
+    def test_private_npm_finding_can_fetch_packument_from_approved_tls_mirror(self):
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "DepLoom loopback fixture")])
+        now = datetime.now(timezone.utc)
+        certificate = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject)
+                       .public_key(key.public_key()).serial_number(x509.random_serial_number())
+                       .not_valid_before(now - timedelta(minutes=1)).not_valid_after(now + timedelta(days=1))
+                       .add_extension(x509.SubjectAlternativeName([x509.IPAddress(IPv4Address("127.0.0.1"))]), False)
+                       .add_extension(x509.BasicConstraints(ca=True, path_length=0), True)
+                       .sign(key, hashes.SHA256()))
+        cert_path, key_path = self.base / "fixture-cert.pem", self.base / "fixture-key.pem"
+        cert_path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+        key_path.write_bytes(key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
+        ))
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(cert_path, key_path)
+
+        package = "@fixture/sample"
+        with Registry(package=package, tls=tls) as mirror:
+            before = self.scoped_fixture(mirror.url)
+            with patch.dict(os.environ, {
+                "DEPLOOM_MCP_PRIVATE_SCOPES": "Fixture",
+                "DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY": mirror.url,
+                "NODE_EXTRA_CA_CERTS": str(cert_path),
+            }):
+                report = self.run_audit("npm", mirror.url)
+        self.assertEqual("FINDINGS", report["security"]["verdict"], report)
+        self.assertEqual("HOST_APPROVED_EXPLICIT", report["registry"]["auditSource"])
+        self.assertEqual([{package: ["1.0.0"]}], mirror.payloads)
+        self.assertEqual(["/-/npm/v1/security/advisories/bulk", "/" + package], list(map(unquote, mirror.requests)))
         self.assert_preserved(before)
 
     def test_standalone_scoped_npm_does_not_follow_audit_redirect(self):
