@@ -3,6 +3,7 @@
 import ctypes
 import time
 from ctypes import wintypes
+from deploom_mcp.process_errors import ProcessRunnerError
 
 
 class _BasicLimits(ctypes.Structure):
@@ -104,7 +105,7 @@ class WindowsJob:
         while self._active_processes():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED")
+                raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED")
             time.sleep(min(.05, remaining))
 
     def close(self):

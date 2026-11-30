@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from deploom_mcp.audit_evidence import AuditError
+from deploom_mcp.process_errors import ProcessRunnerError
 from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, mirror_knowledge_only, private_scopes
 from deploom_mcp.proxy_settings import ProxySettingError, resolve_system_proxy
 
@@ -245,6 +246,11 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
                 report["ok"] = False
             report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return compact_audit(report, str(report_path))
+    except ProcessRunnerError as exc:
+        return {"ok": False, "protocol": "dependency-audit", "schemaVersion": 1,
+                "status": "ERROR", "error": exc.details(),
+                "security": {"complete": False, "verdict": "UNKNOWN", "counts": None},
+                "runtimeVerified": False}
     except AuditError as exc:
         return {"ok": False, "protocol": "dependency-audit", "schemaVersion": 1,
                 "status": "ERROR", "error": {"code": exc.code, "message": str(exc)},

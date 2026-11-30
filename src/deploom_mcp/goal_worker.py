@@ -8,6 +8,7 @@ from pathlib import Path
 from deploom_mcp.distribution import release_manifest_path, resolve_core_dir, supported_host_python
 from deploom_mcp.goal_contract import GoalContractError, bind_goal, canonical_digest, validate_goal, _roots, npm_lock_format
 from deploom_mcp.process_runner import run_process
+from deploom_mcp.process_errors import ProcessRunnerError
 import os
 
 def observe_goal_source(project: Path, policy_digest: str, *, exact_goal: dict | None = None) -> dict:
@@ -92,6 +93,8 @@ def main() -> int:
         if len(sys.argv) != 3 or len(sys.argv[2]) > 65536:
             raise GoalContractError("INVALID_GOAL_REQUEST")
         result = prepare_goal_plan(Path(sys.argv[1]), json.loads(sys.argv[2]))
+    except ProcessRunnerError as exc:
+        result = {"ok": False, "error": exc.details(), "executionReady": False, "verification": "NOT_VERIFIED"}
     except GoalContractError as exc:
         result = {"ok": False, "error": {"code": exc.code, "detail": str(exc)}}
     except (OSError, ValueError, KeyError, TypeError) as exc:

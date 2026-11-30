@@ -12,6 +12,7 @@ from deploom_mcp.workspace_inventory import _read_bytes, _safe
 from deploom_mcp.migration_evidence import _app
 from deploom_mcp.goal_report import _plain_under
 from deploom_mcp.process_runner import run_process
+from deploom_mcp.process_errors import ProcessRunnerError
 SUFFIXES={'.js','.jsx','.mjs','.cjs','.ts','.tsx','.mts','.cts'}
 EXCLUDED={'node_modules','.git','.dependency-roadmap','.idea','.vs','.vscode','.fleet','.claude','.codex'}
 _BUNDLED_PARSER=Path(__file__).with_name('resources')/'typescript'/'lib'/'typescript.js'
@@ -227,6 +228,8 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             parser={'name':'typescript','version':_PARSER_VERSION,'sha256':expected,'helperSha256':helper_digest},parserReportedCpuSeconds=parsed.get('parserReportedCpuSeconds'),
             absenceClaimScope='INSPECTED_JS_TS_FILES_ONLY_NOT_RUNTIME_OR_WHOLE_PROJECT')
         return result
+    except ProcessRunnerError as error:
+        return {**_app(reason=error.code), 'error': error.details()}
     except GoalContractError as error:
         reason = error.code if error.code in {'USAGE_DEADLINE', 'USAGE_PARSER_INCOMPLETE', 'USAGE_PARSER_PROTOCOL_INVALID'} else 'USAGE_INPUT_OR_OUTPUT_UNAVAILABLE'
         return _app(reason=reason)

@@ -13,6 +13,7 @@ from deploom_mcp.goal_choice_lineage import load_inputs,build_model,derive
 from deploom_mcp.goal_execution_registry import configured_state_root
 from deploom_mcp.goal_report import _plain_under
 from deploom_mcp.goal_worker import observe_goal_source
+from deploom_mcp.process_errors import ProcessRunnerError
 
 def prepare_choice_plan(project,parent):
     parent=validate_choice_goal(parent);root=configured_state_root()
@@ -60,6 +61,7 @@ def main():
     try:
         if len(sys.argv)!=3 or len(sys.argv[2])>65536:raise GoalContractError('INVALID_GOAL_REQUEST')
         result=prepare_choice_plan(Path(sys.argv[1]),json.loads(sys.argv[2]))
+    except ProcessRunnerError as exc:result={'ok':False,'error':exc.details(),'executionReady':False,'verification':'NOT_VERIFIED'}
     except GoalContractError as exc:result={'ok':False,'error':{'code':exc.code,'detail':str(exc)},'verification':'NOT_VERIFIED'}
     except (OSError,ValueError,KeyError,TypeError):result={'ok':False,'error':{'code':'CHOICE_INPUT_UNAVAILABLE'},'verification':'NOT_VERIFIED'}
     print(json.dumps(result,ensure_ascii=False,allow_nan=False));return 0 if result['ok'] else 1

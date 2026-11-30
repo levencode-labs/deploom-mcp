@@ -160,6 +160,7 @@ def build_reference_section(request,store,*,binding_digest=None):
 async def attach_to_plan(payload,project_path,request,remaining):
     """Never changes the original proposal fields, authority or intent."""
     from deploom_mcp.process_runner import run_process_async
+    from deploom_mcp.process_errors import ProcessRunnerError
     from pathlib import Path
     import os
     binding=payload.get('binding',{});binding_digest=binding.get('bindingDigest')
@@ -189,6 +190,8 @@ async def attach_to_plan(payload,project_path,request,remaining):
                 for child in value:check_authority(child)
         check_authority(section)
         section.setdefault('metrics',{})['subprocessWallSeconds']=time.monotonic()-start
+    except ProcessRunnerError as exc:
+        section={**unknown(exc.code,binding_digest=binding_digest),'error':exc.details()}
     except EvidenceUnavailable as exc:section=unknown(str(exc),binding_digest=binding_digest)
     except (OSError,ValueError,KeyError,TypeError):section=unknown('EVIDENCE_WORKER_UNAVAILABLE',binding_digest=binding_digest)
     return {**payload,'officialMigrationEvidence':section}

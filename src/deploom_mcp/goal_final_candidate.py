@@ -5,6 +5,7 @@ from deploom_mcp.goal_contract import GoalContractError,canonical_digest
 from deploom_mcp.goal_final_authorization import load_final_grant,consume_final_grant
 from deploom_mcp.goal_final_checkpoint import read_final_checkpoint
 from deploom_mcp.process_runner import run_process_async, supports_owned_process_tree
+from deploom_mcp.process_errors import ProcessRunnerError
 from deploom_mcp.goal_current_proof_budget import registered_current_proof_spec
 from deploom_mcp.goal_current_proof_process import PendingCurrentReplay,supervised_current_read,final_worker_reservation,terminal_read_identity
 
@@ -68,7 +69,7 @@ async def apply_goal_candidate(run_id,candidate_id,expected_binding_digest,autho
             return current
         if completed is not None:return completed
         if not supports_owned_process_tree():
-            raise GoalContractError("PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
+            raise ProcessRunnerError("PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
         context=consume_final_grant(load_final_grant(run_id,candidate_id,expected_binding_digest,authorization))
         reservation=final_worker_reservation(context,time.time())
         worker_timeout=reservation['workerTimeout'] if reservation is not None else min(600,context.registration.deadline-time.time())
@@ -86,6 +87,7 @@ async def apply_goal_candidate(run_id,candidate_id,expected_binding_digest,autho
             raise GoalContractError('FINAL_PARENT_RECEIPT_MISMATCH')
         if not current['currentWorkspaceVerified']:raise GoalContractError('FINAL_CURRENT_WORKSPACE_CONTINUITY_UNPROVEN')
         return current
+    except ProcessRunnerError as exc:return {'ok':False,'error':exc.details(),'verification':'NOT_VERIFIED','fullAcceptance':False}
     except GoalContractError as exc:return {'ok':False,'error':{'code':exc.code},'fullAcceptance':False}
     except (OSError,ValueError,KeyError,TypeError,RuntimeError):return {'ok':False,'error':{'code':'FINAL_OPERATION_UNCONFIRMED'},'fullAcceptance':False}
 
@@ -100,5 +102,6 @@ async def get_goal_checkpoint(run_id,candidate_id,expected_binding_digest,mode='
         if registered_current_proof_spec(registration) is not None:
             return await supervised_current_read(run_id,candidate_id,expected_binding_digest,registration)
         return read_final_checkpoint(run_id,candidate_id,expected_binding_digest)
+    except ProcessRunnerError as exc:return {'ok':False,'error':exc.details(),'verification':'NOT_VERIFIED','fullAcceptance':False}
     except GoalContractError as exc:return {'ok':False,'error':{'code':exc.code},'fullAcceptance':False}
     except (OSError,ValueError,KeyError,TypeError,RuntimeError):return {'ok':False,'error':{'code':'FINAL_CHECKPOINT_UNCONFIRMED'},'fullAcceptance':False}

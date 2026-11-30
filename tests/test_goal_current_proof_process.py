@@ -5,6 +5,7 @@ import json
 import tempfile
 import time
 import unittest
+from deploom_mcp.process_errors import ProcessRunnerError
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, AsyncMock
@@ -135,7 +136,7 @@ class SupervisorTests(unittest.IsolatedAsyncioTestCase):
     async def test_unavailable_tree_ownership_rejects_before_spawn_or_grant_consumption(self):
         with patch.object(process, "supports_owned_process_tree", return_value=False), \
              patch.object(process, "run_process_async", new=AsyncMock()) as launch:
-            with self.assertRaises(GoalContractError) as caught:
+            with self.assertRaises(ProcessRunnerError) as caught:
                 await process.supervised_current_read(*self.ids, self.reg)
         self.assertEqual(caught.exception.code, "PROCESS_TREE_OWNERSHIP_UNAVAILABLE")
         launch.assert_not_called()

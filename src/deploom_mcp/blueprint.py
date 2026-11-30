@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, private_scopes
 from deploom_mcp.process_runner import ProcessRun, run_process, run_process_async
+from deploom_mcp.process_errors import ProcessRunnerError
 from deploom_mcp.decisions import (
     MAX_DRAFT_CANDIDATES, enrich_decisions, normalize_decision_contract,
     requires_contract_support, runtime_provenance, workspace_coverage,
@@ -1219,12 +1220,15 @@ def generate_upgrade_blueprint(
         return _result_from_prepare(guard, run_id or "", start)
     assert prep is not None
 
-    outcome = run_process(
-        [prep.interpreter] + prep.argv,
-        cwd=str(prep.run_root),
-        env=prep.env,
-        timeout=prep.timeout,
-    )
+    try:
+        outcome = run_process(
+            [prep.interpreter] + prep.argv,
+            cwd=str(prep.run_root),
+            env=prep.env,
+            timeout=prep.timeout,
+        )
+    except ProcessRunnerError as exc:
+        return _result_from_prepare(exc.details(), prep.run_id, start)
     return _finalize(prep, outcome, start)
 
 
@@ -1254,13 +1258,16 @@ async def generate_upgrade_blueprint_async(
         return _result_from_prepare(guard, run_id or "", start)
     assert prep is not None
 
-    outcome = await run_process_async(
-        [prep.interpreter] + prep.argv,
-        cwd=str(prep.run_root),
-        env=prep.env,
-        timeout=prep.timeout,
-        cancel_event=cancel_event,
-    )
+    try:
+        outcome = await run_process_async(
+            [prep.interpreter] + prep.argv,
+            cwd=str(prep.run_root),
+            env=prep.env,
+            timeout=prep.timeout,
+            cancel_event=cancel_event,
+        )
+    except ProcessRunnerError as exc:
+        return _result_from_prepare(exc.details(), prep.run_id, start)
     return _finalize(prep, outcome, start)
 
 

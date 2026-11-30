@@ -17,6 +17,7 @@ from deploom_mcp.knowledge_contract_v2 import PKG
 from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, mirror_knowledge_only
 from deploom_mcp.migration_sources import EvidenceUnavailable, SHA, TTL, SourceStore, encoded
 from deploom_mcp.process_runner import run_process
+from deploom_mcp.process_errors import ProcessRunnerError
 
 PUBLIC_NPM = "https://registry.npmjs.org"
 _GITHUB_REPO = re.compile(
@@ -310,11 +311,17 @@ def collect_workspace_releases(state, queries, *, offline):
         return _collect_batch(state, queries, offline=True, seconds=2)
     context = encoded({"state": str(state), "queries": queries}).decode("utf-8")
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-    result = run_process(
-        [sys.executable, "-B", "-m", "deploom_mcp.migration_release", context],
-        cwd=str(Path(__file__).parent), env=env, timeout=9, max_output_bytes=48 * 1024,
-        inherit_worker_group=True,
-    )
+    try:
+        result = run_process(
+            [sys.executable, "-B", "-m", "deploom_mcp.migration_release", context],
+            cwd=str(Path(__file__).parent), env=env, timeout=9, max_output_bytes=48 * 1024,
+            inherit_worker_group=True,
+        )
+    except ProcessRunnerError as exc:
+        return {
+            "rows": [{"status": "UNKNOWN", "reason": exc.code, "error": exc.details()} for _ in queries],
+            "metrics": {"mode": "ON_DEMAND", "httpTransactions": None, "responseBodyBytesComplete": False},
+        }
     if result.timed_out or result.returncode:
         return {
             "rows": [{"status": "UNKNOWN", "reason": "OFFICIAL_WORKER_TIMEOUT" if result.timed_out
