@@ -25,6 +25,8 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from deploom_mcp.distribution import blueprint_schema_path, release_manifest_path
 
 ALLOWED = {"api.osv.dev", "registry.npmjs.org"}
+# This profile checks complete planning against the live package, with a fixed bound.
+LIVE_CANDIDATE_CAP = 8
 
 
 class ProxyHandler(socketserver.StreamRequestHandler):
@@ -125,7 +127,7 @@ async def inspect_mcp(project: Path, env: dict[str, str]) -> dict:
             assert "get_upgrade_plan" in {tool.name for tool in tools.tools}
             response = await client.call_tool("get_upgrade_plan", {
                 "project_path": str(project), "target_level": "yellow",
-                "deadline_seconds": 120, "draft_max_candidates": 3,
+                "deadline_seconds": 120, "draft_max_candidates": LIVE_CANDIDATE_CAP,
                 "use_system_proxy": True,
                 "registry": "https://registry.npmjs.org",
                 "output_dir": str(project.parent / "blueprints"),
@@ -222,6 +224,13 @@ def main() -> int:
                     source_row = first
                     full_row = full_rows[0] if len(full_rows) == 1 else {}
                     compact_row = compact_rows[0] if len(compact_rows) == 1 else {}
+                    effective_cap = (manifest_data.get("planningOptions") or {}).get("draftMaxCandidates")
+                    complete_search = (
+                        effective_cap == LIVE_CANDIDATE_CAP
+                        and source_row.get("candidateSearchTruncated") is False
+                        and (full_row.get("evidence") or {}).get("candidateSearchTruncated") is False
+                        and (compact_row.get("evidence") or {}).get("candidateSearchTruncated") is False
+                    )
                     registry_projection_confirmed = (
                         isinstance(core_registry, dict)
                         and isinstance(full_registry, dict)
@@ -254,16 +263,17 @@ def main() -> int:
                         and (provenance.get("core") or {}).get("matchesExpectedRelease") is True
                     )
                     passed = (
-                        registry_projection_confirmed and core_release_verified and
+                        registry_projection_confirmed and core_release_verified and complete_search and
                         valid and hosts.get("api.osv.dev", 0) > 0
                         and current_known > 0 and security_total > 0
                         and target_known > 0 and target_total > 0
                         and target_unknown == 0 and osv_unknown == 0
+                        and assessment.get("postPlanGoal") == "feasible"
                     )
                     evidence_keys = (
                         "package", "status", "current", "target", "currentVulns",
                         "vulnEvidenceByVersion", "vuln_evidence_by_version",
-                        "scanState", "draftUnknown", "reason", "notes",
+                        "scanState", "draftUnknown", "reason", "notes", "candidateSearchTruncated",
                     )
                     result = {
                         "diagnosticPlanRow": {key: first.get(key) for key in evidence_keys if key in first},
@@ -285,6 +295,9 @@ def main() -> int:
                         "proxyConnects": hosts,
                         "projectUnchanged": True,
                         "preflightVulnerabilityRecords": len(preflight_vulns),
+                        "requestedDraftMaxCandidates": LIVE_CANDIDATE_CAP,
+                        "effectiveDraftMaxCandidates": effective_cap,
+                        "completeCandidateSearch": complete_search,
                         "registryDiagnosticProjectionConfirmed": bool(registry_projection_confirmed),
                         "coreReleaseInventoryVerified": bool(core_release_verified),
                         "coreRevision": core_pin,
