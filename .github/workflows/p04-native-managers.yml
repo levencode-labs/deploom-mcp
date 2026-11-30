@@ -4,6 +4,8 @@ on:
     branches: [main, 'audit/nov30-native-manager-execution']
     paths:
       - .github/workflows/p04-native-managers.yml
+      - upstream/deploom
+      - release-manifest.json
       - scripts/smoke_native_manager.py
       - docs/NATIVE_WORKSPACE_PROFILES.md
       - src/deploom_mcp/workspace_edits.py
@@ -13,6 +15,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/p04-native-managers.yml
+      - upstream/deploom
+      - release-manifest.json
       - scripts/smoke_native_manager.py
       - docs/NATIVE_WORKSPACE_PROFILES.md
       - src/deploom_mcp/workspace_edits.py

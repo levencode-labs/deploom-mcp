@@ -4,12 +4,16 @@ on:
     branches: [main, 'audit/nov29-p03-transitive-actions']
     paths:
       - .github/workflows/p03-transitive.yml
+      - upstream/deploom
+      - release-manifest.json
       - scripts/smoke_workspace_transitive.py
       - src/deploom_mcp/workspace_transitive.py
       - tests/test_workspace_transitive.py
   pull_request:
     paths:
       - .github/workflows/p03-transitive.yml
+      - upstream/deploom
+      - release-manifest.json
       - scripts/smoke_workspace_transitive.py
       - src/deploom_mcp/workspace_transitive.py
       - tests/test_workspace_transitive.py
