@@ -11,6 +11,7 @@ from deploom_mcp.goal_contract import GoalContractError, canonical_digest
 from deploom_mcp.host_evidence_policy import private_scopes
 from deploom_mcp.workspace_inventory import safe_spec, validate_workspace_targets
 from deploom_mcp.process_runner import run_process_async
+from deploom_mcp.process_errors import ProcessRunnerError
 
 
 def _sha(value):
@@ -137,6 +138,10 @@ async def observe_workspace_inventory_v1(project_path: str, expected_inventory_d
         if not _valid_success(row, targets, expected_inventory_digest):
             raise GoalContractError("WORKSPACE_WORKER_INVALID_RESULT")
         return result
+    except ProcessRunnerError as exc:
+        return {"ok": False, "error": exc.details(),
+                "discovery": {"status": "UNKNOWN", "reasons": [exc.code]},
+                "executionReady": False, "verification": "NOT_VERIFIED"}
     except GoalContractError as exc:
         partial = any(token in exc.code for token in ("LIMIT", "TIMEOUT"))
         unknown = exc.code in {"WORKSPACE_INPUT_UNAVAILABLE", "WORKSPACE_WORKER_INVALID_RESULT"}
@@ -232,6 +237,8 @@ async def plan_workspace_snapshot_v1(project_path: str, request: dict, *, model_
                   or receipt.get("learningAllowed") is not False):
                 raise GoalContractError("WORKSPACE_WORKER_INVALID_RESULT")
         return result
+    except ProcessRunnerError as exc:
+        return {"ok": False, "error": exc.details(), "executionReady": False, "verification": "NOT_VERIFIED"}
     except GoalContractError as exc:
         error = exc.code
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
@@ -302,6 +309,8 @@ async def review_workspace_transitive_overrides(project_path: str, request: dict
                 and review.get("authority") == ("LOCKFILE_ONLY" if candidate else "PLANNING_ONLY")
                 and (not candidate or review.get("candidateInventoryDigest") == candidate["inventoryDigest"])):
             return result
+    except ProcessRunnerError as exc:
+        return {"ok": False, "error": exc.details(), "executionReady": False, "verification": "NOT_VERIFIED"}
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return {"ok": False, "error": {"code": "WORKSPACE_OVERRIDE_INPUT_UNAVAILABLE"}}

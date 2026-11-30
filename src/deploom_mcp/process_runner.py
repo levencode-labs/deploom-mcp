@@ -21,6 +21,7 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
+from deploom_mcp.process_errors import ProcessRunnerError
 
 _DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024
 
@@ -114,23 +115,23 @@ def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
             try:
                 parent_exited = _parent_exited(proc)
             except (ChildProcessError, ProcessLookupError) as exc:
-                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader reaped externally") from exc
+                raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED") from exc
             except OSError as exc:
-                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: group leader identity unproven") from exc
+                raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED") from exc
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             except PermissionError as exc:
                 if not (sys.platform == "darwin" and parent_exited and _darwin_group_is_quiet(proc.pid)):
-                    raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group stop failed") from exc
+                    raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED") from exc
             except OSError as exc:
-                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: POSIX group stop failed") from exc
+                raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED") from exc
         elif job is not None and job.attached:
             try:
                 job.stop(deadline)
             except OSError as exc:
-                raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: Windows job stop failed") from exc
+                raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED") from exc
         else:
             # A nested probe owns only its direct child. On Windows this branch
             # means Job assignment failed before any child code executed.
@@ -139,10 +140,10 @@ def _stop_tree(proc, job, deadline, *, owns_posix_group=True) -> None:
         try:
             proc.wait(timeout=max(0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired as exc:
-            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: parent still running") from exc
+            raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED") from exc
 
 
-def _run_process(argv, *, cwd, env, deadline, max_output_bytes, stop=None,
+def _run_owned_process(argv, *, cwd, env, deadline, max_output_bytes, stop=None,
                  inherit_worker_group=False) -> ProcessRun:
     out = _TailBuffer(max_output_bytes)
     err = _TailBuffer(max_output_bytes)
@@ -212,7 +213,7 @@ def _run_process(argv, *, cwd, env, deadline, max_output_bytes, stop=None,
                     while not all(stream.closed for stream, _ in streams):
                         remaining = cleanup_deadline - time.monotonic()
                         if remaining <= 0:
-                            raise RuntimeError("PROCESS_TREE_STOP_UNCONFIRMED: output pipes still open")
+                            raise ProcessRunnerError("PROCESS_TREE_STOP_UNCONFIRMED")
                         if not _drain_available(streams):
                             time.sleep(min(.05, remaining))
         finally:
@@ -226,6 +227,17 @@ def _run_process(argv, *, cwd, env, deadline, max_output_bytes, stop=None,
 
     timed_out = deadline is not None and time.monotonic() >= deadline
     return ProcessRun(returncode, out.text(), err.text(), timed_out=timed_out)
+
+
+def _run_process(argv, **kwargs) -> ProcessRun:
+    # The Linux supervisor also runs as an isolated stdlib-only script. Keep its
+    # receipt exception local there and translate only at the owning parent.
+    from deploom_mcp._linux_owned_process import LinuxOwnedProcessError
+
+    try:
+        return _run_owned_process(argv, **kwargs)
+    except LinuxOwnedProcessError as exc:
+        raise ProcessRunnerError(str(exc)) from exc
 
 
 def run_process(

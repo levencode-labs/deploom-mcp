@@ -10,6 +10,7 @@ from typing import Any
 from mcp_types import ToolAnnotations
 from deploom_mcp.goal_contract import GoalContractError, assert_current_binding, validate_goal
 from deploom_mcp.process_runner import run_process_async
+from deploom_mcp.process_errors import ProcessRunnerError
 
 async def get_goal_plan(project_path: str, goal: dict[str, Any], deadline_seconds: float = 30.0, migration_evidence_request: dict | None = None) -> dict:
     started=time.monotonic()
@@ -45,6 +46,8 @@ async def get_goal_plan(project_path: str, goal: dict[str, Any], deadline_second
                 from deploom_mcp.migration_evidence import attach_to_plan
                 return await attach_to_plan(payload,project_path,migration_evidence_request,deadline_seconds-(time.monotonic()-started))
         return payload
+    except ProcessRunnerError as exc:
+        return {"ok": False, "error": exc.details(), "executionReady": False, "verification": "NOT_VERIFIED"}
     except GoalContractError as exc:
         return {"ok": False, "error": {"code": exc.code}, "verification": "NOT_VERIFIED"}
     except (OSError, ValueError, TypeError):
