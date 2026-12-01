@@ -9,7 +9,7 @@ import os
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from concurrent.futures import Future, wait
 from http.client import HTTPException
 from pathlib import Path
@@ -145,6 +145,33 @@ def _statement(db, index, index_raw):
 
 def read_freshness(db, index, index_raw):
     return freshness.current(_statement(db, index, index_raw), time.time())
+
+
+def _stable_file(path):
+    # Never open SQLite recovery state or let a concurrent publication make
+    # a bounded edition look absent, enabling a timeless fallback.
+    resolved = path.resolve(strict=True)
+    if any(Path(str(resolved) + suffix).exists() for suffix in ("-wal", "-journal")):
+        raise freshness.FreshnessError(freshness.SNAPSHOT_BUSY)
+    stat = resolved.stat()
+    return str(resolved), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+@contextmanager
+def stable_read(path, observe=None):
+    observe = observe or _stable_file
+    before = observe(path)
+    try:
+        yield
+    finally:
+        # Also check refused/failed reads: a writer may have appeared after
+        # the initial check and made the index look missing or corrupt.
+        try:
+            after = observe(path)
+        except OSError as exc:
+            raise freshness.FreshnessError(freshness.SNAPSHOT_BUSY) from exc
+        if after != before:
+            raise freshness.FreshnessError(freshness.SNAPSHOT_BUSY)
 
 
 def _tables(db):
@@ -324,7 +351,9 @@ def lookup(root, package, from_version, to_version, *, manager="npm", database=D
     if root is None or not (Path(root) / database).is_file():
         return None
     try:
-        with closing(sqlite3.connect((Path(root) / database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        path = Path(root) / database
+        with stable_read(path), closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            db.execute("BEGIN")
             old = _read(db, domain=domain, schema=schema)
             if not old:
                 return None

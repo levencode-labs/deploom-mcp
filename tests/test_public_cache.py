@@ -1,5 +1,6 @@
 import gzip
 import hashlib
+import io
 import json
 import sqlite3
 import tempfile
@@ -7,6 +8,9 @@ import time
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 from deploom_mcp import public_cache as cache
 
@@ -81,3 +85,102 @@ class PublicCacheTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "digest or size"):
             cache.refresh(root, self.fetch)
         self.assertFalse((root / "active.json").exists())
+
+
+class PublicCacheTransportTests(unittest.TestCase):
+    url = cache.RELEASES + "osv-1795000000-" + "a" * 16 + "/manifest.json"
+    redirected = "https://release-assets.githubusercontent.com/github-production-release-asset/test?jwt=expired"
+
+    def reply(self, body=b"signed manifest", etag='"fresh"'):
+        response = io.BytesIO(body)
+        response.headers = {"ETag": etag}
+        return response
+
+    def expired(self, *, url=None, reason="jwt:expired", code=618):
+        body = io.BytesIO(b"expired signed redirect")
+        return HTTPError(url or self.redirected, code, reason, {}, body)
+
+    def test_expired_release_redirect_retries_original_resource_once(self):
+        error = self.expired()
+        opener = Mock()
+        opener.open.side_effect = [error, self.reply()]
+        with patch.object(cache, "build_opener", return_value=opener):
+            self.assertEqual((b"signed manifest", '"fresh"'), cache.get(self.url, 1024))
+        first, retry = opener.open.call_args_list
+        self.assertEqual(self.url, first.args[0].full_url)
+        original = urlsplit(self.url)
+        refreshed = urlsplit(retry.args[0].full_url)
+        self.assertEqual((original.scheme, original.netloc, original.path),
+                         (refreshed.scheme, refreshed.netloc, refreshed.path))
+        self.assertRegex(refreshed.query, r"^deploom_retry=[0-9]+$")
+        self.assertEqual("no-cache", retry.args[0].get_header("Cache-control"))
+        self.assertTrue(error.fp.closed)
+        self.assertTrue(0 < retry.kwargs["timeout"] <= first.kwargs["timeout"] <= 45)
+
+    def test_expired_retry_retains_response_budget(self):
+        opener = Mock()
+        response = self.reply(b"oversized")
+        opener.open.side_effect = [self.expired(), response]
+        with patch.object(cache, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                cache.get(self.url, 2)
+        self.assertTrue(response.closed)
+        self.assertEqual(2, opener.open.call_count)
+
+    def test_http_errors_outside_expired_trusted_release_are_not_retried(self):
+        for original, error in (
+                (cache.POINTER, self.expired()),
+                (self.url + "?untrusted=value", self.expired()),
+                (self.url, self.expired(url="https://untrusted.invalid/asset")),
+                (self.url, self.expired(code=403)),
+                (self.url, self.expired(reason="another failure"))):
+            with self.subTest(original=original, error=error):
+                opener = Mock()
+                opener.open.side_effect = error
+                with patch.object(cache, "build_opener", return_value=opener):
+                    with self.assertRaises(HTTPError):
+                        cache.get(original, 1024)
+                self.assertEqual(1, opener.open.call_count)
+                self.assertTrue(error.fp.closed)
+
+    def test_second_expiry_is_terminal_and_both_responses_close(self):
+        first, second = self.expired(), self.expired()
+        opener = Mock()
+        opener.open.side_effect = [first, second]
+        with patch.object(cache, "build_opener", return_value=opener):
+            with self.assertRaises(HTTPError) as raised:
+                cache.get(self.url, 1024)
+        self.assertIs(second, raised.exception)
+        self.assertEqual(2, opener.open.call_count)
+        self.assertTrue(first.fp.closed and second.fp.closed)
+
+    def test_expired_redirect_does_not_restart_the_open_deadline(self):
+        error = self.expired()
+        opener = Mock()
+        opener.open.side_effect = error
+        with patch.object(cache, "build_opener", return_value=opener), patch.object(
+                cache.time, "monotonic", side_effect=[100, 100, 145]):
+            with self.assertRaises(HTTPError):
+                cache.get(self.url, 1024)
+        self.assertEqual(1, opener.open.call_count)
+        self.assertTrue(error.fp.closed)
+
+    def test_release_retry_does_not_expand_redirect_trust(self):
+        from urllib.request import Request
+
+        handler = cache.ReleaseRedirects()
+        for destination in ("http://release-assets.githubusercontent.com/file",
+                            "https://release-assets.githubusercontent.com.attacker.invalid/file",
+                            "https://example.invalid/file", "https://user@github.com/file"):
+            with self.subTest(destination=destination), self.assertRaisesRegex(ValueError, "Unexpected release redirect"):
+                handler.redirect_request(Request(self.url), io.BytesIO(), 302, "Found", {}, destination)
+
+    def test_conditional_not_modified_is_unchanged(self):
+        error = self.expired(url=cache.POINTER, code=304, reason="Not Modified")
+        opener = Mock()
+        opener.open.side_effect = error
+        with patch.object(cache, "build_opener", return_value=opener):
+            self.assertEqual((None, '"old"'), cache.get(cache.POINTER, 1024, '"old"'))
+        self.assertEqual(1, opener.open.call_count)
+        self.assertEqual('"old"', opener.open.call_args.args[0].get_header("If-none-match"))
+        self.assertTrue(error.fp.closed)

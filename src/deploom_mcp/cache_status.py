@@ -54,15 +54,8 @@ def _connect(path):
     return db
 
 
-class _SnapshotBusy(ValueError):
-    pass
-
-
 def _stable_file(path):
-    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-journal")):
-        raise _SnapshotBusy("Snapshot update in progress")
-    stat = path.stat()
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+    return shared_records_v2._stable_file(path)
 
 
 def knowledge_status(root, *, legacy=False, scoped=False):
@@ -71,8 +64,7 @@ def knowledge_status(root, *, legacy=False, scoped=False):
     if not path.is_file():
         return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
     try:
-        before = _stable_file(path)
-        with closing(_connect(path)) as db:
+        with shared_records_v2.stable_read(path, _stable_file), closing(_connect(path)) as db:
             if legacy:
                 row = db.execute("SELECT data,sig,checked FROM signed WHERE id=1 AND active=1").fetchone()
                 if not row:
@@ -114,11 +106,9 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                     details.update(status="UNKNOWN", **exc.details())
                     if exc.statement is not None:
                         details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
-            if _stable_file(path) != before:
-                raise _SnapshotBusy("Snapshot changed during verification")
             return details
-    except _SnapshotBusy:
-        return unknown("KNOWLEDGE_SNAPSHOT_BUSY")
+    except knowledge_freshness.FreshnessError as exc:
+        return {**unknown(exc.reason), **exc.details()}
     except InvalidSignature:
         return {**unknown("KNOWLEDGE_SIGNATURE_INVALID"), "signatureVerified": False}
     except (*module.ERRORS, TypeError, KeyError, OverflowError):
