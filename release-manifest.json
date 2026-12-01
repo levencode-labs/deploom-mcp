@@ -166,7 +166,7 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "00726b66c3bab12c8e3836abf450b5a7c4e61e36",
+    "revision": "1113e47d93e3129ff7cd9018b6be22573775bed2",
     "version": "0.1.23"
   },
   "mcpVersion": "0.2.35",

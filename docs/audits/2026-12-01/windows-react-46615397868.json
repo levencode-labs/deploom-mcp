@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "status": "OPEN_DIAGNOSIS_REQUIRED",
+  "authority": "RETAINED_NATIVE_CI_OBSERVATION",
+  "repository": "levencode-labs/deploom-mcp",
+  "pullRequest": 82,
+  "headSha": "08e418df58306b95c14ed58bd3691995f1c7e492",
+  "coreRevision": "1113e47d93e3129ff7cd9018b6be22573775bed2",
+  "runId": 46615397868,
+  "runUrl": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46615397868",
+  "jobId": 142531062007,
+  "jobUrl": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46615397868/job/142531062007",
+  "artifactId": 15470116547,
+  "artifactName": "react-workspace-windows-latest",
+  "artifactUrl": "https://github.com/levencode-labs/deploom-mcp/actions/runs/46615397868/artifacts/15470116547",
+  "artifactSha256": "f5d30051b76398efc8455b3fed1fd4deb625f54d64672c0e680a82d38a1c8de3",
+  "artifactBytes": 1104,
+  "upstreamReportedDigest": "sha256:f5d30051b76398efc8455b3fed1fd4deb625f54d64672c0e680a82d38a1c8de3",
+  "originalMcp53Cause": "NOT_ESTABLISHED",
+  "currentCause": "RELEVANT_EVENT_PATH_NOT_RETAINED",
+  "members": {
+    "react-workspace-smoke/verification.json": {
+      "sha256": "aca77c8e0223dfd0c8ee0ea4739408658109cddf7ba285fee1f19508c2731bc8",
+      "bytes": 569,
+      "document": {
+        "status": "WORKSPACE_VERIFICATION_UNPROVEN",
+        "error": "CURRENT_WORKSPACE_INPUT_CHANGED",
+        "operations": [
+          {
+            "operation": "strict-frozen-install",
+            "commandIndex": null,
+            "argvDigest": "faa0deacc35af13d8579366b3250c0ac93c22fffc72868bec1235d7d46af28b6",
+            "elapsedStartMs": 375,
+            "durationMs": 516,
+            "returnCode": 0,
+            "supervision": "guaranteed-tree",
+            "descendantsRemaining": 0,
+            "timedOut": false,
+            "cancelled": false
+          }
+        ],
+        "verificationAttemptId": "fafe458418234fa1be8c1a1be025cdaa",
+        "verificationAdmissionSha256": "41e95205b8a99bedcc67f645823789ebba7d3677eb99678377602998bc642166"
+      }
+    },
+    "react-workspace-smoke/verification-diagnostics.json": {
+      "sha256": "49d16111e5cdb8edda1f23befe37d1e6ece8c4dd83ea8ce936ea3e932e2cf153",
+      "bytes": 1059,
+      "document": {
+        "schemaVersion": 1,
+        "authority": "DIAGNOSTIC_ONLY",
+        "events": [
+          {
+            "event": "filesystem.watcher.armed",
+            "backend": "ReadDirectoryChangesW-overlapped",
+            "outcome": "passed",
+            "bufferBytes": 65536
+          },
+          {
+            "event": "filesystem.watcher.armed",
+            "backend": "ReadDirectoryChangesW-overlapped",
+            "outcome": "passed",
+            "bufferBytes": 65536
+          },
+          {
+            "event": "source.snapshot.live-continuity",
+            "outcome": "watcher-hit"
+          },
+          {
+            "event": "source.snapshot.live-continuity",
+            "outcome": "watcher-event-strong-revalidation"
+          },
+          {
+            "event": "filesystem.watcher.armed",
+            "backend": "ReadDirectoryChangesW-overlapped",
+            "outcome": "passed",
+            "bufferBytes": 65536
+          },
+          {
+            "event": "source.snapshot.live-continuity",
+            "outcome": "watcher-retention-refused",
+            "failureReason": "RELEVANT_EVENT",
+            "continuityRestored": false
+          },
+          {
+            "event": "workspace.input-rejected",
+            "failureReason": "SOURCE_CONTINUITY"
+          }
+        ]
+      }
+    }
+  }
+}
