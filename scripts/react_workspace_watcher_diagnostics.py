@@ -94,9 +94,13 @@ def install(source):
             # Capture the exact already-filtered list used by the guard, before
             # asynchronous delivery can append more entries to watcher.events.
             try:
+                call = frame.get("filterCalls", 0)
+                previous = frame.get("events", ())
+                remaining = max(0, MAX_EVENTS - len(previous))
                 frame.update(deliveredEventCount=len(events), relevantEventCount=len(relevant),
-                             events=tuple(relevant[:MAX_EVENTS]))
-                frame["filterCalls"] = frame.get("filterCalls", 0) + 1
+                             events=previous + tuple((call, action, relative) for action, relative in relevant[:remaining]),
+                             observedRelevantEventCount=frame.get("observedRelevantEventCount", 0) + len(relevant),
+                             filterCalls=call + 1)
             except Exception:
                 pass
         return relevant
@@ -114,23 +118,24 @@ def install(source):
                 capture="GUARD_FILTER_INPUT" if "events" in frame else "FILTER_NOT_CALLED",
                 filterCalls=frame.get("filterCalls", 0), deliveredEventCount=frame.get("deliveredEventCount", 0),
                 relevantEventCount=frame.get("relevantEventCount", 0), retainedEventCount=len(events),
-                truncated=frame.get("relevantEventCount", 0) > MAX_EVENTS,
+                truncated=frame.get("observedRelevantEventCount", 0) > MAX_EVENTS,
             )
-            for index, (action, relative) in enumerate(events):
+            for index, (call, action, relative) in enumerate(events):
                 source.emit_observability_event(
-                    "ci.fixture.watcher-event", authority="DIAGNOSTIC_ONLY", guardPhase=phase, eventIndex=index,
+                    "ci.fixture.watcher-event", authority="DIAGNOSTIC_ONLY", guardPhase=phase,
+                    eventIndex=index, filterIndex=call,
                     **describe_event(Path(live_root), action, relative, source.DEFAULT_EXCLUDED_DIR_NAMES),
                 )
         except Exception:
             # Losing diagnostics never changes acceptance or masks a refusal.
             pass
 
-    def retain(snapshot, candidate, live_root, live_project):
+    def retain(snapshot, candidate, live_root, live_project, *args, **kwargs):
         frame = {}
         token = active.set(frame)
         result = not_returned
         try:
-            result = original_retain(snapshot, candidate, live_root, live_project)
+            result = original_retain(snapshot, candidate, live_root, live_project, *args, **kwargs)
             return result
         finally:
             active.reset(token)
