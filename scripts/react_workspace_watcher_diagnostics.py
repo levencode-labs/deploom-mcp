@@ -83,7 +83,9 @@ def install(source):
     """Instrument only this fixture process; return a restoration function."""
     original_retain = source._retain_live_source_watcher
     original_filter = source._content_relevant_events
+    original_continuity = getattr(source, "source_snapshot_live_source_continuity", None)
     active = contextvars.ContextVar("react_ci_watcher_diagnostics", default=None)
+    not_returned = object()
 
     def content_events(events):
         relevant = original_filter(events)
@@ -99,20 +101,16 @@ def install(source):
                 pass
         return relevant
 
-    def retain(snapshot, candidate, live_root, live_project):
-        frame = {}
-        token = active.set(frame)
-        try:
-            result = original_retain(snapshot, candidate, live_root, live_project)
-        finally:
-            active.reset(token)
+    def emit_capture(frame, result, live_root, phase):
         # Metadata is observed after the verdict. It cannot prove the kind or
         # content of a path at the earlier notification time.
         try:
             events = frame.get("events", ())
             source.emit_observability_event(
-                "ci.fixture.watcher-retention", authority="DIAGNOSTIC_ONLY",
-                originalResult="ACCEPTED" if result is True else "REFUSED" if result is False else "OTHER",
+                "ci.fixture.watcher-retention" if phase == "RETENTION" else "ci.fixture.watcher-continuity",
+                authority="DIAGNOSTIC_ONLY", guardPhase=phase,
+                originalResult=("ACCEPTED" if result is True else "REFUSED" if result is False
+                                else "RAISED" if result is not_returned else "OTHER"),
                 capture="GUARD_FILTER_INPUT" if "events" in frame else "FILTER_NOT_CALLED",
                 filterCalls=frame.get("filterCalls", 0), deliveredEventCount=frame.get("deliveredEventCount", 0),
                 relevantEventCount=frame.get("relevantEventCount", 0), retainedEventCount=len(events),
@@ -120,20 +118,51 @@ def install(source):
             )
             for index, (action, relative) in enumerate(events):
                 source.emit_observability_event(
-                    "ci.fixture.watcher-event", authority="DIAGNOSTIC_ONLY", eventIndex=index,
+                    "ci.fixture.watcher-event", authority="DIAGNOSTIC_ONLY", guardPhase=phase, eventIndex=index,
                     **describe_event(Path(live_root), action, relative, source.DEFAULT_EXCLUDED_DIR_NAMES),
                 )
         except Exception:
             # Losing diagnostics never changes acceptance or masks a refusal.
             pass
-        return result
+
+    def retain(snapshot, candidate, live_root, live_project):
+        frame = {}
+        token = active.set(frame)
+        result = not_returned
+        try:
+            result = original_retain(snapshot, candidate, live_root, live_project)
+            return result
+        finally:
+            active.reset(token)
+            emit_capture(frame, result, live_root, "RETENTION")
+
+    def continuity(snapshot, *args, **kwargs):
+        # A nested retention guard owns a separate frame. Its empty filter
+        # result must not overwrite the event that triggered live revalidation.
+        frame = {}
+        token = active.set(frame)
+        result = not_returned
+        try:
+            result = original_continuity(snapshot, *args, **kwargs)
+            return result
+        finally:
+            active.reset(token)
+            try:
+                live_root = snapshot.git_root or snapshot.original_project_path
+                emit_capture(frame, result, live_root, "LIVE_CONTINUITY")
+            except Exception:
+                pass
 
     source._content_relevant_events = content_events
     source._retain_live_source_watcher = retain
+    if callable(original_continuity):
+        source.source_snapshot_live_source_continuity = continuity
 
     def restore():
         if source._content_relevant_events is content_events:
             source._content_relevant_events = original_filter
+        if getattr(source, "source_snapshot_live_source_continuity", None) is continuity:
+            source.source_snapshot_live_source_continuity = original_continuity
         if source._retain_live_source_watcher is retain:
             source._retain_live_source_watcher = original_retain
     return restore

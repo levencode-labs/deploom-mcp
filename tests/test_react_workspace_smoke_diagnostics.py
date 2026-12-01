@@ -140,6 +140,108 @@ class ReactWorkspaceDiagnosticsTests(unittest.TestCase):
             source._retain_live_source_watcher(None, None, Path("."), Path("."))
         self.assertIs(caught.exception, failure)
 
+    def test_live_guard_capture_survives_nested_retention_and_later_delivery(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "packages/app").mkdir(parents=True)
+            snapshot = SimpleNamespace(original_project_path=root, git_root="")
+            rows = [(3, "packages/app")]
+            emitted, calls = [], []
+            source = SimpleNamespace(DEFAULT_EXCLUDED_DIR_NAMES=(),
+                _content_relevant_events=lambda events: events,
+                emit_observability_event=lambda name, **values: emitted.append({"event": name, **values}))
+
+            def retain(*args):
+                calls.append(("retain", args))
+                source._content_relevant_events([])
+                return True
+
+            def continuity(actual, **kwargs):
+                calls.append(("continuity", actual, kwargs))
+                self.assertEqual(source._content_relevant_events(list(rows)), rows)
+                self.assertTrue(source._retain_live_source_watcher(actual, None, root, root))
+                rows.append((3, "private-late-event"))
+                return False
+
+            source._retain_live_source_watcher = retain
+            source.source_snapshot_live_source_continuity = continuity
+            restore = install(source)
+            progress = object()
+            self.assertIs(source.source_snapshot_live_source_continuity(
+                snapshot, timeout_seconds=7, progress=progress), False)
+            self.assertEqual(calls, [("continuity", snapshot, {"timeout_seconds": 7, "progress": progress}),
+                                     ("retain", (snapshot, None, root, root))])
+            outer = next(row for row in emitted if row["event"] == "ci.fixture.watcher-continuity")
+            self.assertEqual(outer["originalResult"], "REFUSED")
+            self.assertEqual((outer["filterCalls"], outer["relevantEventCount"]), (1, 1))
+            observed = [row for row in emitted if row["event"] == "ci.fixture.watcher-event"]
+            self.assertEqual(len(observed), 1)
+            self.assertEqual(observed[0]["guardPhase"], "LIVE_CONTINUITY")
+            self.assertEqual(observed[0]["fixturePathId"], "APP_DIRECTORY")
+            self.assertNotIn("private", json.dumps(emitted))
+            restore()
+            self.assertIs(source.source_snapshot_live_source_continuity, continuity)
+            self.assertIs(source._retain_live_source_watcher, retain)
+
+    def test_live_guard_exception_is_retained_and_context_does_not_leak(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            snapshot = SimpleNamespace(original_project_path=root, git_root="")
+            emitted = []
+            failure = RuntimeError("private error text")
+            source = SimpleNamespace(DEFAULT_EXCLUDED_DIR_NAMES=(),
+                _content_relevant_events=lambda events: events,
+                _retain_live_source_watcher=lambda *args: False,
+                emit_observability_event=lambda name, **values: emitted.append({"event": name, **values}))
+
+            def continuity(actual, **kwargs):
+                source._content_relevant_events([(3, "private/hidden")])
+                raise failure
+
+            source.source_snapshot_live_source_continuity = continuity
+            restore = install(source)
+            with self.assertRaises(RuntimeError) as caught:
+                source.source_snapshot_live_source_continuity(snapshot)
+            self.assertIs(caught.exception, failure)
+            header = next(row for row in emitted if row["event"] == "ci.fixture.watcher-continuity")
+            self.assertEqual(header["originalResult"], "RAISED")
+            self.assertEqual(header["relevantEventCount"], 1)
+            self.assertNotIn("private", json.dumps(emitted))
+            before = list(emitted)
+            source._content_relevant_events([(3, "after-call")])
+            self.assertEqual(emitted, before)
+            restore()
+
+    def test_live_guard_keeps_return_identity_when_diagnostic_sink_fails(self):
+        snapshot = SimpleNamespace(original_project_path=Path("."), git_root="")
+        for result in (True, False, object()):
+            with self.subTest(result=result):
+                original = mock.Mock(return_value=result)
+                source = SimpleNamespace(DEFAULT_EXCLUDED_DIR_NAMES=(),
+                    _content_relevant_events=lambda events: events,
+                    _retain_live_source_watcher=lambda *args: False,
+                    source_snapshot_live_source_continuity=original,
+                    emit_observability_event=mock.Mock(side_effect=RuntimeError("sink failed")))
+                restore = install(source)
+                self.assertIs(source.source_snapshot_live_source_continuity(snapshot, timeout_seconds=9), result)
+                original.assert_called_once_with(snapshot, timeout_seconds=9)
+                restore()
+
+    def test_public_export_keeps_live_guard_facts_and_rejects_unapproved_phase(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            rows = [
+                {"event": "ci.fixture.watcher-continuity", "originalResult": "RAISED",
+                 "capture": "GUARD_FILTER_INPUT", "guardPhase": "LIVE_CONTINUITY", "relevantEventCount": 1},
+                {"event": "ci.fixture.watcher-event", "guardPhase": "private-value",
+                 "relativePathSha256": "a" * 64, "relativePath": "private/path"},
+            ]
+            (root / "verification-observations.jsonl").write_text("\n".join(map(json.dumps, rows)))
+            exported = verification_diagnostics(root)["events"]
+            self.assertEqual(exported[0], rows[0])
+            self.assertNotIn("guardPhase", exported[1])
+            self.assertNotIn("private", json.dumps(exported))
+
     def test_hook_bounds_events_without_clearing_or_reclassifying_them(self):
         rows = [(3, "private/hidden-file") for _ in range(MAX_EVENTS + 10)]
         events = []

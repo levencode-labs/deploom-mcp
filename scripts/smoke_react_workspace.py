@@ -51,11 +51,15 @@ def verification_diagnostics(out):
             "watcherThreadAlive", "finalManifestComparison", "continuityRestored", "expectedDigest", "observedDigest",
         ),
         "ci.fixture.watcher-retention": (
-            "originalResult", "capture", "filterCalls", "deliveredEventCount", "relevantEventCount",
+            "guardPhase", "originalResult", "capture", "filterCalls", "deliveredEventCount", "relevantEventCount",
+            "retainedEventCount", "truncated",
+        ),
+        "ci.fixture.watcher-continuity": (
+            "guardPhase", "originalResult", "capture", "filterCalls", "deliveredEventCount", "relevantEventCount",
             "retainedEventCount", "truncated",
         ),
         "ci.fixture.watcher-event": (
-            "eventIndex", "actionCode", "kind", "relativePathSha256", "canonicalPathSha256",
+            "guardPhase", "eventIndex", "actionCode", "kind", "relativePathSha256", "canonicalPathSha256",
             "pathLength", "shortNameShape", "excludedComponent", "canonicalExcludedComponent",
             "fixturePathId", "canonicalFixturePathId", "canonicalScope",
         ),
@@ -66,7 +70,8 @@ def verification_diagnostics(out):
         "fixturePathId": fixture_labels, "canonicalFixturePathId": fixture_labels,
         "kind": {"UNCONFIRMED", "UNSAFE_RELATIVE_PATH", "SYMLINK", "REPARSE", "DIRECTORY", "FILE", "OTHER", "MISSING"},
         "canonicalScope": {"OUTSIDE_ROOT", "UNCONFIRMED"},
-        "originalResult": {"ACCEPTED", "REFUSED", "OTHER"},
+        "originalResult": {"ACCEPTED", "REFUSED", "RAISED", "OTHER"},
+        "guardPhase": {"RETENTION", "LIVE_CONTINUITY"},
         "capture": {"GUARD_FILTER_INPUT", "FILTER_NOT_CALLED"},
     }
     if raw.is_file():
