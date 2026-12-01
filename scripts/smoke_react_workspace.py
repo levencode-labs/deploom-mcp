@@ -12,6 +12,7 @@ import sys
 
 from deploom_mcp.distribution import release_manifest_path, resolve_core_dir
 from deploom_mcp.workspace_inventory import observe_npm_workspace
+from react_workspace_watcher_diagnostics import public_path_catalog
 
 
 def dump(value):
@@ -29,13 +30,17 @@ from deploom_mcp.distribution import resolve_core_dir
 sys.path.insert(0, str(resolve_core_dir()))
 from verification_observability import configure_observability_path
 configure_observability_path(Path(sys.argv[1]))
+sys.path.insert(0, DIAGNOSTICS_DIRECTORY)
+import source_snapshot
+from react_workspace_watcher_diagnostics import install
+install(source_snapshot)
 from deploom_mcp.workspace_acceptance import main
 raise SystemExit(main(sys.argv[2:]))
-"""
+""".replace("DIAGNOSTICS_DIRECTORY", repr(str(Path(__file__).resolve().parent)))
 
 
 def verification_diagnostics(out):
-    """Retain bounded guard facts, never paths, raw command output or authority."""
+    """Retain bounded guard facts and fixed public paths, never private names."""
     events = []
     allowed = {
         "workspace.input-rejected": ("failureReason", "expectedDigest", "observedDigest"),
@@ -45,8 +50,25 @@ def verification_diagnostics(out):
             "watchedRootsCount", "rootIdentityMatches", "projectIdentityMatches",
             "watcherThreadAlive", "finalManifestComparison", "continuityRestored", "expectedDigest", "observedDigest",
         ),
+        "ci.fixture.watcher-retention": (
+            "originalResult", "capture", "filterCalls", "deliveredEventCount", "relevantEventCount",
+            "retainedEventCount", "truncated",
+        ),
+        "ci.fixture.watcher-event": (
+            "eventIndex", "actionCode", "kind", "relativePathSha256", "canonicalPathSha256",
+            "pathLength", "shortNameShape", "excludedComponent", "canonicalExcludedComponent",
+            "fixturePathId", "canonicalFixturePathId", "canonicalScope",
+        ),
     }
     raw = out / "verification-observations.jsonl"
+    fixture_labels = {row["fixturePathId"] for row in public_path_catalog()}
+    enumerations = {
+        "fixturePathId": fixture_labels, "canonicalFixturePathId": fixture_labels,
+        "kind": {"UNCONFIRMED", "UNSAFE_RELATIVE_PATH", "SYMLINK", "REPARSE", "DIRECTORY", "FILE", "OTHER", "MISSING"},
+        "canonicalScope": {"OUTSIDE_ROOT", "UNCONFIRMED"},
+        "originalResult": {"ACCEPTED", "REFUSED", "OTHER"},
+        "capture": {"GUARD_FILTER_INPUT", "FILTER_NOT_CALLED"},
+    }
     if raw.is_file():
         with raw.open(encoding="utf-8") as stream:
             for line in stream:
@@ -59,7 +81,11 @@ def verification_diagnostics(out):
                 clean = {"event": row["event"]}
                 for key in allowed[row["event"]]:
                     value = row.get(key)
-                    if key in ("expectedDigest", "observedDigest"):
+                    if key in enumerations:
+                        if isinstance(value, str) and value in enumerations[key]:
+                            clean[key] = value
+                        continue
+                    if key in ("expectedDigest", "observedDigest", "relativePathSha256", "canonicalPathSha256"):
                         if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value):
                             clean[key] = value
                         continue
@@ -72,7 +98,8 @@ def verification_diagnostics(out):
                         clean[key] = value
                 events.append(clean)
                 events = events[-64:]
-    result = {"schemaVersion": 1, "authority": "DIAGNOSTIC_ONLY", "events": events}
+    result = {"schemaVersion": 1, "authority": "DIAGNOSTIC_ONLY", "events": events,
+              "publicFixturePaths": public_path_catalog()}
     (out / "verification-diagnostics.json").write_bytes(dump(result))
     return result
 
