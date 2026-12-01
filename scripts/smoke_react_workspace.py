@@ -59,7 +59,7 @@ def verification_diagnostics(out):
             "retainedEventCount", "truncated",
         ),
         "ci.fixture.watcher-event": (
-            "guardPhase", "eventIndex", "actionCode", "kind", "relativePathSha256", "canonicalPathSha256",
+            "guardPhase", "eventIndex", "filterIndex", "actionCode", "kind", "relativePathSha256", "canonicalPathSha256",
             "pathLength", "shortNameShape", "excludedComponent", "canonicalExcludedComponent",
             "fixturePathId", "canonicalFixturePathId", "canonicalScope",
         ),

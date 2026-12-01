@@ -140,6 +140,44 @@ class ReactWorkspaceDiagnosticsTests(unittest.TestCase):
             source._retain_live_source_watcher(None, None, Path("."), Path("."))
         self.assertIs(caught.exception, failure)
 
+    def test_multiple_guard_filters_keep_prior_trigger_and_forward_cursor_arguments(self):
+        emitted, calls = [], []
+        source = SimpleNamespace(DEFAULT_EXCLUDED_DIR_NAMES=(),
+            _content_relevant_events=lambda events: events,
+            emit_observability_event=lambda name, **values: emitted.append({"event": name, **values}))
+        facts = {}
+        def retain(snapshot, candidate, live_root, live_project, *, event_cursor=0, deadline=None, retention_facts=None):
+            calls.append((event_cursor, deadline, retention_facts))
+            source._content_relevant_events([(3, "packages/legacy")])
+            source._content_relevant_events([])
+            return True
+        source._retain_live_source_watcher = retain
+        install(source)
+        self.assertTrue(source._retain_live_source_watcher(None, None, Path("."), Path("."),
+                        event_cursor=5, deadline=123.5, retention_facts=facts))
+        self.assertEqual(calls, [(5, 123.5, facts)])
+        report, = (row for row in emitted if row["event"] == "ci.fixture.watcher-retention")
+        self.assertEqual((report["filterCalls"], report["relevantEventCount"], report["retainedEventCount"]), (2, 0, 1))
+        event, = (row for row in emitted if row["event"] == "ci.fixture.watcher-event")
+        self.assertEqual((event["fixturePathId"], event["filterIndex"]), ("LEGACY_DIRECTORY", 0))
+
+    def test_total_retained_events_stay_bounded_across_multiple_filters(self):
+        emitted = []
+        source = SimpleNamespace(DEFAULT_EXCLUDED_DIR_NAMES=(),
+            _content_relevant_events=lambda events: events,
+            emit_observability_event=lambda name, **values: emitted.append({"event": name, **values}))
+        def retain(*args, **kwargs):
+            for _ in range(3):
+                source._content_relevant_events([(3, "packages/app")] * MAX_EVENTS)
+            return False
+        source._retain_live_source_watcher = retain
+        install(source)
+        self.assertFalse(source._retain_live_source_watcher(None, None, Path("."), Path(".")))
+        report, = (row for row in emitted if row["event"] == "ci.fixture.watcher-retention")
+        self.assertTrue(report["truncated"])
+        self.assertEqual(report["filterCalls"], 3)
+        self.assertEqual(len([row for row in emitted if row["event"] == "ci.fixture.watcher-event"]), MAX_EVENTS)
+
     def test_live_guard_capture_survives_nested_retention_and_later_delivery(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

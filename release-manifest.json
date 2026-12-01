@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "f3e3dc34fbfd15f5b1e5bdc8c13d2b9ba9a4b43db71f4a5c7cc1266a6668c540",
+    "contentSha256": "e762f4b304201a5f15d11b7995f152d18a72014ec3078a94fa8c6c636dfe3dbd",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -128,7 +128,7 @@
       "security_workspace_scope.py": "5bc4334bc00f4d50ac29c0d4fb4ae384a6e7d5d3072c6498d630d74ed818bd48",
       "settings.schema.json": "a71bb084d60536d438933f1c14e405630f5a1c6c387c0c06a571513cd1a5c681",
       "snapshot_compaction.py": "40255df39ab6c0c08d247f76f12e925d22c8c34eb5ca85ee4a5638c7f5a56a79",
-      "source_snapshot.py": "0c0c3d2f09be616379d5eda0aefa01bbc3b1bd42ae547cd339a754fa22b47fe6",
+      "source_snapshot.py": "a500a07948685f7b908769faa36b8c68843ee66736697ee821b6fe19265c896f",
       "source_snapshot_storage.py": "2f734c591f216d3264e3f854637503fef339537ce0be1898ec5ae2ae97249564",
       "standalone_build_outputs.py": "5f80d2afd2656884bf020bc4c2e44e9390bc68ba68208380cc4ea28d06b2d6c1",
       "storage_capacity.py": "10ecb74707b6fb2fc13c2dcfe06e312dcf85c7d89f3500c0e8e3bdaa98cb9403",
@@ -166,7 +166,7 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "1113e47d93e3129ff7cd9018b6be22573775bed2",
+    "revision": "180cd9c89167a301a86617f8ca9285bcbe8d6d8b",
     "version": "0.1.23"
   },
   "mcpVersion": "0.2.35",
