@@ -384,6 +384,156 @@ class FreshnessTests(unittest.TestCase):
         self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
         self.assertEqual("found", shared_knowledge_evidence.lookup_evidence(root, **fresh_pin)["status"])
 
+    def test_writer_state_cannot_downgrade_a_bounded_scoped_snapshot(self):
+        from pathlib import Path
+
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        active_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        for now in (NOW, NOW + life.AGE):
+            self.clock.return_value = now
+            for suffix in ("-wal", "-journal"):
+                with self.subTest(now=now, suffix=suffix):
+                    marker = Path(str(root / scoped.v3.DB) + suffix)
+                    marker.write_bytes(b"writer-state")
+                    before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+                    try:
+                        group = shared_knowledge_batch.lookup_batch(root, [QUERY])
+                        self.assertEqual("snapshot-unavailable", group["status"])
+                        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", group.get("reason"))
+                        self.assertEqual([], group["results"][0]["knowledge"])
+                        self.assertNotIn("evidenceRequest", group["results"][0])
+                        for request in (QUERY, active_pin, old_pin):
+                            detail = shared_knowledge_evidence.lookup_evidence(root, **request)
+                            self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", detail.get("reason"))
+                            self.assertEqual([], detail["knowledge"])
+                        single = shared_records.lookup(root, *POSITIONAL)
+                        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", single.get("reason"))
+                        self.assertEqual([], single["knowledge"])
+                        status = cache_status.status_all(root / "osv", root)
+                        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", status["sources"]["knowledgeV3"].get("reason"))
+                        self.assertIsNone(status["preferredKnowledgeSchema"])
+                        self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()})
+                    finally:
+                        marker.unlink()
+        self.assertEqual(life.EXPIRED, shared_knowledge_batch.lookup_batch(root, [QUERY]).get("reason"))
+
+    def test_changed_scoped_snapshot_cannot_return_a_timeless_evidence_pin(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        original = shared_knowledge_batch._stable_file
+        calls = 0
+
+        def changed(path):
+            nonlocal calls
+            identity = original(path)
+            if path.name != scoped.v3.DB:
+                return identity
+            calls += 1
+            return identity if calls % 2 else (*identity[:-1], identity[-1] + 1)
+
+        with patch.object(shared_knowledge_batch, "_stable_file", side_effect=changed):
+            group = shared_knowledge_batch.lookup_batch(root, [QUERY])
+            self.assertEqual("snapshot-unavailable", group["status"])
+            self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", group.get("reason"))
+            for request in (QUERY, old_pin):
+                detail = shared_knowledge_evidence.lookup_evidence(root, **request)
+                self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", detail.get("reason"))
+                self.assertEqual([], detail["knowledge"])
+
+    def test_writer_appearing_during_a_failed_read_prevents_timeless_fallback(self):
+        from pathlib import Path
+
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        marker = Path(str(root / scoped.v3.DB) + "-journal")
+        original = v2._read
+        for failure in ("missing", "invalid"):
+            def interrupted(db, **options):
+                if options.get("schema", 2) != 3:
+                    return original(db, **options)
+                marker.write_bytes(b"writer-state")
+                if failure == "invalid":
+                    raise sqlite3.DatabaseError("Concurrent snapshot is incomplete")
+                return None
+
+            readers = (
+                lambda: shared_knowledge_batch.lookup_batch(root, [QUERY]),
+                lambda: shared_knowledge_evidence.lookup_evidence(root, **QUERY),
+                lambda: shared_knowledge_evidence.lookup_evidence(root, **old_pin),
+                lambda: shared_records.lookup(root, *POSITIONAL),
+            )
+            for i, reader in enumerate(readers):
+                with self.subTest(failure=failure, reader=i), patch.object(v2, "_read", side_effect=interrupted):
+                    try:
+                        result = reader()
+                        self.assertEqual("snapshot-unavailable", result["status"])
+                        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", result.get("reason"))
+                    finally:
+                        marker.unlink(missing_ok=True)
+
+        def invalid_index(*args, **kwargs):
+            marker.write_bytes(b"writer-state")
+            raise ValueError("Concurrent snapshot is incomplete")
+
+        with patch.object(scoped.v3, "verified_index", side_effect=invalid_index):
+            try:
+                status = cache_status.status_all(root / "osv", root)
+                self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", status["sources"]["knowledgeV3"].get("reason"))
+                self.assertIsNone(status["preferredKnowledgeSchema"])
+            finally:
+                marker.unlink(missing_ok=True)
+
+    def test_symlinked_snapshot_checks_resolved_target_writer_state(self):
+        from pathlib import Path
+
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        path = root / scoped.v3.DB
+        target = root / "actual-scoped.sqlite"
+        path.rename(target)
+        try:
+            path.symlink_to(target)
+        except OSError:
+            target.rename(path)
+            self.skipTest("File symlinks are unavailable on this host")
+        self.assertEqual(3, shared_knowledge_batch.lookup_batch(root, [QUERY])["snapshotSchema"])
+        marker = Path(str(target) + "-wal")
+        marker.write_bytes(b"writer-state")
+        before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+        group = shared_knowledge_batch.lookup_batch(root, [QUERY])
+        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", group.get("reason"))
+        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", shared_records.lookup(root, *POSITIONAL).get("reason"))
+        detail = shared_knowledge_evidence.lookup_evidence(root, **QUERY)
+        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", detail.get("reason"))
+        status = cache_status.status_all(root / "osv", root)
+        self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", status["sources"]["knowledgeV3"].get("reason"))
+        self.assertIsNone(status["preferredKnowledgeSchema"])
+        self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()})
+
     def test_authenticated_history_pins_equal_revision_when_current_index_is_lost(self):
         self.edition(71)
         self.publish()

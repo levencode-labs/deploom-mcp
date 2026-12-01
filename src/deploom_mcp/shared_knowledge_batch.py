@@ -324,12 +324,7 @@ def _lookup_public(root, requests, observation=None):
 
 
 def _stable_file(path):
-    # Plain mode=ro can still create WAL shared-memory files. Refuse an active
-    # writer/recovery state and use immutable SQLite reads with continuity.
-    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-journal")):
-        raise ValueError("Local snapshot has active writer/recovery state")
-    stat = path.stat()
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+    return signed._stable_file(path)
 
 
 def read_edition(root, packages, reader):
@@ -340,8 +335,8 @@ def read_edition(root, packages, reader):
     shard hash are verified before any result is released.
     """
     path = Path(root) / reader.DB
-    before = _stable_file(path)
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+    with signed.stable_read(path, _stable_file), closing(
+            sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         db.execute("BEGIN")
         trusted = reader._read(db)
         if trusted is None:
@@ -361,8 +356,6 @@ def read_edition(root, packages, reader):
                     seen.add(record["id"])
                     records.append(record)
         snapshot.update(reader.read_freshness(db, index, trusted[1][0]))
-        if _stable_file(path) != before:
-            raise ValueError("Local snapshot changed during read")
         return snapshot, records
 
 

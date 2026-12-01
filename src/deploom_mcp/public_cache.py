@@ -42,18 +42,41 @@ class ReleaseRedirects(HTTPRedirectHandler):
 def get(url, limit, etag=None):
     headers = {"If-None-Match": etag} if etag else {}
     request = Request(url, headers=headers)
+    opener = build_opener(ReleaseRedirects())
+    deadline = time.monotonic() + 45
+    for attempt in range(2):
+        try:
+            response = opener.open(request, timeout=max(.001, deadline - time.monotonic()))
+        except HTTPError as exc:
+            exc.close()
+            if exc.code == 304 and etag:
+                return None, etag
+            if attempt or not _expired_release_redirect(url, exc) or time.monotonic() >= deadline:
+                raise
+            # A cached GitHub redirect can outlive its asset JWT. Revalidate
+            # the original publisher resource once, not the expired signed
+            # URL. This nonce contains no project or dependency information.
+            request = Request(url + "?deploom_retry=" + str(time.time_ns()),
+                              headers={**headers, "Cache-Control": "no-cache", "Pragma": "no-cache"})
+            continue
+        with response:
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("Public cache response exceeds limit")
+            return data, response.headers.get("ETag")
+
+
+def _expired_release_redirect(url, error):
+    if error.code != 618 or str(error.reason).strip().lower() != "jwt:expired":
+        return False
+    if not re.fullmatch(re.escape(RELEASES) + r"osv-[0-9]{1,12}-[a-f0-9]{16}/"
+                        r"(?:manifest\.json|npm-[a-f0-9]{64}\.sqlite\.gz)", url):
+        return False
     try:
-        response = build_opener(ReleaseRedirects()).open(request, timeout=45)
-    except HTTPError as exc:
-        if exc.code != 304 or not etag:
-            raise
-        exc.close()
-        return None, etag
-    with response:
-        data = response.read(limit + 1)
-        if len(data) > limit:
-            raise ValueError("Public cache response exceeds limit")
-        return data, response.headers.get("ETag")
+        redirected = urlsplit(error.geturl())
+        return redirected.scheme == "https" and redirected.netloc == "release-assets.githubusercontent.com"
+    except ValueError:
+        return False
 
 
 def manifest_fields(m, tag, previous):

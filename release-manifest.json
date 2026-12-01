@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "1229d78346286c4e96614010ec5da6047435461090d653e5070a07c4eb024981",
+    "contentSha256": "f3e3dc34fbfd15f5b1e5bdc8c13d2b9ba9a4b43db71f4a5c7cc1266a6668c540",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -49,7 +49,7 @@
       "dependency_audit_branch.py": "c556a4ce33f105eb10763e0d874e4f2a03043bb94744ab68336a063a5d779f15",
       "dependency_compatibility_evidence.py": "6233e7d8bedca194fd030fa883aac57d9c3d51e79a342cec21420b04f757d192",
       "dependency_interaction.py": "af9f4e3b2458f2d58e557b3e241aaf4bab4596c6fbf59a0b355d46bb7215196c",
-      "dependency_live_roadmap_generator.py": "9aaa7101a2f9e1edf2b7f7ca21e792dd5cc0a775d7128229b5445847bf44e71a",
+      "dependency_live_roadmap_generator.py": "876cd0f6ecebbd9e2987384ec27fdfd1be0207dd4adbe1bfad245b6216b5035d",
       "dependency_live_roadmap_worker.py": "1b76e6403c2964a45fd0fbca46031a0baa40bb5c3e4c6afdc943940973359aac",
       "dependency_release_branch.py": "072cec1182cf8d801fb9c727cd1266f0711f5eff49cb8799a304647ff17c87fe",
       "deploom_failure.py": "0f3d75cb02e3440379b736ab709cd916634a60e9f14d03b4be3cd14c162e8687",
@@ -92,7 +92,7 @@
       "materialization_retention.py": "9e4c37f073de700ef4a0d0fe2a5225a3b71b7e3e814c1fd48ab59189af5f6abf",
       "materialized_workspace_verifier.py": "3e51cc6673d732d5ed35a7b261c05d552bc9d75a9d4547cd801d5a6f4e7cef44",
       "migration_documents.py": "8f20583f19aa3bb09454ae3047866f301a50c4b7ab2f3fa8e8d64c0fdda25a19",
-      "migration_research.py": "f95a8c7de05a867374f20582838ce7313504c8717b3d36ebf3bdebfd30b8c4d9",
+      "migration_research.py": "6c98f68a1fa77a3ce9186de638f5f7041981ca14ebab13b7cfd601d1730a4cce",
       "migration_validation.py": "aa8cc3395c242a4d4f0f94affe5901fb36f0af7793fb829e696c97258294175b",
       "npm_bundle_obligations.py": "ce0f0c5508f4a8c1424e81966a65d3c95ca7d421b3e54c68bf085b3cdc0c73e1",
       "npm_platform_obligations.py": "04a0aa644a833e3acd861f1d836322caef05c08784face7e05c42e86b635f0cf",
@@ -103,7 +103,7 @@
       "package_manager_telemetry.py": "03dcb08777e3865113e91fdc04058b6298cc2ca165ff1516652e31d989740ec5",
       "peer_solver_goal.py": "2e9dffd7f5da6145a513fc409e804f56e8cabc25c8c63b9bcaf1b2da30daeb7a",
       "peer_solver_model.py": "7653535756327a2c2e30f7971374e11b9a64e237546af79ea6cbb44a24408b7b",
-      "peer_solver_transition.py": "642c789bcda9fdecd9665f530782e04e4c84950c5b377e729d3df5259c66ad85",
+      "peer_solver_transition.py": "4e6d7c7cc0ff15ecaa906ee7f71d9445681679d1b8548531da4fa2181ab41df3",
       "peer_solver_z3.py": "34fbfbdd2441d67ebe0a973f41893d2fff9ef3b3fdf0481901136527e9d70a4d",
       "planning_cache.py": "5b54a50d425ad82c1563a9b7f22f529dcbeee9c423d4092c637061b5fc144cd3",
       "prepared_workspace_fastpath.py": "3e5e788519e473779f235ac84a22e363e8be120ee6d22c6cca3c1134399a6dd6",
@@ -115,7 +115,7 @@
       "registry_advisory_evidence.py": "34619557b5c2e874c84669734c21c26bc70d9461519bf1087984ff04f2fe7c94",
       "registry_candidate_diagnostics.py": "16b5d5c50c31f5b6af1e8e8491418e34ef404405120de91bacb59be87c81efc9",
       "registry_metadata_cache.py": "fd7076b3581f6041860bb650a4cab4aa03e3b88ae3df041a4aadb8d0e42f1389",
-      "registry_privacy.py": "83523cd3729bf43d77845c1c6f995934ab77484ba0aea63a8afed12a67932e25",
+      "registry_privacy.py": "4f65f99791d52241d4296f1f8ef08e1b5dd854fbd54b74e803d139aa14d984dc",
       "registry_request_context.py": "1a403ddb2da968adb8630d1fc11c06026d64b8fd51e61690a2535bde33e04fd8",
       "reparse_materialization.py": "f617cee356d171ef306d44911f971b3a77b8a8ca00464c4f22a2c056aa24be9a",
       "resolution_inventory.py": "f0582528ee1336c582efde773ed7b7a9cd1f405856430b60b1b27439c54f57df",
@@ -166,7 +166,7 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "be67725766106529a2d9fdd76cd0abad617326f9",
+    "revision": "00726b66c3bab12c8e3836abf450b5a7c4e61e36",
     "version": "0.1.23"
   },
   "mcpVersion": "0.2.35",

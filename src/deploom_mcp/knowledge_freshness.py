@@ -19,6 +19,7 @@ INVALID = "KNOWLEDGE_FRESHNESS_INVALID"
 EXPIRED = "KNOWLEDGE_FRESHNESS_EXPIRED"
 FUTURE = "KNOWLEDGE_FRESHNESS_NOT_YET_VALID"
 SHARD_UNAVAILABLE = "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE"
+SNAPSHOT_BUSY = "KNOWLEDGE_SNAPSHOT_BUSY"
 
 
 class FreshnessError(ValueError):
@@ -29,11 +30,14 @@ class FreshnessError(ValueError):
 
     def details(self):
         states = {MISSING: "MISSING", INVALID: "INVALID", EXPIRED: "EXPIRED",
-                  FUTURE: "NOT_YET_VALID", SHARD_UNAVAILABLE: "FRESH"}
+                  FUTURE: "NOT_YET_VALID", SHARD_UNAVAILABLE: "FRESH",
+                  SNAPSHOT_BUSY: "UNKNOWN"}
         return {"reason": self.reason, **_details(states[self.reason], self.statement)}
 
 
 def is_bound(result):
+    # An unreadable in-progress edition may carry a signed lifetime. Its
+    # unknown freshness must not authorize an older timeless fallback.
     return result is not None and result.get("freshness") not in (None, "NOT_TIME_BOUNDED")
 
 

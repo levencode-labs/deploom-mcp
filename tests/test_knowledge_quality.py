@@ -189,7 +189,8 @@ class KnowledgeQualityTests(unittest.TestCase):
             with patch.object(batch.signed, "lookup", side_effect=AssertionError("No v2 retry")), patch.object(
                 scoped, "lookup", side_effect=AssertionError("No v3 retry")):
                 unpinned = evidence.lookup_evidence(self.fx.root, "react-dom", "18.2.0", "18.3.1")
-                self.assertEqual("bundled", unpinned["snapshotSource"])
+                self.assertEqual("snapshot-unavailable", unpinned["status"])
+                self.assertEqual("KNOWLEDGE_SNAPSHOT_BUSY", unpinned.get("reason"))
             self.assertEqual(before, {p.name: p.read_bytes() for p in self.fx.root.iterdir() if p.is_file()})
             marker.unlink()
         self.assertFalse(Path(str(database) + "-shm").exists())
