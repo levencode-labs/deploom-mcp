@@ -338,7 +338,7 @@ def read_edition(root, packages, reader):
     with signed.stable_read(path, _stable_file), closing(
             sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         db.execute("BEGIN")
-        trusted = reader._read(db)
+        trusted = signed.read_index(db, domain=reader.DOMAIN, schema=reader.SCHEMA)
         if trusted is None:
             raise ValueError("Unverified edition")
         index = trusted[0]

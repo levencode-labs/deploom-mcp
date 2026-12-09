@@ -15,7 +15,10 @@ record without that field is rejected during refresh, lookup and status checks.
 Legacy v2 records remain readable with their missing scope shown as `UNKNOWN`.
 
 New readers prefer a complete locally verified v3 edition. If v3 is missing or
-unusable, they can read v2 with evidence scope explicitly `UNKNOWN`. The
+an older timeless v3 is unusable, they can read v2 with evidence scope explicitly `UNKNOWN`. A retained
+signed publication window prevents a downgrade to timeless v2/v1 or bundled
+data. Expired, damaged or temporarily unreadable bounded editions return an
+explicit unavailable result. The
 background updater tries v3 first and falls back to refreshing v2. Neither
 path sends project package names or versions to the publisher. A bad update
 retains the last trusted edition in its own domain; a v2 signature cannot
@@ -75,9 +78,10 @@ camel-case snapshot fields or the corresponding batch fields. A private row
 supplies its own schema and digest and has a null revision. The full page
 contains conditions, actions, negative controls and fixture provenance.
 
-Identical kind, title,
-summary, conditions, actions and checks are grouped; source record counts and
-related IDs remain visible. `matchingRecordCount` counts matching receipts,
+Records group by `recommendation-identity.v1`: package, kind, exact tested
+transition, supported managers, exact conditions, ordered actions and ordered
+checks. Titles, summaries and source locations do not define equivalence;
+source record counts and related IDs remain visible. `matchingRecordCount` counts matching receipts,
 `matchingCount` counts distinct recommendations, and `deduplicatedCount` records
 the difference. `omittedCount` discloses distinct recommendations omitted by
 the card or byte budget. The single-query evidence tool can inspect all receipts.
@@ -203,3 +207,13 @@ scoped knowledge, 2 for compatible legacy knowledge, or null when neither is
 usable. Status is `READY` when OSV and a native edition are usable; a missing
 v1 fallback does not make valid native knowledge unavailable. Expired OSV
 remains `UNKNOWN/SNAPSHOT_STALE`, even alongside `READY` knowledge.
+
+A damaged native index does not erase its separately signed lifetime. Readers
+verify the retained statement even if the index row, index signature or index
+table is unusable. A current retained window reports
+`KNOWLEDGE_BOUNDED_INDEX_UNAVAILABLE`; an expired window retains
+`KNOWLEDGE_FRESHNESS_EXPIRED`. An empty or unreadable lifetime reports the
+corresponding missing/invalid freshness reason. These states never authorize
+timeless fallback. The lifetime object must be a table; a view or other object
+with the same SQLite name is rejected without querying it. An explicit refresh can repair an index only after the
+existing signature, revision and publication-history checks succeed.
