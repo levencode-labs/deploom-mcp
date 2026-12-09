@@ -1,6 +1,7 @@
 """Independent signed publication lifetime for native knowledge indices."""
 from hashlib import sha256
 import re
+import sqlite3
 from urllib.error import HTTPError
 
 from cryptography.exceptions import InvalidSignature
@@ -19,6 +20,7 @@ INVALID = "KNOWLEDGE_FRESHNESS_INVALID"
 EXPIRED = "KNOWLEDGE_FRESHNESS_EXPIRED"
 FUTURE = "KNOWLEDGE_FRESHNESS_NOT_YET_VALID"
 SHARD_UNAVAILABLE = "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE"
+INDEX_UNAVAILABLE = "KNOWLEDGE_BOUNDED_INDEX_UNAVAILABLE"
 SNAPSHOT_BUSY = "KNOWLEDGE_SNAPSHOT_BUSY"
 
 
@@ -31,6 +33,7 @@ class FreshnessError(ValueError):
     def details(self):
         states = {MISSING: "MISSING", INVALID: "INVALID", EXPIRED: "EXPIRED",
                   FUTURE: "NOT_YET_VALID", SHARD_UNAVAILABLE: "FRESH",
+                  INDEX_UNAVAILABLE: "FRESH",
                   SNAPSHOT_BUSY: "UNKNOWN"}
         return {"reason": self.reason, **_details(states[self.reason], self.statement)}
 
@@ -84,9 +87,17 @@ def current(statement, now):
 
 def stored_pair(db):
     # Existing reader databases predate this separate table.
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='freshness'").fetchone():
-        return None
-    return db.execute("SELECT raw,sig FROM freshness WHERE id=1").fetchone() or (None, None)
+    try:
+        objects = db.execute("SELECT type FROM sqlite_master WHERE name='freshness' COLLATE NOCASE").fetchall()
+        if not objects:
+            return None
+        if objects != [("table",)]:
+            # Inspect the object type before any SELECT can execute a view.
+            raise FreshnessError(INVALID)
+        return db.execute("SELECT raw,sig FROM freshness WHERE id=1").fetchone() or (None, None)
+    except sqlite3.Error as exc:
+        # An unreadable retained proof cannot establish a timeless edition.
+        raise FreshnessError(INVALID) from exc
 
 
 def fetch_pair(read, *, required):

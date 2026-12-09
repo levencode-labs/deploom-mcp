@@ -71,10 +71,15 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                     return unknown("KNOWLEDGE_SNAPSHOT_INACTIVE")
                 edition = module.verified(row[0], row[1])
             else:
-                row = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
+                try:
+                    row = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
+                    edition = module.verified_index(row[0], row[1]) if row else None
+                except module.ERRORS:
+                    shared_records_v2.refuse_retained_lifetime(db, schema=module.SCHEMA)
+                    raise
                 if not row:
+                    shared_records_v2.refuse_retained_lifetime(db, schema=module.SCHEMA)
                     return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
-                edition = module.verified_index(row[0], row[1])
             details = {"status": "READY", "revision": edition["revision"],
                        "checkedAt": datetime.fromtimestamp(row[2], timezone.utc).isoformat(),
                        "signatureVerified": True, "authority": "ADVISORY_ONLY",

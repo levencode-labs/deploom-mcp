@@ -125,6 +125,34 @@ def _read(db, *, domain=DOMAIN, schema=SCHEMA):
         return None
 
 
+def refuse_retained_lifetime(db, *, schema=SCHEMA):
+    """An unusable index cannot erase a previously accepted publication window."""
+    pair = freshness.stored_pair(db)
+    if pair is None:
+        return
+    if pair == (None, None):
+        raise freshness.FreshnessError(freshness.MISSING)
+    statement = freshness.verified(*pair, schema, public_key_file)
+    freshness.current(statement, time.time())
+    raise freshness.FreshnessError(freshness.INDEX_UNAVAILABLE, statement)
+
+
+def read_index(db, *, domain=DOMAIN, schema=SCHEMA):
+    """Read an index without permitting timeless fallback after index damage.
+
+    Refresh keeps using _read: it can repair the index only after validating
+    the authenticated history separately in _check_successor.
+    """
+    try:
+        trusted = _read(db, domain=domain, schema=schema)
+    except ERRORS:
+        refuse_retained_lifetime(db, schema=schema)
+        raise
+    if trusted is None:
+        refuse_retained_lifetime(db, schema=schema)
+    return trusted
+
+
 def verified_freshness(raw, signature, index_raw, index):
     statement = freshness.verified(raw, signature, index["schema"], public_key_file)
     if statement["revision"] != index["revision"] or statement["indexSha256"] != digest(index_raw):
@@ -354,7 +382,7 @@ def lookup(root, package, from_version, to_version, *, manager="npm", database=D
         path = Path(root) / database
         with stable_read(path), closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             db.execute("BEGIN")
-            old = _read(db, domain=domain, schema=schema)
+            old = read_index(db, domain=domain, schema=schema)
             if not old:
                 return None
             index = old[0]

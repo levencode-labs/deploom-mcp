@@ -552,6 +552,165 @@ class FreshnessTests(unittest.TestCase):
         self.assertTrue(v2.refresh(self.root, self.fetch))
         self.assertEqual(NOW + 1, cache_status.knowledge_status(self.root)["issuedAt"])
 
+    def test_retained_scoped_lifetime_survives_index_loss_in_all_readers(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+
+        for damage, sql, params in (
+                ("missing", "DELETE FROM edition", ()),
+                ("corrupt", "UPDATE edition SET raw=?", (b"{}",)),
+                ("bad-signature", "UPDATE edition SET sig=?", (b"x" * 64,)),
+                ("missing-table", "DROP TABLE edition", ())):
+            self.clock.return_value = NOW
+            self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+            fresh_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+            with closing(sqlite3.connect(root / scoped.v3.DB)) as db, db:
+                db.execute(sql, params)
+            before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+            for now, reason in ((NOW, "KNOWLEDGE_BOUNDED_INDEX_UNAVAILABLE"),
+                                (NOW + life.AGE, life.EXPIRED)):
+                self.clock.return_value = now
+                with self.subTest(damage=damage, now=now):
+                    batch = shared_knowledge_batch.lookup_batch(root, [QUERY])
+                    self.assertEqual(reason, batch.get("reason"))
+                    self.assertEqual("snapshot-unavailable", batch["status"])
+                    self.assertEqual([], batch["results"][0]["knowledge"])
+                    self.assertNotIn("evidenceRequest", batch["results"][0])
+                    for request in (QUERY, old_pin, fresh_pin):
+                        detail = shared_knowledge_evidence.lookup_evidence(root, **request)
+                        self.assertEqual(reason, detail.get("reason"))
+                        self.assertEqual([], detail["knowledge"])
+                    for reader in (scoped.v3.lookup, shared_records.lookup):
+                        single = reader(root, *POSITIONAL)
+                        self.assertIsNotNone(single)
+                        self.assertEqual(reason, single.get("reason"))
+                        self.assertEqual([], single["knowledge"])
+                    diagnostic = cache_status.status_all(root / "osv", root)
+                    self.assertEqual(reason, diagnostic["sources"]["knowledgeV3"].get("reason"))
+                    self.assertIsNone(diagnostic["preferredKnowledgeSchema"])
+                    self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()})
+
+        self.clock.return_value = NOW + 1
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key, issue=NOW + 1)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        self.assertEqual("found", shared_knowledge_evidence.lookup_evidence(root, **fresh_pin)["status"])
+
+    def test_unusable_v2_index_does_not_hide_invalid_retained_lifetime(self):
+        self.edition(71)
+        for damage, sql, params, reason in (
+                ("empty", "DELETE FROM freshness", (), life.MISSING),
+                ("corrupt", "UPDATE freshness SET raw=?", (b"{}",), life.INVALID)):
+            self.publish()
+            self.assertTrue(v2.refresh(self.root, self.fetch))
+            with closing(sqlite3.connect(self.root / v2.DB)) as db, db:
+                db.execute("DELETE FROM edition")
+                db.execute(sql, params)
+            with self.subTest(damage=damage):
+                batch = shared_knowledge_batch.lookup_batch(self.root, [QUERY])
+                self.assertEqual(reason, batch.get("reason"))
+                detail = shared_knowledge_evidence.lookup_evidence(self.root, **QUERY)
+                self.assertEqual(reason, detail.get("reason"))
+                self.assertEqual([], detail["recipes"])
+                self.assertEqual(reason, shared_records.lookup(self.root, *POSITIONAL).get("reason"))
+                self.assertEqual(reason, cache_status.knowledge_status(self.root).get("reason"))
+            # Use a clean fixture for each malformed history: such a history
+            # cannot authorize same-revision replacement during refresh.
+            (self.root / v2.DB).unlink()
+
+    def test_unreadable_lifetime_table_cannot_authorize_timeless_fallback(self):
+        scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+        scoped.setUp()
+        self.addCleanup(scoped.doCleanups)
+        root = scoped.fixture.root
+        scoped._edition(71)
+        publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+        self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+        with closing(sqlite3.connect(root / scoped.v3.DB)) as db, db:
+            db.execute("ALTER TABLE freshness RENAME COLUMN sig TO damaged")
+        for keep_index in (True, False):
+            if not keep_index:
+                with closing(sqlite3.connect(root / scoped.v3.DB)) as db, db:
+                    db.execute("DELETE FROM edition")
+            with self.subTest(keep_index=keep_index):
+                self.assertEqual(life.INVALID, shared_knowledge_batch.lookup_batch(root, [QUERY]).get("reason"))
+                self.assertEqual(life.INVALID, shared_knowledge_evidence.lookup_evidence(root, **QUERY).get("reason"))
+                self.assertEqual(life.INVALID, shared_records.lookup(root, *POSITIONAL).get("reason"))
+                diagnostic = cache_status.status_all(root / "osv", root)
+                self.assertEqual(life.INVALID, diagnostic["sources"]["knowledgeV3"].get("reason"))
+                self.assertIsNone(diagnostic["preferredKnowledgeSchema"])
+
+    def test_lifetime_view_is_invalid_without_executing_it(self):
+        connect = sqlite3.connect
+        view_reads = []
+
+        def guarded_connection(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            def authorize(action, name, *rest):
+                if action == sqlite3.SQLITE_READ and name.lower() == "freshness":
+                    view_reads.append(name)
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+            db.set_authorizer(authorize)
+            return db
+
+        for name in ("freshness", "FRESHNESS"):
+            scoped = scoped_fixtures.SignedKnowledgeV3Tests()
+            scoped.setUp()
+            self.addCleanup(scoped.doCleanups)
+            root = scoped.fixture.root
+            self.clock.return_value = NOW
+            old_pin = shared_knowledge_batch.lookup_batch(root, [QUERY])["results"][0]["evidenceRequest"]
+            scoped._edition(71)
+            publish(scoped.resources, scoped.v3.BASE, scoped.fixture.key)
+            self.assertTrue(scoped.v3.refresh(root, scoped.fetch))
+            with closing(connect(root / scoped.v3.DB)) as db, db:
+                db.execute("ALTER TABLE freshness RENAME TO retained_freshness")
+                db.execute(f"CREATE VIEW {name} AS SELECT id,raw,sig FROM retained_freshness")
+            self.clock.return_value = NOW + life.AGE
+            for keep_index in (True, False):
+                if not keep_index:
+                    with closing(connect(root / scoped.v3.DB)) as db, db:
+                        db.execute("DELETE FROM edition")
+                before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+                with self.subTest(name=name, keep_index=keep_index), patch.object(sqlite3, "connect", side_effect=guarded_connection):
+                    self.assertEqual(life.INVALID, shared_knowledge_batch.lookup_batch(root, [QUERY]).get("reason"))
+                    for request in (QUERY, old_pin):
+                        detail = shared_knowledge_evidence.lookup_evidence(root, **request)
+                        self.assertEqual(life.INVALID, detail.get("reason"))
+                        self.assertEqual([], detail["knowledge"])
+                    self.assertEqual(life.INVALID, shared_records.lookup(root, *POSITIONAL).get("reason"))
+                    diagnostic = cache_status.status_all(root / "osv", root)
+                    self.assertEqual(life.INVALID, diagnostic["sources"]["knowledgeV3"].get("reason"))
+                    self.assertIsNone(diagnostic["preferredKnowledgeSchema"])
+                    self.assertEqual([], view_reads)
+                    self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()})
+
+    def test_lifetime_name_uses_sqlite_case_insensitivity_without_breaking_legacy(self):
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        legacy = shared_knowledge_batch.lookup_batch(self.root, [QUERY])
+        self.assertEqual(("ready", "NOT_TIME_BOUNDED"), (legacy["status"], legacy["freshness"]))
+        self.edition(71)
+        self.publish()
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        with closing(sqlite3.connect(self.root / v2.DB)) as db, db:
+            db.execute("ALTER TABLE freshness RENAME TO temporary_freshness")
+            db.execute("ALTER TABLE temporary_freshness RENAME TO FRESHNESS")
+        self.assertEqual("FRESH", shared_knowledge_batch.lookup_batch(self.root, [QUERY])["freshness"])
+        self.clock.return_value = NOW + life.AGE
+        for keep_index in (True, False):
+            if not keep_index:
+                with closing(sqlite3.connect(self.root / v2.DB)) as db, db:
+                    db.execute("DELETE FROM edition")
+            with self.subTest(keep_index=keep_index):
+                self.assertEqual(life.EXPIRED, shared_knowledge_batch.lookup_batch(self.root, [QUERY]).get("reason"))
+                self.assertEqual(life.EXPIRED, shared_records.lookup(self.root, *POSITIONAL).get("reason"))
+                self.assertEqual(life.EXPIRED, cache_status.knowledge_status(self.root).get("reason"))
+
 
 if __name__ == "__main__":
     unittest.main()
