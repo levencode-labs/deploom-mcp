@@ -1,0 +1,52 @@
+--- ../predicates-ci-evidence/149021775104-windows312-retry-failure.txt ---
+https://github.com/levencode-labs/deploom-mcp/actions/runs/48508901409/job/149021775104
+Source head: 7fa5711679245c6f18d8763577e54caf5018e540 (PR #89, prior head)
+Excerpt: checkout prefix removed; normalized CRLF
+2026-12-10T09:07:56.0490567Z FAIL: test_expired_release_redirect_retries_original_resource_once (test_public_cache.PublicCacheTransportTests.test_expired_release_redirect_retries_original_resource_once)
+2026-12-10T09:07:56.0491996Z ----------------------------------------------------------------------
+2026-12-10T09:07:56.0492507Z Traceback (most recent call last):
+2026-12-10T09:07:56.0493449Z   File "tests/test_public_cache.py", line 118, in test_expired_release_redirect_retries_original_resource_once
+2026-12-10T09:07:56.0494457Z     self.assertTrue(0 < retry.kwargs["timeout"] <= first.kwargs["timeout"] <= 45)
+2026-12-10T09:07:56.0495035Z AssertionError: False is not true
+2026-12-10T09:07:56.0495269Z
+2026-12-10T09:07:56.0495542Z ----------------------------------------------------------------------
+2026-12-10T09:07:56.0495993Z Ran 1466 tests in 346.774s
+2026-12-10T09:07:56.0496183Z
+2026-12-10T09:07:56.0496351Z FAILED (failures=1, skipped=23)
+--- timeout-red.log ---
+test_rounded_deadline_never_exceeds_the_budget_on_either_attempt (test_public_cache.PublicCacheTransportTests.test_rounded_deadline_never_exceeds_the_budget_on_either_attempt) ... FAIL
+
+======================================================================
+FAIL: test_rounded_deadline_never_exceeds_the_budget_on_either_attempt (test_public_cache.PublicCacheTransportTests.test_rounded_deadline_never_exceeds_the_budget_on_either_attempt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/tests/test_public_cache.py", line 129, in test_rounded_deadline_never_exceeds_the_budget_on_either_attempt
+    self.assertEqual([45, 45], [call.kwargs["timeout"] for call in opener.open.call_args_list])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [45, 45] != [45.00000000000006, 45.00000000000006]
+
+First differing element 0:
+45
+45.00000000000006
+
+- [45, 45]
++ [45.00000000000006, 45.00000000000006]
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=1)
+--- timeout-green.log ---
+test_conditional_not_modified_is_unchanged (test_public_cache.PublicCacheTransportTests.test_conditional_not_modified_is_unchanged) ... ok
+test_expired_redirect_does_not_restart_the_open_deadline (test_public_cache.PublicCacheTransportTests.test_expired_redirect_does_not_restart_the_open_deadline) ... ok
+test_expired_release_redirect_retries_original_resource_once (test_public_cache.PublicCacheTransportTests.test_expired_release_redirect_retries_original_resource_once) ... ok
+test_expired_retry_retains_response_budget (test_public_cache.PublicCacheTransportTests.test_expired_retry_retains_response_budget) ... ok
+test_http_errors_outside_expired_trusted_release_are_not_retried (test_public_cache.PublicCacheTransportTests.test_http_errors_outside_expired_trusted_release_are_not_retried) ... ok
+test_release_retry_does_not_expand_redirect_trust (test_public_cache.PublicCacheTransportTests.test_release_retry_does_not_expand_redirect_trust) ... ok
+test_rounded_deadline_never_exceeds_the_budget_on_either_attempt (test_public_cache.PublicCacheTransportTests.test_rounded_deadline_never_exceeds_the_budget_on_either_attempt) ... ok
+test_second_expiry_is_terminal_and_both_responses_close (test_public_cache.PublicCacheTransportTests.test_second_expiry_is_terminal_and_both_responses_close) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.006s
+
+OK

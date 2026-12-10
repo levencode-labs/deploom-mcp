@@ -1,0 +1,65 @@
+--- manager-red.log ---
+test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) ...
+  test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={}) ... ERROR
+  test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={'status': 'OBSERVED'}) ... FAIL
+  test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={'status': 'OBSERVED', 'manager': None, 'managerMode': 'npm', 'inputDigest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}) ... FAIL
+  test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={'status': 'OBSERVED', 'manager': '', 'managerMode': 'npm', 'inputDigest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}) ... FAIL
+
+======================================================================
+ERROR: test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/tests/test_knowledge_predicates.py", line 52, in test_manager_absence_is_unknown_but_explicit_mismatch_is_negative
+    combined = applicability(card, query(), context)
+  File "<review>/mcp-wave2/src/deploom_mcp/knowledge_recommendations.py", line 66, in applicability
+    if observation["status"] == "OBSERVED":
+       ~~~~~~~~~~~^^^^^^^^^^
+KeyError: 'status'
+
+======================================================================
+FAIL: test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={'status': 'OBSERVED'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/tests/test_knowledge_predicates.py", line 51, in test_manager_absence_is_unknown_but_explicit_mismatch_is_negative
+    self.assertEqual(expected, result["status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'UNKNOWN' != 'NOT_APPLICABLE'
+- UNKNOWN
++ NOT_APPLICABLE
+
+
+======================================================================
+FAIL: test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={'status': 'OBSERVED', 'manager': None, 'managerMode': 'npm', 'inputDigest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/tests/test_knowledge_predicates.py", line 51, in test_manager_absence_is_unknown_but_explicit_mismatch_is_negative
+    self.assertEqual(expected, result["status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'UNKNOWN' != 'NOT_APPLICABLE'
+- UNKNOWN
++ NOT_APPLICABLE
+
+
+======================================================================
+FAIL: test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) (context={'status': 'OBSERVED', 'manager': '', 'managerMode': 'npm', 'inputDigest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/tests/test_knowledge_predicates.py", line 51, in test_manager_absence_is_unknown_but_explicit_mismatch_is_negative
+    self.assertEqual(expected, result["status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'UNKNOWN' != 'NOT_APPLICABLE'
+- UNKNOWN
++ NOT_APPLICABLE
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=3, errors=1)
+--- manager-green.log ---
+test_manager_absence_is_unknown_but_explicit_mismatch_is_negative (test_knowledge_predicates.PredicateMatrixTests.test_manager_absence_is_unknown_but_explicit_mismatch_is_negative) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+OK

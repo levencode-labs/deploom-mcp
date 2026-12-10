@@ -1,0 +1,191 @@
+--- legacy.log ---
+{"crossDomainRejected": true, "equalRevisionRejected": true, "exactRecordParity": true, "installedLegacyWheel": false, "legacyConsumer": "0.2.33", "lookupSemantics": true, "records": 1541, "schema": 2, "stageBLookups": {"exactQueries": 20, "records": 14, "schema": 2, "unsupportedManagerQueries": 22}}
+{"equalRevisionReplacement": "REJECTED", "evidenceLevels": {"fixture-behavior": 237, "module-load": 124, "source-inspection": 70, "source-pinned-metadata": 1083, "typecheck": 27}, "installedRuntime": null, "legacyV2": "PASS", "records": 1541, "registryRequests": 0, "scopedV3": "PASS", "signedFreshness": null, "signedMissingScope": "REJECTED", "sourceSha256": "5276f93656ecdabe801859b3792dca60864f0fc84c770f31931a77be061179ad", "stageBLookups": {"currentV2": {"exactQueries": 20, "records": 14, "schema": 2, "unsupportedManagerQueries": 22}, "currentV3": {"exactQueries": 20, "records": 14, "schema": 3, "unsupportedManagerQueries": 22}, "legacyV2": "PASS"}, "v2LookupSemantics": "PASS"}
+--- parity-manager.log ---
+{"crossDomainRejected": true, "equalRevisionRejected": "covered-by-separate-full-parity", "exactRecordParity": true, "installedLegacyWheel": false, "legacyConsumer": "0.2.33", "lookupSemantics": true, "records": 1541, "schema": 2, "stageBLookups": {"exactQueries": 20, "records": 14, "schema": 2, "unsupportedManagerQueries": 22}}
+{
+  "scope": "SOURCE_PARITY_EPHEMERAL_TEST_KEY_NOT_PUBLISHED",
+  "trustedCommit": "72f51c1c1fa3b28dc4881fa2f6044c632f58b4de",
+  "revision": 99,
+  "python": "3.12.16",
+  "node": "v24.22.3",
+  "editions": {
+    "v2": {
+      "records": 1541,
+      "indexSha256": "db113a08bab5d0fea3e3f93d3ae57988d9a91a353d00f0854cf30babe7dfd4fb",
+      "sourceSha256": "eadfeba85f8629aa99f3adcf600739120ff352f3117d55d8a4ae5d6a40bc36f6",
+      "shards": 240
+    },
+    "v3": {
+      "records": 1541,
+      "indexSha256": "4267b802fc0a7520330d942403c4d75a07f28ea677516ee0bcbd023f1eafdcb3",
+      "sourceSha256": "5276f93656ecdabe801859b3792dca60864f0fc84c770f31931a77be061179ad",
+      "shards": 240
+    },
+    "v4": {
+      "records": 1541,
+      "indexSha256": "03e4b61a9d328722ff63a6c17e2d7424da0c56ec58501272e800d8f5ef85d244",
+      "sourceSha256": "44a39347abe82d39efbb251658b4dd82212ce8b9bf4475c44784defb0cb45230",
+      "shards": 240
+    }
+  },
+  "legacyV2": "PASS",
+  "typedBindings": 7,
+  "exactTypedQueries": "PASS",
+  "absentRecipient": "UNKNOWN",
+  "crossDomain": "REFUSED",
+  "alteredFreshness": "REFUSED",
+  "expired": "REFUSED",
+  "invalidBindingsRefused": 5,
+  "registryRequests": 0
+}
+--- parity-installed-manager.log ---
+{"crossDomainRejected": true, "equalRevisionRejected": "covered-by-separate-full-parity", "exactRecordParity": true, "installedLegacyWheel": false, "legacyConsumer": "0.2.33", "lookupSemantics": true, "records": 1541, "schema": 2, "stageBLookups": {"exactQueries": 20, "records": 14, "schema": 2, "unsupportedManagerQueries": 22}}
+{
+  "scope": "SOURCE_PARITY_EPHEMERAL_TEST_KEY_NOT_PUBLISHED",
+  "trustedCommit": "72f51c1c1fa3b28dc4881fa2f6044c632f58b4de",
+  "revision": 99,
+  "python": "3.13.5",
+  "node": "v24.22.3",
+  "editions": {
+    "v2": {
+      "records": 1541,
+      "indexSha256": "db113a08bab5d0fea3e3f93d3ae57988d9a91a353d00f0854cf30babe7dfd4fb",
+      "sourceSha256": "eadfeba85f8629aa99f3adcf600739120ff352f3117d55d8a4ae5d6a40bc36f6",
+      "shards": 240
+    },
+    "v3": {
+      "records": 1541,
+      "indexSha256": "4267b802fc0a7520330d942403c4d75a07f28ea677516ee0bcbd023f1eafdcb3",
+      "sourceSha256": "5276f93656ecdabe801859b3792dca60864f0fc84c770f31931a77be061179ad",
+      "shards": 240
+    },
+    "v4": {
+      "records": 1541,
+      "indexSha256": "03e4b61a9d328722ff63a6c17e2d7424da0c56ec58501272e800d8f5ef85d244",
+      "sourceSha256": "44a39347abe82d39efbb251658b4dd82212ce8b9bf4475c44784defb0cb45230",
+      "shards": 240
+    }
+  },
+  "legacyV2": "PASS",
+  "typedBindings": 7,
+  "exactTypedQueries": "PASS",
+  "absentRecipient": "UNKNOWN",
+  "crossDomain": "REFUSED",
+  "alteredFreshness": "REFUSED",
+  "expired": "REFUSED",
+  "invalidBindingsRefused": 5,
+  "registryRequests": 0
+}
+--- parity-release.log ---
+Traceback (most recent call last):
+  File "<review>/npm-v4/ci/check_legacy_knowledge.py", line 231, in <module>
+    main()
+  File "<review>/npm-v4/ci/check_legacy_knowledge.py", line 204, in main
+    assert index["sourceSha256"] == hashlib.sha256(args.corpus.read_bytes()).hexdigest()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<review>/npm-v4/ci/typed_edition_parity.py", line 138, in <module>
+    main()
+  File "<review>/npm-v4/ci/typed_edition_parity.py", line 128, in main
+    verify_legacy_reader(Path(sys.executable), site, pin, corpus_file, legacy_env,
+  File "<review>/npm-v4/ci/test_knowledge_editions.py", line 102, in verify_legacy_reader
+    subprocess.run([str(interpreter), str(ROOT / "ci/check_legacy_knowledge.py"), str(site),
+  File "<python>/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError [long command with temporary paths omitted]
+--- parity-inputs.txt ---
+16b401d07b47c9bd992df4cb0124ee4c2afe3a124c604b59f99b49dfc70cb410  ci/check_legacy_knowledge.py
+b56730b52d3012810eff278305c5f6c48e5e885a15c8fd92df79d44c7e05850b  ci/test_knowledge_editions.py
+6583eaa6d5e0a259dacba26fc88aa3aa5d014fcf05369faaad8f83f9084eecbd  ci/typed_edition_parity.py
+4a54ce4fe623d428dbe72e4686b0c89292f714c52642356946bf61a654df42bf  ci/verify_typed_edition.py
+b04f397161ef1a1832a97ed715fd498d8d44d92ad4aca6da95d6fc0819f504a3  knowledge/v2/records.json
+eb147efac0893e2105612dc1f40baf72b5ecd7dd60793cd9b1895f5ecd432430  knowledge/v3/evidence-scopes.json
+59e686b4098943eee8749c44da60bc13e3bdacee4947ae7ad92cd57458a0581d  knowledge/v4/predicates.json
+--- parity-snapshot.log ---
+{"crossDomainRejected": true, "equalRevisionRejected": "covered-by-separate-full-parity", "exactRecordParity": true, "installedLegacyWheel": false, "legacyConsumer": "0.2.33", "lookupSemantics": true, "receivingProjectLookups": {"exactQueries": 10, "records": 10, "schema": 2, "unsupportedManagerQueries": 20}, "records": 1551, "schema": 2, "stageBLookups": {"exactQueries": 20, "records": 14, "schema": 2, "unsupportedManagerQueries": 22}}
+{
+  "scope": "SOURCE_PARITY_EPHEMERAL_TEST_KEY_NOT_PUBLISHED",
+  "trustedCommit": "0e9f1dc20704ad520e1ea2e7c1197927a68d57cc",
+  "revision": 100,
+  "python": "3.12.16",
+  "node": "v24.22.3",
+  "editions": {
+    "v2": {
+      "records": 1551,
+      "indexSha256": "5e907de7ac27309f90dee9b4dbf218d59cabe311c419844a8069a87a815aab71",
+      "sourceSha256": "b04f397161ef1a1832a97ed715fd498d8d44d92ad4aca6da95d6fc0819f504a3",
+      "shards": 240
+    },
+    "v3": {
+      "records": 1551,
+      "indexSha256": "f58dd3256d0d224a98788ed8fd3a2ca26463503991d08e6584b96f3bfae88633",
+      "sourceSha256": "0094955b3867ab7c84d93500936d93574726f428fe9339af430799e042cd83b0",
+      "shards": 240
+    },
+    "v4": {
+      "records": 1551,
+      "indexSha256": "666d80331d586abd81fbe9225ee740050149d6a66f57d8e381fc1a1372f5cb5f",
+      "sourceSha256": "0c120090430d013f9a935e0eafb2fe480e9931a3dbcac4c1258f30a5a2bc1173",
+      "shards": 240
+    }
+  },
+  "legacyV2": "PASS",
+  "typedBindings": 17,
+  "exactTypedQueries": "PASS",
+  "lookups": {
+    "exact": 19,
+    "unsupportedManagers": 32,
+    "receiving": 10
+  },
+  "absentRecipient": "UNKNOWN",
+  "crossDomain": "REFUSED",
+  "alteredFreshness": "REFUSED",
+  "expired": "REFUSED",
+  "invalidBindingsRefused": 5,
+  "registryRequests": 0
+}
+--- parity-installed-release.log ---
+{"crossDomainRejected": true, "equalRevisionRejected": "covered-by-separate-full-parity", "exactRecordParity": true, "installedLegacyWheel": false, "legacyConsumer": "0.2.33", "lookupSemantics": true, "receivingProjectLookups": {"exactQueries": 10, "records": 10, "schema": 2, "unsupportedManagerQueries": 20}, "records": 1551, "schema": 2, "stageBLookups": {"exactQueries": 20, "records": 14, "schema": 2, "unsupportedManagerQueries": 22}}
+{
+  "scope": "SOURCE_PARITY_EPHEMERAL_TEST_KEY_NOT_PUBLISHED",
+  "trustedCommit": "0e9f1dc20704ad520e1ea2e7c1197927a68d57cc",
+  "revision": 100,
+  "python": "3.13.5",
+  "node": "v24.22.3",
+  "editions": {
+    "v2": {
+      "records": 1551,
+      "indexSha256": "5e907de7ac27309f90dee9b4dbf218d59cabe311c419844a8069a87a815aab71",
+      "sourceSha256": "b04f397161ef1a1832a97ed715fd498d8d44d92ad4aca6da95d6fc0819f504a3",
+      "shards": 240
+    },
+    "v3": {
+      "records": 1551,
+      "indexSha256": "f58dd3256d0d224a98788ed8fd3a2ca26463503991d08e6584b96f3bfae88633",
+      "sourceSha256": "0094955b3867ab7c84d93500936d93574726f428fe9339af430799e042cd83b0",
+      "shards": 240
+    },
+    "v4": {
+      "records": 1551,
+      "indexSha256": "666d80331d586abd81fbe9225ee740050149d6a66f57d8e381fc1a1372f5cb5f",
+      "sourceSha256": "0c120090430d013f9a935e0eafb2fe480e9931a3dbcac4c1258f30a5a2bc1173",
+      "shards": 240
+    }
+  },
+  "legacyV2": "PASS",
+  "typedBindings": 17,
+  "exactTypedQueries": "PASS",
+  "lookups": {
+    "exact": 19,
+    "unsupportedManagers": 32,
+    "receiving": 10
+  },
+  "absentRecipient": "UNKNOWN",
+  "crossDomain": "REFUSED",
+  "alteredFreshness": "REFUSED",
+  "expired": "REFUSED",
+  "invalidBindingsRefused": 5,
+  "registryRequests": 0
+}

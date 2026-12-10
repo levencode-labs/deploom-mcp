@@ -1,0 +1,1354 @@
+--- build-release.log ---
+* Getting build dependencies for sdist...
+running egg_info
+writing src/deploom_mcp.egg-info/PKG-INFO
+writing dependency_links to src/deploom_mcp.egg-info/dependency_links.txt
+writing entry points to src/deploom_mcp.egg-info/entry_points.txt
+writing requirements to src/deploom_mcp.egg-info/requires.txt
+writing top-level names to src/deploom_mcp.egg-info/top_level.txt
+reading manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+reading manifest template 'MANIFEST.in'
+warning: no previously-included files matching '__pycache__' found anywhere in distribution
+warning: no previously-included files matching '*.py[cod]' found anywhere in distribution
+adding license file 'LICENSE'
+writing manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+* Building sdist...
+running sdist
+running egg_info
+writing src/deploom_mcp.egg-info/PKG-INFO
+writing dependency_links to src/deploom_mcp.egg-info/dependency_links.txt
+writing entry points to src/deploom_mcp.egg-info/entry_points.txt
+writing requirements to src/deploom_mcp.egg-info/requires.txt
+writing top-level names to src/deploom_mcp.egg-info/top_level.txt
+reading manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+reading manifest template 'MANIFEST.in'
+warning: no previously-included files matching '__pycache__' found anywhere in distribution
+warning: no previously-included files matching '*.py[cod]' found anywhere in distribution
+adding license file 'LICENSE'
+writing manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+running check
+creating deploom_mcp-0.2.36
+creating deploom_mcp-0.2.36/contracts
+creating deploom_mcp-0.2.36/scripts
+creating deploom_mcp-0.2.36/skills/deploom-upgrade
+creating deploom_mcp-0.2.36/skills/deploom-upgrade/examples
+creating deploom_mcp-0.2.36/skills/deploom-upgrade/references
+creating deploom_mcp-0.2.36/skills/deploom-upgrade/scripts
+creating deploom_mcp-0.2.36/src/deploom_mcp
+creating deploom_mcp-0.2.36/src/deploom_mcp.egg-info
+creating deploom_mcp-0.2.36/tests
+creating deploom_mcp-0.2.36/upstream/deploom
+creating deploom_mcp-0.2.36/upstream/deploom/document_locales
+creating deploom_mcp-0.2.36/vendor/typescript
+creating deploom_mcp-0.2.36/vendor/typescript/lib
+copying files to deploom_mcp-0.2.36...
+copying LICENSE -> deploom_mcp-0.2.36
+copying MANIFEST.in -> deploom_mcp-0.2.36
+copying README.md -> deploom_mcp-0.2.36
+copying build_support.py -> deploom_mcp-0.2.36
+copying contracts/upgrade-blueprint.schema.json -> deploom_mcp-0.2.36/contracts
+copying contracts/workspace-upgrade-blueprint.schema.json -> deploom_mcp-0.2.36/contracts
+copying pyproject.toml -> deploom_mcp-0.2.36
+copying release-manifest.json -> deploom_mcp-0.2.36
+copying scripts/check_skill.py -> deploom_mcp-0.2.36/scripts
+copying scripts/install_skill.py -> deploom_mcp-0.2.36/scripts
+copying scripts/runtime_guard.py -> deploom_mcp-0.2.36/scripts
+copying scripts/skill_integrity.py -> deploom_mcp-0.2.36/scripts
+copying scripts/smoke_wheel.py -> deploom_mcp-0.2.36/scripts
+copying setup.py -> deploom_mcp-0.2.36
+copying skills/deploom-upgrade/SKILL.md -> deploom_mcp-0.2.36/skills/deploom-upgrade
+copying skills/deploom-upgrade/contract.json -> deploom_mcp-0.2.36/skills/deploom-upgrade
+copying skills/deploom-upgrade/examples/blocked-upgrade.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/examples
+copying skills/deploom-upgrade/examples/plan-only.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/examples
+copying skills/deploom-upgrade/examples/yellow-exclude-react.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/examples
+copying skills/deploom-upgrade/references/blueprint-contract.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/references/evidence-report.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/references/execution-policy.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/references/goal-and-migration-evidence.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/references/knowledge-inspection.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/references/npm-workspaces.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/references/preflight.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/references/verification-policy.md -> deploom_mcp-0.2.36/skills/deploom-upgrade/references
+copying skills/deploom-upgrade/scripts/validate_evidence.py -> deploom_mcp-0.2.36/skills/deploom-upgrade/scripts
+copying src/deploom_mcp.egg-info/PKG-INFO -> deploom_mcp-0.2.36/src/deploom_mcp.egg-info
+copying src/deploom_mcp.egg-info/SOURCES.txt -> deploom_mcp-0.2.36/src/deploom_mcp.egg-info
+copying src/deploom_mcp.egg-info/dependency_links.txt -> deploom_mcp-0.2.36/src/deploom_mcp.egg-info
+copying src/deploom_mcp.egg-info/entry_points.txt -> deploom_mcp-0.2.36/src/deploom_mcp.egg-info
+copying src/deploom_mcp.egg-info/requires.txt -> deploom_mcp-0.2.36/src/deploom_mcp.egg-info
+copying src/deploom_mcp.egg-info/top_level.txt -> deploom_mcp-0.2.36/src/deploom_mcp.egg-info
+copying src/deploom_mcp/__init__.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/__main__.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/_linux_owned_process.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/_posix_wait.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/_windows_job.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/audit_evidence.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/audit_server.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/audit_worker.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/blueprint.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/cache_status.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/coverage_diagnosis.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/decision_followups.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/decisions.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/dependency_audit.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/distribution.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_artifact_scope.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_candidate.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_candidate_worker.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_check_bindings.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_choice_contract.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_choice_issuance.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_choice_lineage.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_choice_profile.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_choice_worker.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_contract.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_core_integrity.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_current_proof_boundary.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_current_proof_budget.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_current_proof_process.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_current_read_trace.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_delta_trial.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_execution_environment.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_execution_registry.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_authorization.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_auxiliary.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_candidate.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_checkpoint.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_materialization.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_resource_policy.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_transaction.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_final_worker.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_frozen_candidate.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_generated_outputs.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_historical_checkpoint.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_historical_lineage.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_invocation_adapter.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_lock_scope.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_published_edges.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_report.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_shared_scope.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_execution.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_input.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_outputs.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_spawn.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_tool_cache.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_tools.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_verifier_bridge.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_windows_file_swap.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_windows_tree_swap.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_worker.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/goal_workspace_observation.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/host_evidence_policy.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/installed_diagnostics.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge-reference-catalog.json -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge_contract_v2.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge_contract_v3.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge_freshness.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge_observations.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge_predicates.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge_recommendations.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/knowledge_references.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/migration_evidence.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/migration_observation_cache.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/migration_release.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/migration_sources.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/migration_usage.cjs -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/migration_usage.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/migration_worker.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/planning_registry.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/private_knowledge_snapshot.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/process_errors.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/process_runner.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/project_capabilities.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/proxy_settings.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/public_cache.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/py.typed -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/record_contract.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/records-public.hex -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/records-seed.json -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/refresh_history.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/registry_projection.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/security_projection.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/server.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/shared_knowledge_batch.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/shared_knowledge_evidence.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/shared_records.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/shared_records_v2.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/shared_records_v3.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/shared_records_v4.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/source_diagnostics.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/standalone_audit_guard.cjs -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/target_assessment.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/verified_object_cache.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_acceptance.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_campaign.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_candidate_policy.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_delivery_apply.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_edits.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_experience.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_finalize.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_goal_request.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_impact.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_input_io.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_inventory.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_manager_contract.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_manager_runtime.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_migration_card.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_native_intent.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_native_manager.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_path.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_plan_details.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_plan_snapshot.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_policy_delivery.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_policy_request.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_recipes.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_source_delivery.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_tools.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_transitive.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_upgrade.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/workspace_verification_attempt.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying src/deploom_mcp/yarn_candidate_audit.py -> deploom_mcp-0.2.36/src/deploom_mcp
+copying tests/test_audit_native.py -> deploom_mcp-0.2.36/tests
+copying tests/test_audit_stdio.py -> deploom_mcp-0.2.36/tests
+copying tests/test_blueprint.py -> deploom_mcp-0.2.36/tests
+copying tests/test_blueprint_hardening.py -> deploom_mcp-0.2.36/tests
+copying tests/test_blueprint_schema.py -> deploom_mcp-0.2.36/tests
+copying tests/test_cache_refresh_cli.py -> deploom_mcp-0.2.36/tests
+copying tests/test_cache_status.py -> deploom_mcp-0.2.36/tests
+copying tests/test_component_release.py -> deploom_mcp-0.2.36/tests
+copying tests/test_correctness_oracle.py -> deploom_mcp-0.2.36/tests
+copying tests/test_current_security_projection.py -> deploom_mcp-0.2.36/tests
+copying tests/test_custom_registry_environment.py -> deploom_mcp-0.2.36/tests
+copying tests/test_d1_ab_pair.py -> deploom_mcp-0.2.36/tests
+copying tests/test_d1_appserver.py -> deploom_mcp-0.2.36/tests
+copying tests/test_d1_observation.py -> deploom_mcp-0.2.36/tests
+copying tests/test_d1_pilot.py -> deploom_mcp-0.2.36/tests
+copying tests/test_d1_runtime_guard.py -> deploom_mcp-0.2.36/tests
+copying tests/test_d1_usage_trace.py -> deploom_mcp-0.2.36/tests
+copying tests/test_d1_yellow_policy_demo.py -> deploom_mcp-0.2.36/tests
+copying tests/test_decision_contract.py -> deploom_mcp-0.2.36/tests
+copying tests/test_decision_followups.py -> deploom_mcp-0.2.36/tests
+copying tests/test_dependency_audit.py -> deploom_mcp-0.2.36/tests
+copying tests/test_diagnose_offline_coverage.py -> deploom_mcp-0.2.36/tests
+copying tests/test_distribution.py -> deploom_mcp-0.2.36/tests
+copying tests/test_exact_version_objective.py -> deploom_mcp-0.2.36/tests
+copying tests/test_exact_version_policy_summary.py -> deploom_mcp-0.2.36/tests
+copying tests/test_fixture_cache_prepare.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_artifact_host_scope.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_artifact_preservation.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_candidate.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_check_bindings.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_choice.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_choice_integrity.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_contract.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_core_integrity.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_current_proof_budget.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_current_proof_native.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_current_proof_process.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_current_proof_reader.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_current_read_trace.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_delta_trial.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_execution_environment.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_execution_registry.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_final_authorization.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_final_auxiliary.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_final_candidate.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_final_checkpoint.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_final_resource_policy.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_final_transaction.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_frozen_candidate.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_generated_outputs.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_historical_checkpoint.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_historical_identity.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_historical_lineage.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_host_authorized_execution.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_inline_node.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_invocation_adapter.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_invocation_lifecycle.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_lock_scope.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_npm_v3.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_observation_strictness.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_path_alias.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_platform_profile.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_private_budget.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_publication_maintenance.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_published_edges.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_report.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_scoped_admission.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_shared_scope.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_source_origin_observation.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_source_repair_v2.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_supervision_authority.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_tap_nyc_core.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_tap_nyc_execution.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_tap_nyc_input.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_terminal_replay.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_tool_cache.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_tool_cache_history.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_tools.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_unchanged_alias.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_v2_unchanged_aliases.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_verifier_bridge.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_windows_file_swap.py -> deploom_mcp-0.2.36/tests
+copying tests/test_goal_windows_tree_swap.py -> deploom_mcp-0.2.36/tests
+copying tests/test_http_transport.py -> deploom_mcp-0.2.36/tests
+copying tests/test_installation_guides.py -> deploom_mcp-0.2.36/tests
+copying tests/test_installed_diagnostics.py -> deploom_mcp-0.2.36/tests
+copying tests/test_knowledge_contract_v2.py -> deploom_mcp-0.2.36/tests
+copying tests/test_knowledge_freshness.py -> deploom_mcp-0.2.36/tests
+copying tests/test_knowledge_predicates.py -> deploom_mcp-0.2.36/tests
+copying tests/test_knowledge_quality.py -> deploom_mcp-0.2.36/tests
+copying tests/test_knowledge_selection.py -> deploom_mcp-0.2.36/tests
+copying tests/test_knowledge_user_path_bootstrap.py -> deploom_mcp-0.2.36/tests
+copying tests/test_lossless_wire.py -> deploom_mcp-0.2.36/tests
+copying tests/test_mcp_server.py -> deploom_mcp-0.2.36/tests
+copying tests/test_migration_evidence.py -> deploom_mcp-0.2.36/tests
+copying tests/test_migration_goal_integration.py -> deploom_mcp-0.2.36/tests
+copying tests/test_migration_release.py -> deploom_mcp-0.2.36/tests
+copying tests/test_migration_usage.py -> deploom_mcp-0.2.36/tests
+copying tests/test_offline_current_security_e2e.py -> deploom_mcp-0.2.36/tests
+copying tests/test_planning_registry.py -> deploom_mcp-0.2.36/tests
+copying tests/test_private_audit_routing.py -> deploom_mcp-0.2.36/tests
+copying tests/test_process_error_contract.py -> deploom_mcp-0.2.36/tests
+copying tests/test_process_readiness.py -> deploom_mcp-0.2.36/tests
+copying tests/test_process_runner.py -> deploom_mcp-0.2.36/tests
+copying tests/test_process_witness.py -> deploom_mcp-0.2.36/tests
+copying tests/test_project_capabilities.py -> deploom_mcp-0.2.36/tests
+copying tests/test_public_cache.py -> deploom_mcp-0.2.36/tests
+copying tests/test_react_repeat_receipts.py -> deploom_mcp-0.2.36/tests
+copying tests/test_react_workspace_smoke_diagnostics.py -> deploom_mcp-0.2.36/tests
+copying tests/test_registry_projection.py -> deploom_mcp-0.2.36/tests
+copying tests/test_registry_projection_security.py -> deploom_mcp-0.2.36/tests
+copying tests/test_repinned_core_diagnostics.py -> deploom_mcp-0.2.36/tests
+copying tests/test_required_intent_bridge.py -> deploom_mcp-0.2.36/tests
+copying tests/test_shared_knowledge_batch.py -> deploom_mcp-0.2.36/tests
+copying tests/test_shared_records.py -> deploom_mcp-0.2.36/tests
+copying tests/test_shared_records_policy.py -> deploom_mcp-0.2.36/tests
+copying tests/test_shared_records_private_policy.py -> deploom_mcp-0.2.36/tests
+copying tests/test_shared_records_reuse.py -> deploom_mcp-0.2.36/tests
+copying tests/test_shared_records_v2.py -> deploom_mcp-0.2.36/tests
+copying tests/test_shared_records_v3.py -> deploom_mcp-0.2.36/tests
+copying tests/test_skill_contract.py -> deploom_mcp-0.2.36/tests
+copying tests/test_skill_evidence.py -> deploom_mcp-0.2.36/tests
+copying tests/test_skill_install.py -> deploom_mcp-0.2.36/tests
+copying tests/test_skill_integrity.py -> deploom_mcp-0.2.36/tests
+copying tests/test_smoke_wheel_dependencies.py -> deploom_mcp-0.2.36/tests
+copying tests/test_source_diagnostics.py -> deploom_mcp-0.2.36/tests
+copying tests/test_system_proxy.py -> deploom_mcp-0.2.36/tests
+copying tests/test_target_assessment.py -> deploom_mcp-0.2.36/tests
+copying tests/test_target_assessment_integration.py -> deploom_mcp-0.2.36/tests
+copying tests/test_test_run_observation.py -> deploom_mcp-0.2.36/tests
+copying tests/test_typed_reader_integration.py -> deploom_mcp-0.2.36/tests
+copying tests/test_verified_object_cache.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_campaign.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_experience.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_goal_request.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_impact.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_inventory.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_native_manager.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_path.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_recipes.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_security.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_tools.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_transitive.py -> deploom_mcp-0.2.36/tests
+copying tests/test_workspace_verification_attempt.py -> deploom_mcp-0.2.36/tests
+copying typescript_bundle.py -> deploom_mcp-0.2.36
+copying upstream/deploom/VERSION -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/analyze_verification_telemetry.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/artifact_integrity.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/baseline_cohort_inference.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/baseline_constraint_verifier.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/baseline_performance_summary.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/baseline_repair_handoff.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi54_branch_search.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi55_resolver_overrides.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi56_causal_anytime_search.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi57_yarn1_resolver_seed.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi581_probe_budget_and_cohort.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi582_pre_run_closure.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi583_duplicate_fallback_control.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi58_bounded_causal_search.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi58_reuse_economics.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi591_unified_cohort_handoff.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi59_transitive_override_search.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi_anytime.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_psi_progressive_baseline.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_v_predicate_search.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_v_predicate_state.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_v_prepared_artifact.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_v_recovery.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_vex_storage.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/block_vf_active_search.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/bounded_telemetry.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/checkpoint_build_upgrade.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/checkpoint_index_recovery.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/cli_io.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/cohort_action_cost.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/cohort_attempt_telemetry.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/cohort_conflict_regions.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/cohort_size_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/cohort_telemetry_report.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/constraint_cache.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/constraint_verify.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/cross_process_io.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/delivery_audit_recovery.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/delivery_git_status.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/delivery_source_identity.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/delivery_worktree.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/dependency-knowledge.schema.json -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/dependency_audit_branch.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/dependency_compatibility_evidence.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/dependency_interaction.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/dependency_live_roadmap_generator.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/dependency_live_roadmap_worker.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/dependency_release_branch.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/deploom_failure.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/document_locales/en.json -> deploom_mcp-0.2.36/upstream/deploom/document_locales
+copying upstream/deploom/document_locales/ru.json -> deploom_mcp-0.2.36/upstream/deploom/document_locales
+copying upstream/deploom/draft_decision_contract.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/draft_input_identity.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/draft_npm_preflight.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/draft_publication_guard.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/frontend_source_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/git_hook_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/git_identity.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/io_governor.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_adaptive_budget.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_audit_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_checkpoint_publication.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_cohort_planner.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_cohort_review.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_delivery.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_delivery_checkout.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_delivery_notes.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_delivery_preflight.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_delivery_submodules.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_discovery_checkpoint.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_migration.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_progress.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_registry_metadata.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_registry_yarn.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_restart.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_resume.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_scope_expansion.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_stage_checkpoint.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_state_transaction.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_target_deferrals.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_task.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/iterative_trial_workspace.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/lockfile_consistency.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/lockfile_preflight.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/manual_dependency_audit.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/materialization_retention.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/materialized_workspace_verifier.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/migration_documents.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/migration_research.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/migration_validation.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/npm_bundle_obligations.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/npm_platform_obligations.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/npm_semver_batch.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/npm_shared_transition.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/osv_offline.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/package_manager_profile.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/package_manager_telemetry.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/peer_solver_goal.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/peer_solver_model.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/peer_solver_transition.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/peer_solver_z3.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/planning_cache.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/prepared_workspace_fastpath.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/project_execution_environment.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/project_runtime.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/project_topology.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/proven_dependency_state.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/public_npm_identity.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/registry_advisory_evidence.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/registry_candidate_diagnostics.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/registry_metadata_cache.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/registry_privacy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/registry_request_context.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/registry_transport_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/reparse_materialization.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/resolution_inventory.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/resolved_dependency_state.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/run_tool_tests.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/run_writer_lock.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/runtime_metrics.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/scoped_source_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/security_evidence.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/security_workspace_scope.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/settings.schema.json -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/snapshot_compaction.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/source_snapshot.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/source_snapshot_storage.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/standalone_build_outputs.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/storage_capacity.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/storage_cleanup_inventory.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/storage_maintenance_control.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/storybook_release_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/substrate_identity.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/transport_download.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/transport_response.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/validate_dependency_regression.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/validate_dependency_update.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_experiment_registry.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_identity_diagnostics.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_invocation.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_linux_owned_process.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_linux_pid_namespace.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_observability.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_posix_wait.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_process_supervisor.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_proof.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_source_closure.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_stage_checkpoint.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_storage_maintenance.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/verification_workspace_backend.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/windows_unc.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/worker_runtime_state.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_glob.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_health_evidence.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_health_policy.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_noise.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_npm_lock_delta.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_npm_obligations.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_npm_preflight.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_npm_transitive_override.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_peer_model.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/workspace_registry_metadata.py -> deploom_mcp-0.2.36/upstream/deploom
+copying upstream/deploom/yarn_berry.py -> deploom_mcp-0.2.36/upstream/deploom
+copying vendor/typescript/LICENSE.txt -> deploom_mcp-0.2.36/vendor/typescript
+copying vendor/typescript/ThirdPartyNoticeText.txt -> deploom_mcp-0.2.36/vendor/typescript
+copying vendor/typescript/lib/typescript.js -> deploom_mcp-0.2.36/vendor/typescript/lib
+copying vendor/typescript/package.json -> deploom_mcp-0.2.36/vendor/typescript
+Writing deploom_mcp-0.2.36/setup.cfg
+Creating tar archive
+removing 'deploom_mcp-0.2.36' (and everything under it)
+* Building wheel from sdist
+* Getting build dependencies for wheel...
+running egg_info
+writing src/deploom_mcp.egg-info/PKG-INFO
+writing dependency_links to src/deploom_mcp.egg-info/dependency_links.txt
+writing entry points to src/deploom_mcp.egg-info/entry_points.txt
+writing requirements to src/deploom_mcp.egg-info/requires.txt
+writing top-level names to src/deploom_mcp.egg-info/top_level.txt
+reading manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+reading manifest template 'MANIFEST.in'
+warning: no previously-included files matching '__pycache__' found anywhere in distribution
+warning: no previously-included files matching '*.py[cod]' found anywhere in distribution
+adding license file 'LICENSE'
+writing manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+* Building wheel...
+running bdist_wheel
+running build
+running build_py
+creating build/lib/deploom_mcp
+copying src/deploom_mcp/yarn_candidate_audit.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_verification_attempt.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_upgrade.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_transitive.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_tools.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_source_delivery.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_recipes.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_policy_request.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_policy_delivery.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_plan_snapshot.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_plan_details.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_path.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_native_manager.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_native_intent.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_migration_card.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_manager_runtime.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_manager_contract.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_inventory.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_input_io.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_impact.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_goal_request.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_finalize.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_experience.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_edits.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_delivery_apply.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_candidate_policy.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_campaign.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/workspace_acceptance.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/verified_object_cache.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/target_assessment.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/source_diagnostics.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/shared_records_v4.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/shared_records_v3.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/shared_records_v2.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/shared_records.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/shared_knowledge_evidence.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/shared_knowledge_batch.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/server.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/security_projection.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/registry_projection.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/refresh_history.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/record_contract.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/public_cache.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/proxy_settings.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/project_capabilities.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/process_runner.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/process_errors.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/private_knowledge_snapshot.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/planning_registry.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/migration_worker.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/migration_usage.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/migration_sources.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/migration_release.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/migration_observation_cache.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/migration_evidence.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/knowledge_references.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/knowledge_recommendations.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/knowledge_predicates.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/knowledge_observations.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/knowledge_freshness.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/knowledge_contract_v3.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/knowledge_contract_v2.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/installed_diagnostics.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/host_evidence_policy.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_workspace_observation.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_worker.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_windows_tree_swap.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_windows_file_swap.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_verifier_bridge.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_tools.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_tool_cache.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_spawn.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_outputs.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_input.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_tap_nyc_execution.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_shared_scope.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_report.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_published_edges.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_lock_scope.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_invocation_adapter.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_historical_lineage.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_historical_checkpoint.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_generated_outputs.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_frozen_candidate.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_worker.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_transaction.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_resource_policy.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_materialization.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_checkpoint.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_candidate.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_auxiliary.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_final_authorization.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_execution_registry.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_execution_environment.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_delta_trial.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_current_read_trace.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_current_proof_process.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_current_proof_budget.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_current_proof_boundary.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_core_integrity.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_contract.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_choice_worker.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_choice_profile.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_choice_lineage.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_choice_issuance.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_choice_contract.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_check_bindings.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_candidate_worker.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_candidate.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/goal_artifact_scope.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/distribution.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/dependency_audit.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/decisions.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/decision_followups.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/coverage_diagnosis.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/cache_status.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/blueprint.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/audit_worker.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/audit_server.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/audit_evidence.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/_windows_job.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/_posix_wait.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/_linux_owned_process.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/__main__.py -> build/lib/deploom_mcp
+copying src/deploom_mcp/__init__.py -> build/lib/deploom_mcp
+running egg_info
+writing src/deploom_mcp.egg-info/PKG-INFO
+writing dependency_links to src/deploom_mcp.egg-info/dependency_links.txt
+writing entry points to src/deploom_mcp.egg-info/entry_points.txt
+writing requirements to src/deploom_mcp.egg-info/requires.txt
+writing top-level names to src/deploom_mcp.egg-info/top_level.txt
+reading manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+reading manifest template 'MANIFEST.in'
+warning: no previously-included files matching '__pycache__' found anywhere in distribution
+warning: no previously-included files matching '*.py[cod]' found anywhere in distribution
+adding license file 'LICENSE'
+writing manifest file 'src/deploom_mcp.egg-info/SOURCES.txt'
+copying src/deploom_mcp/knowledge-reference-catalog.json -> build/lib/deploom_mcp
+copying src/deploom_mcp/migration_usage.cjs -> build/lib/deploom_mcp
+copying src/deploom_mcp/py.typed -> build/lib/deploom_mcp
+copying src/deploom_mcp/records-public.hex -> build/lib/deploom_mcp
+copying src/deploom_mcp/records-seed.json -> build/lib/deploom_mcp
+copying src/deploom_mcp/standalone_audit_guard.cjs -> build/lib/deploom_mcp
+installing to build/bdist.linux-x86_64/wheel
+running install
+running install_lib
+creating build/bdist.linux-x86_64/wheel
+creating build/bdist.linux-x86_64/wheel/deploom_mcp
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/scripts
+copying build/lib/deploom_mcp/resources/scripts/check_skill.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/scripts
+copying build/lib/deploom_mcp/resources/scripts/skill_integrity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/scripts
+copying build/lib/deploom_mcp/resources/scripts/install_skill.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/scripts
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/skills
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/skills/deploom-upgrade
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/skills/deploom-upgrade/scripts
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/scripts/validate_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/scripts
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/verification-policy.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/preflight.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/npm-workspaces.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/knowledge-inspection.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/goal-and-migration-evidence.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/execution-policy.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/evidence-report.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/references/blueprint-contract.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/references
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/skills/deploom-upgrade/examples
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/examples/yellow-exclude-react.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/examples
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/examples/plan-only.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/examples
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/examples/blocked-upgrade.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade/examples
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/SKILL.md -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade
+copying build/lib/deploom_mcp/resources/skills/deploom-upgrade/contract.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/skills/deploom-upgrade
+copying build/lib/deploom_mcp/resources/release-manifest.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources
+copying build/lib/deploom_mcp/resources/workspace-upgrade-blueprint.schema.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources
+copying build/lib/deploom_mcp/resources/upgrade-blueprint.schema.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/typescript
+copying build/lib/deploom_mcp/resources/typescript/ThirdPartyNoticeText.txt -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/typescript
+copying build/lib/deploom_mcp/resources/typescript/LICENSE.txt -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/typescript
+copying build/lib/deploom_mcp/resources/typescript/package.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/typescript
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/resources/typescript/lib
+copying build/lib/deploom_mcp/resources/typescript/lib/typescript.js -> build/bdist.linux-x86_64/wheel/./deploom_mcp/resources/typescript/lib
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/yarn_berry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_registry_metadata.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_peer_model.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_npm_transitive_override.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_npm_preflight.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_npm_obligations.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_npm_lock_delta.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_noise.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_health_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_health_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/workspace_glob.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/worker_runtime_state.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/windows_unc.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_workspace_backend.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_storage_maintenance.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_stage_checkpoint.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_source_closure.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_proof.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_process_supervisor.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_posix_wait.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_observability.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_linux_pid_namespace.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_linux_owned_process.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_invocation.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_identity_diagnostics.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/verification_experiment_registry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/validate_dependency_update.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/validate_dependency_regression.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/transport_response.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/transport_download.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/substrate_identity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/storybook_release_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/storage_maintenance_control.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/storage_cleanup_inventory.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/storage_capacity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/standalone_build_outputs.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/source_snapshot_storage.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/source_snapshot.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/snapshot_compaction.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/settings.schema.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/security_workspace_scope.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/security_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/scoped_source_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/runtime_metrics.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/run_writer_lock.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/run_tool_tests.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/resolved_dependency_state.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/resolution_inventory.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/reparse_materialization.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/registry_transport_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/registry_request_context.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/registry_privacy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/registry_metadata_cache.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/registry_candidate_diagnostics.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/registry_advisory_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/public_npm_identity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/proven_dependency_state.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/project_topology.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/project_runtime.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/project_execution_environment.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/prepared_workspace_fastpath.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/planning_cache.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/peer_solver_z3.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/peer_solver_transition.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/peer_solver_model.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/peer_solver_goal.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/package_manager_telemetry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/package_manager_profile.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/osv_offline.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/npm_shared_transition.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/npm_semver_batch.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/npm_platform_obligations.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/npm_bundle_obligations.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/migration_validation.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/migration_research.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/migration_documents.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/materialized_workspace_verifier.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/materialization_retention.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/manual_dependency_audit.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/lockfile_preflight.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/lockfile_consistency.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_trial_workspace.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_task.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_target_deferrals.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_state_transaction.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_stage_checkpoint.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_scope_expansion.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_resume.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_restart.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_registry_yarn.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_registry_metadata.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_progress.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_migration.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_discovery_checkpoint.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_delivery_submodules.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_delivery_preflight.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_delivery_notes.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_delivery_checkout.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_delivery.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_cohort_review.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_cohort_planner.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_checkpoint_publication.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_audit_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/iterative_adaptive_budget.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/io_governor.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/git_identity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/git_hook_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/frontend_source_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/draft_publication_guard.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/draft_npm_preflight.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/draft_input_identity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/draft_decision_contract.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+creating build/bdist.linux-x86_64/wheel/deploom_mcp/_core/document_locales
+copying build/lib/deploom_mcp/_core/document_locales/ru.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core/document_locales
+copying build/lib/deploom_mcp/_core/document_locales/en.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core/document_locales
+copying build/lib/deploom_mcp/_core/deploom_failure.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/dependency_release_branch.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/dependency_live_roadmap_worker.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/dependency_live_roadmap_generator.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/dependency_interaction.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/dependency_compatibility_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/dependency_audit_branch.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/dependency-knowledge.schema.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/delivery_worktree.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/delivery_source_identity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/delivery_git_status.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/delivery_audit_recovery.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/cross_process_io.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/constraint_verify.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/constraint_cache.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/cohort_telemetry_report.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/cohort_size_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/cohort_conflict_regions.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/cohort_attempt_telemetry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/cohort_action_cost.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/cli_io.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/checkpoint_index_recovery.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/checkpoint_build_upgrade.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/bounded_telemetry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_vf_active_search.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_vex_storage.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_v_recovery.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_v_prepared_artifact.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_v_predicate_state.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_v_predicate_search.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi_progressive_baseline.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi_anytime.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi59_transitive_override_search.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi591_unified_cohort_handoff.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi58_reuse_economics.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi58_bounded_causal_search.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi583_duplicate_fallback_control.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi582_pre_run_closure.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi581_probe_budget_and_cohort.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi57_yarn1_resolver_seed.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi56_causal_anytime_search.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi55_resolver_overrides.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/block_psi54_branch_search.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/baseline_repair_handoff.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/baseline_performance_summary.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/baseline_constraint_verifier.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/baseline_cohort_inference.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/artifact_integrity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/analyze_verification_telemetry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/_core/VERSION -> build/bdist.linux-x86_64/wheel/./deploom_mcp/_core
+copying build/lib/deploom_mcp/standalone_audit_guard.cjs -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/records-seed.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/records-public.hex -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/py.typed -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/migration_usage.cjs -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge-reference-catalog.json -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/__init__.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/__main__.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/_linux_owned_process.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/_posix_wait.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/_windows_job.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/audit_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/audit_server.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/audit_worker.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/blueprint.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/cache_status.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/coverage_diagnosis.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/decision_followups.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/decisions.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/dependency_audit.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/distribution.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_artifact_scope.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_candidate.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_candidate_worker.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_check_bindings.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_choice_contract.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_choice_issuance.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_choice_lineage.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_choice_profile.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_choice_worker.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_contract.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_core_integrity.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_current_proof_boundary.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_current_proof_budget.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_current_proof_process.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_current_read_trace.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_delta_trial.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_execution_environment.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_execution_registry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_authorization.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_auxiliary.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_candidate.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_checkpoint.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_materialization.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_resource_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_transaction.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_final_worker.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_frozen_candidate.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_generated_outputs.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_historical_checkpoint.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_historical_lineage.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_invocation_adapter.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_lock_scope.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_published_edges.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_report.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_shared_scope.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_tap_nyc_execution.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_tap_nyc_input.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_tap_nyc_outputs.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_tap_nyc_spawn.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_tool_cache.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_tools.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_verifier_bridge.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_windows_file_swap.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_windows_tree_swap.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_worker.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/goal_workspace_observation.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/host_evidence_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/installed_diagnostics.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge_contract_v2.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge_contract_v3.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge_freshness.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge_observations.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge_predicates.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge_recommendations.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/knowledge_references.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/migration_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/migration_observation_cache.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/migration_release.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/migration_sources.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/migration_usage.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/migration_worker.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/planning_registry.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/private_knowledge_snapshot.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/process_errors.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/process_runner.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/project_capabilities.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/proxy_settings.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/public_cache.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/record_contract.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/refresh_history.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/registry_projection.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/security_projection.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/server.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/shared_knowledge_batch.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/shared_knowledge_evidence.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/shared_records.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/shared_records_v2.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/shared_records_v3.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/shared_records_v4.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/source_diagnostics.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/target_assessment.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/verified_object_cache.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_acceptance.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_campaign.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_candidate_policy.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_delivery_apply.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_edits.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_experience.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_finalize.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_goal_request.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_impact.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_input_io.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_inventory.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_manager_contract.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_manager_runtime.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_migration_card.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_native_intent.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_native_manager.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_path.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_plan_details.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_plan_snapshot.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_policy_delivery.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_policy_request.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_recipes.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_source_delivery.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_tools.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_transitive.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_upgrade.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/workspace_verification_attempt.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+copying build/lib/deploom_mcp/yarn_candidate_audit.py -> build/bdist.linux-x86_64/wheel/./deploom_mcp
+running install_egg_info
+Copying src/deploom_mcp.egg-info to build/bdist.linux-x86_64/wheel/./deploom_mcp-0.2.36-py3.13.egg-info
+running install_scripts
+creating build/bdist.linux-x86_64/wheel/deploom_mcp-0.2.36.dist-info/WHEEL
+creating '<review>/mcp-wave2/dist/.tmp-5w4p52np/deploom_mcp-0.2.36-py3-none-any.whl' and adding 'build/bdist.linux-x86_64/wheel' to it
+adding 'deploom_mcp/__init__.py'
+adding 'deploom_mcp/__main__.py'
+adding 'deploom_mcp/_linux_owned_process.py'
+adding 'deploom_mcp/_posix_wait.py'
+adding 'deploom_mcp/_windows_job.py'
+adding 'deploom_mcp/audit_evidence.py'
+adding 'deploom_mcp/audit_server.py'
+adding 'deploom_mcp/audit_worker.py'
+adding 'deploom_mcp/blueprint.py'
+adding 'deploom_mcp/cache_status.py'
+adding 'deploom_mcp/coverage_diagnosis.py'
+adding 'deploom_mcp/decision_followups.py'
+adding 'deploom_mcp/decisions.py'
+adding 'deploom_mcp/dependency_audit.py'
+adding 'deploom_mcp/distribution.py'
+adding 'deploom_mcp/goal_artifact_scope.py'
+adding 'deploom_mcp/goal_candidate.py'
+adding 'deploom_mcp/goal_candidate_worker.py'
+adding 'deploom_mcp/goal_check_bindings.py'
+adding 'deploom_mcp/goal_choice_contract.py'
+adding 'deploom_mcp/goal_choice_issuance.py'
+adding 'deploom_mcp/goal_choice_lineage.py'
+adding 'deploom_mcp/goal_choice_profile.py'
+adding 'deploom_mcp/goal_choice_worker.py'
+adding 'deploom_mcp/goal_contract.py'
+adding 'deploom_mcp/goal_core_integrity.py'
+adding 'deploom_mcp/goal_current_proof_boundary.py'
+adding 'deploom_mcp/goal_current_proof_budget.py'
+adding 'deploom_mcp/goal_current_proof_process.py'
+adding 'deploom_mcp/goal_current_read_trace.py'
+adding 'deploom_mcp/goal_delta_trial.py'
+adding 'deploom_mcp/goal_execution_environment.py'
+adding 'deploom_mcp/goal_execution_registry.py'
+adding 'deploom_mcp/goal_final_authorization.py'
+adding 'deploom_mcp/goal_final_auxiliary.py'
+adding 'deploom_mcp/goal_final_candidate.py'
+adding 'deploom_mcp/goal_final_checkpoint.py'
+adding 'deploom_mcp/goal_final_materialization.py'
+adding 'deploom_mcp/goal_final_resource_policy.py'
+adding 'deploom_mcp/goal_final_transaction.py'
+adding 'deploom_mcp/goal_final_worker.py'
+adding 'deploom_mcp/goal_frozen_candidate.py'
+adding 'deploom_mcp/goal_generated_outputs.py'
+adding 'deploom_mcp/goal_historical_checkpoint.py'
+adding 'deploom_mcp/goal_historical_lineage.py'
+adding 'deploom_mcp/goal_invocation_adapter.py'
+adding 'deploom_mcp/goal_lock_scope.py'
+adding 'deploom_mcp/goal_published_edges.py'
+adding 'deploom_mcp/goal_report.py'
+adding 'deploom_mcp/goal_shared_scope.py'
+adding 'deploom_mcp/goal_tap_nyc_execution.py'
+adding 'deploom_mcp/goal_tap_nyc_input.py'
+adding 'deploom_mcp/goal_tap_nyc_outputs.py'
+adding 'deploom_mcp/goal_tap_nyc_spawn.py'
+adding 'deploom_mcp/goal_tool_cache.py'
+adding 'deploom_mcp/goal_tools.py'
+adding 'deploom_mcp/goal_verifier_bridge.py'
+adding 'deploom_mcp/goal_windows_file_swap.py'
+adding 'deploom_mcp/goal_windows_tree_swap.py'
+adding 'deploom_mcp/goal_worker.py'
+adding 'deploom_mcp/goal_workspace_observation.py'
+adding 'deploom_mcp/host_evidence_policy.py'
+adding 'deploom_mcp/installed_diagnostics.py'
+adding 'deploom_mcp/knowledge-reference-catalog.json'
+adding 'deploom_mcp/knowledge_contract_v2.py'
+adding 'deploom_mcp/knowledge_contract_v3.py'
+adding 'deploom_mcp/knowledge_freshness.py'
+adding 'deploom_mcp/knowledge_observations.py'
+adding 'deploom_mcp/knowledge_predicates.py'
+adding 'deploom_mcp/knowledge_recommendations.py'
+adding 'deploom_mcp/knowledge_references.py'
+adding 'deploom_mcp/migration_evidence.py'
+adding 'deploom_mcp/migration_observation_cache.py'
+adding 'deploom_mcp/migration_release.py'
+adding 'deploom_mcp/migration_sources.py'
+adding 'deploom_mcp/migration_usage.cjs'
+adding 'deploom_mcp/migration_usage.py'
+adding 'deploom_mcp/migration_worker.py'
+adding 'deploom_mcp/planning_registry.py'
+adding 'deploom_mcp/private_knowledge_snapshot.py'
+adding 'deploom_mcp/process_errors.py'
+adding 'deploom_mcp/process_runner.py'
+adding 'deploom_mcp/project_capabilities.py'
+adding 'deploom_mcp/proxy_settings.py'
+adding 'deploom_mcp/public_cache.py'
+adding 'deploom_mcp/py.typed'
+adding 'deploom_mcp/record_contract.py'
+adding 'deploom_mcp/records-public.hex'
+adding 'deploom_mcp/records-seed.json'
+adding 'deploom_mcp/refresh_history.py'
+adding 'deploom_mcp/registry_projection.py'
+adding 'deploom_mcp/security_projection.py'
+adding 'deploom_mcp/server.py'
+adding 'deploom_mcp/shared_knowledge_batch.py'
+adding 'deploom_mcp/shared_knowledge_evidence.py'
+adding 'deploom_mcp/shared_records.py'
+adding 'deploom_mcp/shared_records_v2.py'
+adding 'deploom_mcp/shared_records_v3.py'
+adding 'deploom_mcp/shared_records_v4.py'
+adding 'deploom_mcp/source_diagnostics.py'
+adding 'deploom_mcp/standalone_audit_guard.cjs'
+adding 'deploom_mcp/target_assessment.py'
+adding 'deploom_mcp/verified_object_cache.py'
+adding 'deploom_mcp/workspace_acceptance.py'
+adding 'deploom_mcp/workspace_campaign.py'
+adding 'deploom_mcp/workspace_candidate_policy.py'
+adding 'deploom_mcp/workspace_delivery_apply.py'
+adding 'deploom_mcp/workspace_edits.py'
+adding 'deploom_mcp/workspace_experience.py'
+adding 'deploom_mcp/workspace_finalize.py'
+adding 'deploom_mcp/workspace_goal_request.py'
+adding 'deploom_mcp/workspace_impact.py'
+adding 'deploom_mcp/workspace_input_io.py'
+adding 'deploom_mcp/workspace_inventory.py'
+adding 'deploom_mcp/workspace_manager_contract.py'
+adding 'deploom_mcp/workspace_manager_runtime.py'
+adding 'deploom_mcp/workspace_migration_card.py'
+adding 'deploom_mcp/workspace_native_intent.py'
+adding 'deploom_mcp/workspace_native_manager.py'
+adding 'deploom_mcp/workspace_path.py'
+adding 'deploom_mcp/workspace_plan_details.py'
+adding 'deploom_mcp/workspace_plan_snapshot.py'
+adding 'deploom_mcp/workspace_policy_delivery.py'
+adding 'deploom_mcp/workspace_policy_request.py'
+adding 'deploom_mcp/workspace_recipes.py'
+adding 'deploom_mcp/workspace_source_delivery.py'
+adding 'deploom_mcp/workspace_tools.py'
+adding 'deploom_mcp/workspace_transitive.py'
+adding 'deploom_mcp/workspace_upgrade.py'
+adding 'deploom_mcp/workspace_verification_attempt.py'
+adding 'deploom_mcp/yarn_candidate_audit.py'
+adding 'deploom_mcp/_core/VERSION'
+adding 'deploom_mcp/_core/analyze_verification_telemetry.py'
+adding 'deploom_mcp/_core/artifact_integrity.py'
+adding 'deploom_mcp/_core/baseline_cohort_inference.py'
+adding 'deploom_mcp/_core/baseline_constraint_verifier.py'
+adding 'deploom_mcp/_core/baseline_performance_summary.py'
+adding 'deploom_mcp/_core/baseline_repair_handoff.py'
+adding 'deploom_mcp/_core/block_psi54_branch_search.py'
+adding 'deploom_mcp/_core/block_psi55_resolver_overrides.py'
+adding 'deploom_mcp/_core/block_psi56_causal_anytime_search.py'
+adding 'deploom_mcp/_core/block_psi57_yarn1_resolver_seed.py'
+adding 'deploom_mcp/_core/block_psi581_probe_budget_and_cohort.py'
+adding 'deploom_mcp/_core/block_psi582_pre_run_closure.py'
+adding 'deploom_mcp/_core/block_psi583_duplicate_fallback_control.py'
+adding 'deploom_mcp/_core/block_psi58_bounded_causal_search.py'
+adding 'deploom_mcp/_core/block_psi58_reuse_economics.py'
+adding 'deploom_mcp/_core/block_psi591_unified_cohort_handoff.py'
+adding 'deploom_mcp/_core/block_psi59_transitive_override_search.py'
+adding 'deploom_mcp/_core/block_psi_anytime.py'
+adding 'deploom_mcp/_core/block_psi_progressive_baseline.py'
+adding 'deploom_mcp/_core/block_v_predicate_search.py'
+adding 'deploom_mcp/_core/block_v_predicate_state.py'
+adding 'deploom_mcp/_core/block_v_prepared_artifact.py'
+adding 'deploom_mcp/_core/block_v_recovery.py'
+adding 'deploom_mcp/_core/block_vex_storage.py'
+adding 'deploom_mcp/_core/block_vf_active_search.py'
+adding 'deploom_mcp/_core/bounded_telemetry.py'
+adding 'deploom_mcp/_core/checkpoint_build_upgrade.py'
+adding 'deploom_mcp/_core/checkpoint_index_recovery.py'
+adding 'deploom_mcp/_core/cli_io.py'
+adding 'deploom_mcp/_core/cohort_action_cost.py'
+adding 'deploom_mcp/_core/cohort_attempt_telemetry.py'
+adding 'deploom_mcp/_core/cohort_conflict_regions.py'
+adding 'deploom_mcp/_core/cohort_size_policy.py'
+adding 'deploom_mcp/_core/cohort_telemetry_report.py'
+adding 'deploom_mcp/_core/constraint_cache.py'
+adding 'deploom_mcp/_core/constraint_verify.py'
+adding 'deploom_mcp/_core/cross_process_io.py'
+adding 'deploom_mcp/_core/delivery_audit_recovery.py'
+adding 'deploom_mcp/_core/delivery_git_status.py'
+adding 'deploom_mcp/_core/delivery_source_identity.py'
+adding 'deploom_mcp/_core/delivery_worktree.py'
+adding 'deploom_mcp/_core/dependency-knowledge.schema.json'
+adding 'deploom_mcp/_core/dependency_audit_branch.py'
+adding 'deploom_mcp/_core/dependency_compatibility_evidence.py'
+adding 'deploom_mcp/_core/dependency_interaction.py'
+adding 'deploom_mcp/_core/dependency_live_roadmap_generator.py'
+adding 'deploom_mcp/_core/dependency_live_roadmap_worker.py'
+adding 'deploom_mcp/_core/dependency_release_branch.py'
+adding 'deploom_mcp/_core/deploom_failure.py'
+adding 'deploom_mcp/_core/draft_decision_contract.py'
+adding 'deploom_mcp/_core/draft_input_identity.py'
+adding 'deploom_mcp/_core/draft_npm_preflight.py'
+adding 'deploom_mcp/_core/draft_publication_guard.py'
+adding 'deploom_mcp/_core/frontend_source_policy.py'
+adding 'deploom_mcp/_core/git_hook_policy.py'
+adding 'deploom_mcp/_core/git_identity.py'
+adding 'deploom_mcp/_core/io_governor.py'
+adding 'deploom_mcp/_core/iterative_adaptive_budget.py'
+adding 'deploom_mcp/_core/iterative_audit_policy.py'
+adding 'deploom_mcp/_core/iterative_checkpoint_publication.py'
+adding 'deploom_mcp/_core/iterative_cohort_planner.py'
+adding 'deploom_mcp/_core/iterative_cohort_review.py'
+adding 'deploom_mcp/_core/iterative_delivery.py'
+adding 'deploom_mcp/_core/iterative_delivery_checkout.py'
+adding 'deploom_mcp/_core/iterative_delivery_notes.py'
+adding 'deploom_mcp/_core/iterative_delivery_preflight.py'
+adding 'deploom_mcp/_core/iterative_delivery_submodules.py'
+adding 'deploom_mcp/_core/iterative_discovery_checkpoint.py'
+adding 'deploom_mcp/_core/iterative_migration.py'
+adding 'deploom_mcp/_core/iterative_progress.py'
+adding 'deploom_mcp/_core/iterative_registry_metadata.py'
+adding 'deploom_mcp/_core/iterative_registry_yarn.py'
+adding 'deploom_mcp/_core/iterative_restart.py'
+adding 'deploom_mcp/_core/iterative_resume.py'
+adding 'deploom_mcp/_core/iterative_scope_expansion.py'
+adding 'deploom_mcp/_core/iterative_stage_checkpoint.py'
+adding 'deploom_mcp/_core/iterative_state_transaction.py'
+adding 'deploom_mcp/_core/iterative_target_deferrals.py'
+adding 'deploom_mcp/_core/iterative_task.py'
+adding 'deploom_mcp/_core/iterative_trial_workspace.py'
+adding 'deploom_mcp/_core/lockfile_consistency.py'
+adding 'deploom_mcp/_core/lockfile_preflight.py'
+adding 'deploom_mcp/_core/manual_dependency_audit.py'
+adding 'deploom_mcp/_core/materialization_retention.py'
+adding 'deploom_mcp/_core/materialized_workspace_verifier.py'
+adding 'deploom_mcp/_core/migration_documents.py'
+adding 'deploom_mcp/_core/migration_research.py'
+adding 'deploom_mcp/_core/migration_validation.py'
+adding 'deploom_mcp/_core/npm_bundle_obligations.py'
+adding 'deploom_mcp/_core/npm_platform_obligations.py'
+adding 'deploom_mcp/_core/npm_semver_batch.py'
+adding 'deploom_mcp/_core/npm_shared_transition.py'
+adding 'deploom_mcp/_core/osv_offline.py'
+adding 'deploom_mcp/_core/package_manager_profile.py'
+adding 'deploom_mcp/_core/package_manager_telemetry.py'
+adding 'deploom_mcp/_core/peer_solver_goal.py'
+adding 'deploom_mcp/_core/peer_solver_model.py'
+adding 'deploom_mcp/_core/peer_solver_transition.py'
+adding 'deploom_mcp/_core/peer_solver_z3.py'
+adding 'deploom_mcp/_core/planning_cache.py'
+adding 'deploom_mcp/_core/prepared_workspace_fastpath.py'
+adding 'deploom_mcp/_core/project_execution_environment.py'
+adding 'deploom_mcp/_core/project_runtime.py'
+adding 'deploom_mcp/_core/project_topology.py'
+adding 'deploom_mcp/_core/proven_dependency_state.py'
+adding 'deploom_mcp/_core/public_npm_identity.py'
+adding 'deploom_mcp/_core/registry_advisory_evidence.py'
+adding 'deploom_mcp/_core/registry_candidate_diagnostics.py'
+adding 'deploom_mcp/_core/registry_metadata_cache.py'
+adding 'deploom_mcp/_core/registry_privacy.py'
+adding 'deploom_mcp/_core/registry_request_context.py'
+adding 'deploom_mcp/_core/registry_transport_policy.py'
+adding 'deploom_mcp/_core/reparse_materialization.py'
+adding 'deploom_mcp/_core/resolution_inventory.py'
+adding 'deploom_mcp/_core/resolved_dependency_state.py'
+adding 'deploom_mcp/_core/run_tool_tests.py'
+adding 'deploom_mcp/_core/run_writer_lock.py'
+adding 'deploom_mcp/_core/runtime_metrics.py'
+adding 'deploom_mcp/_core/scoped_source_policy.py'
+adding 'deploom_mcp/_core/security_evidence.py'
+adding 'deploom_mcp/_core/security_workspace_scope.py'
+adding 'deploom_mcp/_core/settings.schema.json'
+adding 'deploom_mcp/_core/snapshot_compaction.py'
+adding 'deploom_mcp/_core/source_snapshot.py'
+adding 'deploom_mcp/_core/source_snapshot_storage.py'
+adding 'deploom_mcp/_core/standalone_build_outputs.py'
+adding 'deploom_mcp/_core/storage_capacity.py'
+adding 'deploom_mcp/_core/storage_cleanup_inventory.py'
+adding 'deploom_mcp/_core/storage_maintenance_control.py'
+adding 'deploom_mcp/_core/storybook_release_policy.py'
+adding 'deploom_mcp/_core/substrate_identity.py'
+adding 'deploom_mcp/_core/transport_download.py'
+adding 'deploom_mcp/_core/transport_response.py'
+adding 'deploom_mcp/_core/validate_dependency_regression.py'
+adding 'deploom_mcp/_core/validate_dependency_update.py'
+adding 'deploom_mcp/_core/verification_experiment_registry.py'
+adding 'deploom_mcp/_core/verification_identity_diagnostics.py'
+adding 'deploom_mcp/_core/verification_invocation.py'
+adding 'deploom_mcp/_core/verification_linux_owned_process.py'
+adding 'deploom_mcp/_core/verification_linux_pid_namespace.py'
+adding 'deploom_mcp/_core/verification_observability.py'
+adding 'deploom_mcp/_core/verification_posix_wait.py'
+adding 'deploom_mcp/_core/verification_process_supervisor.py'
+adding 'deploom_mcp/_core/verification_proof.py'
+adding 'deploom_mcp/_core/verification_source_closure.py'
+adding 'deploom_mcp/_core/verification_stage_checkpoint.py'
+adding 'deploom_mcp/_core/verification_storage_maintenance.py'
+adding 'deploom_mcp/_core/verification_workspace_backend.py'
+adding 'deploom_mcp/_core/windows_unc.py'
+adding 'deploom_mcp/_core/worker_runtime_state.py'
+adding 'deploom_mcp/_core/workspace_glob.py'
+adding 'deploom_mcp/_core/workspace_health_evidence.py'
+adding 'deploom_mcp/_core/workspace_health_policy.py'
+adding 'deploom_mcp/_core/workspace_noise.py'
+adding 'deploom_mcp/_core/workspace_npm_lock_delta.py'
+adding 'deploom_mcp/_core/workspace_npm_obligations.py'
+adding 'deploom_mcp/_core/workspace_npm_preflight.py'
+adding 'deploom_mcp/_core/workspace_npm_transitive_override.py'
+adding 'deploom_mcp/_core/workspace_peer_model.py'
+adding 'deploom_mcp/_core/workspace_registry_metadata.py'
+adding 'deploom_mcp/_core/yarn_berry.py'
+adding 'deploom_mcp/_core/document_locales/en.json'
+adding 'deploom_mcp/_core/document_locales/ru.json'
+adding 'deploom_mcp/resources/release-manifest.json'
+adding 'deploom_mcp/resources/upgrade-blueprint.schema.json'
+adding 'deploom_mcp/resources/workspace-upgrade-blueprint.schema.json'
+adding 'deploom_mcp/resources/scripts/check_skill.py'
+adding 'deploom_mcp/resources/scripts/install_skill.py'
+adding 'deploom_mcp/resources/scripts/skill_integrity.py'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/SKILL.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/contract.json'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/examples/blocked-upgrade.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/examples/plan-only.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/examples/yellow-exclude-react.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/blueprint-contract.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/evidence-report.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/execution-policy.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/goal-and-migration-evidence.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/knowledge-inspection.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/npm-workspaces.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/preflight.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/references/verification-policy.md'
+adding 'deploom_mcp/resources/skills/deploom-upgrade/scripts/validate_evidence.py'
+adding 'deploom_mcp/resources/typescript/LICENSE.txt'
+adding 'deploom_mcp/resources/typescript/ThirdPartyNoticeText.txt'
+adding 'deploom_mcp/resources/typescript/package.json'
+adding 'deploom_mcp/resources/typescript/lib/typescript.js'
+adding 'deploom_mcp-0.2.36.dist-info/licenses/LICENSE'
+adding 'deploom_mcp-0.2.36.dist-info/METADATA'
+adding 'deploom_mcp-0.2.36.dist-info/WHEEL'
+adding 'deploom_mcp-0.2.36.dist-info/entry_points.txt'
+adding 'deploom_mcp-0.2.36.dist-info/top_level.txt'
+adding 'deploom_mcp-0.2.36.dist-info/RECORD'
+removing build/bdist.linux-x86_64/wheel
+Successfully built deploom_mcp-0.2.36.tar.gz and deploom_mcp-0.2.36-py3-none-any.whl

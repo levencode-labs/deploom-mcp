@@ -1,0 +1,37 @@
+{
+  "assets": {
+    "deploom_mcp-0.2.36-py3-none-any.whl": {
+      "bytes": 3323012,
+      "sha256": "28f1459869a32c5d44c9683fda61db8bc66d9112b2f0bd75340f7f522a69be47"
+    },
+    "deploom_mcp-0.2.36.tar.gz": {
+      "bytes": 3445638,
+      "sha256": "9f231f45b120b9fa19fcaab1f508c5c721e8526228dd82fd596660c35a09b2ed"
+    }
+  },
+  "coreInventorySha256": "bbfc53fc9ae76486c574d8a4d359cb31777be285e4fadb30696ce1fd410088f8",
+  "coreRevision": "d9f6e149994c9587fe4c375d9e801008bf93e69d",
+  "diagnostics": "READY",
+  "mcp": "0.2.36",
+  "python": "3.13.5",
+  "result": "PASS",
+  "scope": "LOCAL_CANDIDATE_READBACK",
+  "skill": {
+    "bundleSha256": "8d83db8e60c7cb84f4d9a9be4d57054d6383886cfb3aa886fc9eb457435c405c",
+    "contractVersion": "2.0.34",
+    "loadedByClient": "NOT_OBSERVED",
+    "manifestSha256": "37d24dc808f8be55f177226f793f1039d35b10009feab23aa1b07719d28e39b8",
+    "status": "MATCHES_RELEASE_INVENTORY",
+    "verifiedFiles": 13
+  },
+  "sourceIdentity": {
+    "archiveSha256": "28f1459869a32c5d44c9683fda61db8bc66d9112b2f0bd75340f7f522a69be47",
+    "assurance": "OBSERVED_CONTENT_AND_INSTALLER_METADATA",
+    "manifestSha256": "60c1eeafe442d93a90e9b8e698ae954e17fe135c997e3baa222aa6132dee7a08",
+    "publication": "NOT_CHECKED",
+    "revision": null
+  },
+  "verifiedCoreFiles": 164,
+  "verifiedInstalledSkillFilesIncludingManifest": 14,
+  "verifiedPackageFiles": 319
+}

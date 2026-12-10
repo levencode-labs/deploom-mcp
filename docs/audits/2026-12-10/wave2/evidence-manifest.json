@@ -1,0 +1,61 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 5434,
+      "sha256": "a963defda946cd77f73ef4d8eff9c152ba0996a3fac17a04615b0a992ec3e9f2"
+    },
+    "build.lock": {
+      "bytes": 480,
+      "sha256": "7cf8b5b394d49276c0874ed593cd37204065fdab9aab0142b1b23a9188cc759f"
+    },
+    "build.txt": {
+      "bytes": 107159,
+      "sha256": "600084b5673e60ad8c1e7339d167baf320b7058788173e1af99e90fe560a8eb2"
+    },
+    "focused-tests.txt": {
+      "bytes": 52057,
+      "sha256": "a9132fecc698ad4384c6b100b3f97f6ab7bba156969be71f5043924b3941d3e1"
+    },
+    "local-verification.txt": {
+      "bytes": 9184,
+      "sha256": "86d9610c1be996f62ec2f53a090270adff21784e3bc7a53f9b26f400101553cb"
+    },
+    "manager-regression.txt": {
+      "bytes": 4911,
+      "sha256": "d9d621dca30d0850a022e87fea2781bab7a340cba14e392318614254488bdfab"
+    },
+    "modules": {
+      "bytes": 728,
+      "sha256": "aca973e77daa380bc7a74e27189c9f5313e872b96c8a2ba0c03028013678e348"
+    },
+    "publisher-review.txt": {
+      "bytes": 9340,
+      "sha256": "efe2369d70848d5245113e9abc607d097b0e91ff8adf1de5e7683d23d788eb0c"
+    },
+    "readback.py": {
+      "bytes": 5377,
+      "sha256": "f24fc7c945209eec81c19c757d4c822072d56b51fb82740397a608f63bc5046e"
+    },
+    "release-readback.json": {
+      "bytes": 1378,
+      "sha256": "deb63ffce340005d8d7e1952a001258434bd4b8684d731a186254eb48f935890"
+    },
+    "requirements.posix.lock": {
+      "bytes": 6167,
+      "sha256": "a3328b46b8d7549479ee1f02f4e3761cb0d23309d09b8fb5f7331a1efa88c75e"
+    },
+    "timeout-regression.txt": {
+      "bytes": 3865,
+      "sha256": "7e03913ac32de940d9e4728d36998e2febc5f0c6364535ed7ff886dce3e806a0"
+    },
+    "user-path.json": {
+      "bytes": 43490,
+      "sha256": "4807448b5bfad71692cf1743173208ca224f195f1d985f829aad533de4e41d53"
+    },
+    "wheel-smoke-failures.txt": {
+      "bytes": 7129,
+      "sha256": "ea06fa3e7d8c0fba0232eeb08598eececaa156b97a6b6de6cdfa904f991b73ad"
+    }
+  },
+  "scope": "LOCAL_CANDIDATE_ONLY"
+}
