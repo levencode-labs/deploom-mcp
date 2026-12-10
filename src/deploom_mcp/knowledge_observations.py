@@ -27,7 +27,13 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
 
     try:
         manifest = read("package.json", 2 * 1024 * 1024)
-        result["workspaceMode"] = "WORKSPACE" if "workspaces" in manifest else "STANDALONE"
+        workspace_kind = observation.get("workspaceKind")
+        if workspace_kind in {"NPM_WORKSPACES", "OTHER_WORKSPACES"}:
+            result["workspaceMode"] = "WORKSPACE"
+        elif workspace_kind == "STANDALONE" and observation.get("manager") != "pnpm":
+            result["workspaceMode"] = "STANDALONE"
+        else:
+            result.pop("workspaceMode", None)
         declared = manifest.get("packageManager", "")
         match = re.fullmatch(r"(?:npm|pnpm|yarn)@(\d+\.\d+\.\d+)(?:\+sha(?:224|256|512)\.[a-f0-9]+)?", declared)
         if match and declared.split("@", 1)[0] == result.get("manager"):

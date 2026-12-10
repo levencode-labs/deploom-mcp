@@ -221,12 +221,18 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         for row in parsed['observations']:
             row['beforeSha256'] = hashes[row['path']]
         coverage.update({name: parsed[name] for name in _PARSER_COUNTS})
-        incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached',*_PARSER_COUNTS])
+        # Alias configuration affects package attribution, not proof that the
+        # literal config key itself exists. Consumers apply that scope guard.
+        incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached',
+                                           *[name for name in _PARSER_COUNTS if name != 'unresolvedAliases']])
         result.update(status='UNKNOWN' if incomplete else ('OBSERVED_SYNTAX_ONLY' if parsed['observations'] else 'NOT_OBSERVED_SCOPED'),
             reason='PARTIAL_OR_DYNAMIC_SCOPE' if incomplete else 'DECLARED_JS_TS_SYNTAX_SCOPE_ONLY',sourceIdentity=source_identity,
             localCoverage=coverage,observations=parsed['observations'],fileManifestDigest=digest(encoded(identities)),
             parser={'name':'typescript','version':_PARSER_VERSION,'sha256':expected,'helperSha256':helper_digest},parserReportedCpuSeconds=parsed.get('parserReportedCpuSeconds'),
             nodeVersion=parsed.get('nodeVersion'),
+            configSelectors={package: sorted({key for _, name, selectors in config_keys or ()
+                                             if name == package for key in selectors})
+                             for package in packages},
             absenceClaimScope='INSPECTED_JS_TS_FILES_ONLY_NOT_RUNTIME_OR_WHOLE_PROJECT')
         return result
     except ProcessRunnerError as error:

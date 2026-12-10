@@ -308,6 +308,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         typed_recipes = localize_recipes(
             (package, str(before), str(after)), rows, omitted, coverage["status"], related_rows,
             {owner: recipe_peers.get((package, before, after, owner)) for owner in declarations}, patch_inputs,
+            aliases_unresolved=bool((coverage.get("localCoverage") or {}).get("unresolvedAliases")),
         )
         changes = _signals(rows, before, after, package)
         render_symbols = {"render", "hydrate", "unmountComponentAtNode"}

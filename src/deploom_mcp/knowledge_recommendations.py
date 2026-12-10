@@ -22,7 +22,7 @@ def recommendation_identity(record):
             "package": record["package"], "kind": record["kind"],
             "verifiedTransitions": sorted(record["verifiedTransitions"], key=lambda item: (item["from"], item["to"])),
             "packageManagers": sorted(record["packageManagers"]),
-            "conditions": sorted(record["conditions"]),
+            "conditions": list(record["conditions"]) if "applicability" in record else sorted(record["conditions"]),
             "actions": record["actions"], "verification": record["verification"]}
 
 
@@ -53,6 +53,7 @@ def project_observation(project_path):
     return {"status": "OBSERVED", "manager": "yarn" if observed["manager"].startswith("yarn-") else observed["manager"],
             "managerMode": observed["manager"],
             "inputDigest": observed["inputDigest"],
+            "workspaceKind": observed["workspaceKind"],
             "continuity": observed["sourceContinuity"]}
 
 

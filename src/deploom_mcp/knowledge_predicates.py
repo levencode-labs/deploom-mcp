@@ -120,6 +120,9 @@ def evaluate(predicate, observation, package):
         return result
     if kind in {"IMPORT_EXPORT", "API_USAGE", "MODULE_LOADING", "CONFIG_USAGE"}:
         syntax = observation.get("syntax", {})
+        if kind != "CONFIG_USAGE" and observation.get("unresolvedAliases"):
+            return finish("UNKNOWN", "PROJECT_ALIAS_RESOLUTION_UNESTABLISHED", (),
+                          "Resolve tsconfig paths/baseUrl/extends before attributing these lexical specifiers to a package.")
         relevant = [row for row in syntax.get("observations", []) if row.get("package") ==
                     predicate.get("package", package) and not row.get("typeOnly")]
         matches = []
@@ -136,7 +139,16 @@ def evaluate(predicate, observation, package):
             if matched:
                 matches.append({key: row[key] for key in ("path", "line", "column", "workspace", "beforeSha256", "form", "key") if key in row})
         complete = (syntax.get("status") in {"OBSERVED_SYNTAX_ONLY", "NOT_OBSERVED_SCOPED"}
-                    and not observation.get("unresolvedAliases") and not syntax.get("omittedPatterns"))
+                    and not syntax.get("omittedPatterns"))
+        if kind == "CONFIG_USAGE" and not matches:
+            scanned_keys = syntax.get("configSelectors", {}).get(predicate["package"], [])
+            if predicate["key"] not in scanned_keys:
+                return finish("UNKNOWN", "CONFIG_SELECTOR_NOT_INSPECTED", (),
+                              "Repeat pinned knowledge inspection with this card's requested configuration selector.")
+            if "value" in predicate and any(row.get("key") == predicate["key"]
+                    and row.get("value") in (None, "UNCONFIRMED") for row in relevant):
+                return finish("UNKNOWN", "CONFIG_LITERAL_VALUE_UNOBSERVED", (),
+                              "Inspect the effective literal value of this configuration key.")
         if kind == "CONFIG_USAGE" and not complete:
             return finish("UNKNOWN", "DYNAMIC_OR_INCOMPLETE_CONFIG", matches,
                           "Resolve inherited, computed or dynamic configuration and run the owning configuration check.")

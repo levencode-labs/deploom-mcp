@@ -28,7 +28,8 @@ def predicate(kind, **fields):
 
 def syntax(rows=(), status="OBSERVED_SYNTAX_ONLY"):
     return {"status": status, "reason": "DECLARED_JS_TS_SYNTAX_SCOPE_ONLY",
-            "observations": list(rows), "localCoverage": {"scanned": 1}, "nodeVersion": "24.22.3"}
+            "observations": list(rows), "localCoverage": {"scanned": 1}, "nodeVersion": "24.22.3",
+            "configSelectors": {"typescript": ["compilerOptions.baseUrl"]}}
 
 
 def observation(**fields):
@@ -81,6 +82,37 @@ class PredicateMatrixTests(unittest.TestCase):
                         observation(syntax={**syntax([]), "localCoverage": {"scanned": 0}}),
                         observation(syntax=syntax([], "UNKNOWN"))):
             self.assertEqual("UNKNOWN", predicates.evaluate(rule, context, "react-dom")["status"])
+
+    def test_aliases_cannot_confirm_even_a_lexical_match(self):
+        row = {"package": "react-dom", "form": "MODULE_IMPORT", "specifier": "react-dom", "path": "main.ts"}
+        rule = predicate("IMPORT_EXPORT", forms=["MODULE_IMPORT"], specifiers=["react-dom"])
+        result = predicates.evaluate(rule, observation(syntax=syntax([row]), unresolvedAliases=True), "react-dom")
+        self.assertEqual("UNKNOWN", result["status"])
+        self.assertEqual("PROJECT_ALIAS_RESOLUTION_UNESTABLISHED", result["reason"])
+
+    def test_unscanned_config_selector_is_unknown_in_reused_plan_ast(self):
+        rule = predicate("CONFIG_USAGE", package="typescript", key="compilerOptions.rootDir", shape="DIRECT_OBJECT")
+        result = predicates.evaluate(rule, observation(syntax=syntax([])), "typescript")
+        self.assertEqual("UNKNOWN", result["status"])
+        self.assertEqual("CONFIG_SELECTOR_NOT_INSPECTED", result["reason"])
+
+    def test_literal_alias_configuration_key_remains_observable(self):
+        row = {"package": "typescript", "form": "CONFIG_KEY", "key": "compilerOptions.baseUrl",
+               "configShape": "DIRECT_OBJECT", "path": "tsconfig.json"}
+        rule = predicate("CONFIG_USAGE", package="typescript", key="compilerOptions.baseUrl", shape="DIRECT_OBJECT")
+        observed = observation(syntax=syntax([row]), unresolvedAliases=True)
+        self.assertEqual("APPLICABLE", predicates.evaluate(rule, observed, "typescript")["status"])
+
+    def test_unobserved_pnpm_workspace_mode_cannot_be_inferred_from_package_json(self):
+        from deploom_mcp.knowledge_observations import enrich
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            (project / "package.json").write_text('{"name":"pnpm-example","packageManager":"pnpm@10.0.0"}')
+            (project / "pnpm-workspace.yaml").write_text("packages:\n  - packages/*\n")
+            base = observation(manager="pnpm", managerMode="pnpm", workspaceKind="STANDALONE")
+            rule = predicate("WORKSPACE", mode="STANDALONE")
+            observed = enrich(base, str(project), [rule])
+            self.assertEqual("UNKNOWN", predicates.evaluate(rule, observed, "react-dom")["status"])
 
     def test_closed_schema_rejects_code_unknown_kinds_and_unmapped_indexes(self):
         good = predicate("WORKSPACE", mode="WORKSPACE")
@@ -173,6 +205,12 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         pin = response["results"][0]["evidenceRequest"]
         details = evidence.lookup_evidence(self.fx.root, **pin, project_path=str(self.project))
         self.assertEqual([card["applicability"] for card in cards], [card["applicability"] for card in details["knowledge"]])
+
+    def test_typed_condition_indices_preserve_narrative_order_in_identity(self):
+        self.record["conditions"] = ["Requires a workspace", "Requires a standalone project"]
+        second = copy.deepcopy(self.record)
+        second["conditions"].reverse()
+        self.assertNotEqual(recommendation_id(self.record), recommendation_id(second))
 
     def test_real_plan_preserves_predicate_result_and_explicit_missing_browser(self):
         self.record["applicability"]["predicates"] = [predicate("BROWSER", engines=["firefox"])]
