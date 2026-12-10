@@ -9,6 +9,7 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlunsplit
 
 from deploom_mcp import cache_status, installed_diagnostics as installed, public_cache
 from deploom_mcp import refresh_history, source_diagnostics as diagnostics, shared_records_v2 as v2
@@ -199,19 +200,21 @@ class TransportObservationTests(unittest.TestCase):
         self.assertNotIn('failure', conditional)
 
     def test_mechanism_comes_from_types_and_never_raw_error_strings(self):
+        def fixture_url(host, path, query):
+            return urlunsplit(('https', 'synthetic:canary@' + host, path, query, ''))
         self.assertEqual(diagnostics.failure(URLError(socket.gaierror() ))['mechanism'], 'DNS_FAILURE')
         self.assertEqual(diagnostics.failure(URLError('DNS_FAILURE credential-canary'))['mechanism'], 'UNCLASSIFIED')
         self.assertEqual(diagnostics.failure(ValueError('TLS_FAILURE'))['category'], 'UNCLASSIFIED')
         with diagnostics.capture() as report:
             for number in range(12):
-                diagnostics.observe('https://user:canary@example.invalid/private?token=hidden', http_status=200)
+                diagnostics.observe(fixture_url('example.invalid', '/private', 'token=hidden'), http_status=200)
             diagnostics.record_failure(HTTPError('https://example.invalid/?secret', 503, 'credential-canary', {}, None))
         projected = diagnostics.projection(report)
         self.assertEqual(len(projected['events']), diagnostics.MAX_EVENTS)
         self.assertTrue(projected['truncated'])
         self.assertEqual(projected['failure']['httpStatus'], 503)
         self.assertNotIn('canary', json.dumps(projected))
-        self.assertEqual(diagnostics.resource_fingerprint('https://a:b@host.invalid/x?q=1'),
+        self.assertEqual(diagnostics.resource_fingerprint(fixture_url('host.invalid', '/x', 'q=1')),
                          diagnostics.resource_fingerprint('https://host.invalid/x?q=2'))
 
     def test_partial_refresh_preserves_each_source_and_safe_history(self):
