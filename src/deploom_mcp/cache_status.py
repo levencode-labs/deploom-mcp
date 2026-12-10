@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 
-from . import knowledge_freshness, public_cache, shared_records, shared_records_v2, shared_records_v3
+from . import knowledge_freshness, public_cache, shared_records, shared_records_v2, shared_records_v3, shared_records_v4
 
 
 def unknown(reason):
@@ -32,7 +32,8 @@ def osv_status(root):
                    "publishedAt": datetime.fromtimestamp(manifest["published"], timezone.utc).isoformat(),
                    "expiresAt": datetime.fromtimestamp(manifest["expires"], timezone.utc).isoformat(),
                    "integrity": "VERIFIED_LOCAL_DIGEST", "signatureVerified": None,
-                   "signatureStatus": "NOT_PROVIDED_BY_OSV_FORMAT"}
+                   "signatureStatus": "NOT_PROVIDED_BY_OSV_FORMAT",
+                   "completeness": "COMPLETE", "records": manifest["rows"]}
         try:
             public_cache.manifest_fields(manifest, manifest["tag"], {})
         except public_cache.CacheRefreshError as exc:
@@ -58,11 +59,12 @@ def _stable_file(path):
     return shared_records_v2._stable_file(path)
 
 
-def knowledge_status(root, *, legacy=False, scoped=False):
-    module = shared_records if legacy else shared_records_v3 if scoped else shared_records_v2
+def knowledge_status(root, *, legacy=False, scoped=False, typed=False):
+    module = shared_records if legacy else shared_records_v4 if typed else shared_records_v3 if scoped else shared_records_v2
     path = root / (module.DATABASE if legacy else module.DB)
     if not path.is_file():
         return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
+    details = {}
     try:
         with shared_records_v2.stable_read(path, _stable_file), closing(_connect(path)) as db:
             if legacy:
@@ -74,7 +76,10 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                 try:
                     row = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
                     edition = module.verified_index(row[0], row[1]) if row else None
-                except module.ERRORS:
+                except module.ERRORS as exc:
+                    if isinstance(exc, InvalidSignature):
+                        details["signatureVerified"] = False
+                        details["indexFailure"] = "KNOWLEDGE_SIGNATURE_INVALID"
                     shared_records_v2.refuse_retained_lifetime(db, schema=module.SCHEMA)
                     raise
                 if not row:
@@ -89,47 +94,83 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                        "publicationFreshness": "NOT_CHECKED"}
             if legacy:
                 details["records"] = sum(len(edition[k]) for k in module.KINDS)
+                details["completeness"] = "COMPLETE"
             else:
                 details["sourceSha256"] = edition["sourceSha256"]
+                details["expectedRecords"] = edition["recordCount"]
+                details["completeness"] = "NOT_CHECKED"
+                window = None
                 try:
                     window = module.read_freshness(db, edition, row[0])
-                    ids = set()
+                    details.update(window)
+                    if details["freshness"] == "FRESH":
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                except knowledge_freshness.FreshnessError as exc:
+                    details.update(status="UNKNOWN", **exc.details())
+                    window = exc.details()
+                    if exc.statement is not None:
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                # Expiry does not assert missing bytes, and complete bytes do
+                # not extend the signed window. Inspect these axes separately.
+                ids, packages, managers, levels = set(), set(), set(), {}
+                try:
                     for bucket, descriptors in edition["buckets"].items():
                         for desc in descriptors:
                             for record in module.read_shard(db, desc, bucket, window):
                                 if record["id"] in ids:
                                     raise ValueError("Duplicate record")
                                 ids.add(record["id"])
-                    count = len(ids)
-                    if count != edition["recordCount"]:
+                                packages.add(record["package"])
+                                managers.update(record["packageManagers"])
+                                level = record.get("evidenceScope", {}).get("level", "NOT_DECLARED")
+                                levels[level] = levels.get(level, 0) + 1
+                    if len(ids) != edition["recordCount"]:
                         raise ValueError("Incomplete signed edition")
-                    details["records"] = count
-                    details.update(module.read_freshness(db, edition, row[0]))
-                    if details["freshness"] == "FRESH":
-                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
-                except knowledge_freshness.FreshnessError as exc:
-                    details.update(status="UNKNOWN", **exc.details())
-                    if exc.statement is not None:
-                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                    details.update(records=len(ids), completeness="COMPLETE",
+                                   coverage={"packages": len(packages), "declaredManagers": sorted(managers),
+                                             "evidenceLevels": levels, "recipientVerification": "REQUIRED",
+                                             "nativePlatformCoverage": "NOT_INFERRED",
+                                             "browserCoverage": "NOT_INFERRED"})
+                except (*module.ERRORS, TypeError, KeyError) as exc:
+                    details.update(status="UNKNOWN", completeness="INCOMPLETE")
+                    if isinstance(exc, knowledge_freshness.FreshnessError):
+                        # Keep a previously observed expiry, not a synthetic
+                        # FRESH value attached to an unavailable shard.
+                        details["reason"] = exc.reason
+                    else:
+                        details["reason"] = "KNOWLEDGE_INTEGRITY_INVALID"
             return details
     except knowledge_freshness.FreshnessError as exc:
-        return {**unknown(exc.reason), **exc.details()}
+        return {**details, **unknown(exc.reason), **exc.details(), "completeness": "NOT_CHECKED",
+                "publicationFreshness": "VERIFIED_RETAINED_WINDOW" if exc.statement is not None else "NOT_VERIFIED"}
     except InvalidSignature:
-        return {**unknown("KNOWLEDGE_SIGNATURE_INVALID"), "signatureVerified": False}
+        return {**details, **unknown("KNOWLEDGE_SIGNATURE_INVALID"), "signatureVerified": False}
     except (*module.ERRORS, TypeError, KeyError, OverflowError):
-        return unknown("KNOWLEDGE_INTEGRITY_INVALID")
+        return {**details, **unknown("KNOWLEDGE_INTEGRITY_INVALID")}
+
+
+def preferred_knowledge_schema(sources):
+    # A retained authenticated publication window also governs failure. Do not
+    # report an older timeless edition as selected after expiry or corruption.
+    order = tuple(n for n in (4, 3, 2) if f"knowledgeV{n}" in sources)
+    for schema in order:
+        if knowledge_freshness.is_bound(sources[f"knowledgeV{schema}"]):
+            return schema
+    return next((n for n in order if sources[f"knowledgeV{n}"]["status"] == "READY"), 2)
+
+
+def knowledge_sources(records_root):
+    root = Path(records_root)
+    active = shared_records_v4.explicit_refresh_enabled(root)
+    typed = (knowledge_status(root, typed=True) if active else
+             {"status": "NOT_CONFIGURED", "reason": "TYPED_READER_NOT_ACTIVATED", "optional": True})
+    return {"knowledgeV4": typed, "knowledgeV3": knowledge_status(root, scoped=True),
+            "knowledgeV2": knowledge_status(root), "knowledgeV1": knowledge_status(root, legacy=True)}
 
 
 def status_all(osv_root, records_root):
-    sources = {"osv": osv_status(Path(osv_root)),
-               "knowledgeV3": knowledge_status(Path(records_root), scoped=True),
-               "knowledgeV2": knowledge_status(Path(records_root)),
-               "knowledgeV1": knowledge_status(Path(records_root), legacy=True)}
-    # v1 is a compatibility fallback; prefer v3 while retaining usable v2.
-    scoped = sources["knowledgeV3"]
-    schema = 3 if (knowledge_freshness.is_bound(scoped)
-                   or scoped["status"] == "READY"
-                   and not knowledge_freshness.is_bound(sources["knowledgeV2"])) else 2
+    sources = {"osv": osv_status(Path(osv_root)), **knowledge_sources(records_root)}
+    schema = preferred_knowledge_schema(sources)
     required = (sources["osv"], sources["knowledgeV" + str(schema)])
     ready = sum(row["status"] == "READY" for row in required)
     return {"schemaVersion": 1, "status": "READY" if ready == 2 else "PARTIAL" if ready else "UNKNOWN",

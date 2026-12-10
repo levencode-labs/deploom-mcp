@@ -1,0 +1,8 @@
+Run 48504956191, head 6f84378db4f350732b05fa1603ec5cc4d95801c3
+Linux py3.12 job 149008383090, py3.13 149008382927, py3.14 149008383000
+Original failure excerpt from 149008383090:
+PUBLIC SANITIZATION FAILED
+2026-12-10T08:39:13.5057019Z  - url-credentials: tests/test_source_diagnostics.py
+2026-12-10T08:39:13.5142017Z ##[error]Process completed with exit code 1.
+The test contained a literal dummy URL with synthetic userinfo. Construct the synthetic URL using urllib.parse instead; retain the actual redaction assertion and the original public sanitization gate.
+Local rerun: Public sanitization OK: no known private identifiers/secrets; reviewed binaries unchanged.

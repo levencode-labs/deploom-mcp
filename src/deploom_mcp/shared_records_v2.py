@@ -19,10 +19,14 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import knowledge_freshness as freshness
+from . import knowledge_contract_v2 as record_contract
+from . import record_contract as json_contract
+from . import verified_object_cache as verified_cache
 from .host_evidence_policy import mirror_knowledge_only
 from .knowledge_contract_v2 import PKG, VERSION, validate_record, query_match, projection
 from .public_cache import get
 from .record_contract import parse
+from .source_diagnostics import record_failure
 
 BASE = "https://levencode-labs.github.io/deploom-npm/v2/"
 DOMAIN = b"DepLoom public migration records v2\x00"
@@ -47,6 +51,11 @@ def verified_index(raw, signature, *, domain=DOMAIN, schema=SCHEMA):
             or not isinstance(signature, bytes) or len(signature) != 64):
         raise ValueError("Invalid v2 signed index size")
     pin = bytes.fromhex(public_key_file.read_text(encoding="ascii").strip())
+    key = ("index", raw, signature, pin, domain, schema, INDEX_LIMIT, SHARD_LIMIT, TOTAL_LIMIT,
+           MAX_SHARDS, json_contract.LIMIT)
+    cached = verified_cache.get(key)
+    if cached is not None:
+        return cached
     Ed25519PublicKey.from_public_bytes(pin).verify(signature, domain + hashlib.sha256(raw).digest())
     data = parse(raw)
     if (not isinstance(data, dict)
@@ -78,20 +87,28 @@ def verified_index(raw, signature, *, domain=DOMAIN, schema=SCHEMA):
                 raise ValueError("Knowledge edition exceeds limits")
     if count != data["recordCount"]:
         raise ValueError("Knowledge record-count mismatch")
-    return data
+    return verified_cache.remember(key, len(raw) + len(signature) + len(pin), data)
 
 
-def verified_shard(raw, desc, bucket, *, require_scope=False):
-    if not isinstance(raw, bytes) or len(raw) != desc["bytes"] or digest(raw) != desc["sha256"]:
+def verified_shard(raw, desc, bucket, *, require_scope=False, typed=False):
+    if not isinstance(raw, bytes) or len(raw) > SHARD_LIMIT or len(raw) != desc["bytes"] or digest(raw) != desc["sha256"]:
         raise ValueError("Knowledge shard integrity mismatch")
+    key = ("shard", raw, tuple(sorted(desc.items())), bucket, require_scope, typed,
+           SHARD_LIMIT, json_contract.LIMIT, record_contract.MAX_RECORD_BYTES)
+    cached = verified_cache.get(key)
+    if cached is not None:
+        return cached
     data = parse(raw)
     if (not isinstance(data, dict) or set(data) != {"schema", "records"}
-            or type(data["schema"]) is not int or data["schema"] != 2
+            or type(data["schema"]) is not int or data["schema"] != (3 if typed else 2)
             or not isinstance(data["records"], list) or len(data["records"]) != desc["records"]):
         raise ValueError("Invalid knowledge shard schema")
     seen = set()
+    validator = validate_record
+    if typed:
+        from .knowledge_contract_v3 import validate_record as validator
     for record in data["records"]:
-        validate_record(record)
+        validator(record)
         if require_scope and "evidenceScope" not in record:
             raise ValueError("Scoped knowledge requires explicit evidence scope")
         if hashlib.sha256(record["package"].encode("ascii")).hexdigest()[:2] != bucket:
@@ -99,15 +116,15 @@ def verified_shard(raw, desc, bucket, *, require_scope=False):
         if record["id"] in seen:
             raise ValueError("Duplicate knowledge IDs within shard")
         seen.add(record["id"])
-    return data["records"]
+    return verified_cache.remember(key, len(raw), data["records"])
 
 
-def read_shard(db, desc, bucket, window, *, require_scope=False):
+def read_shard(db, desc, bucket, window, *, require_scope=False, typed=False):
     try:
         row = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
         if row is None:
             raise ValueError("Missing signed knowledge shard")
-        return verified_shard(row[0], desc, bucket, require_scope=require_scope)
+        return verified_shard(row[0], desc, bucket, require_scope=require_scope, typed=typed)
     except ERRORS as exc:
         if freshness.is_bound(window):
             raise freshness.FreshnessError(
@@ -265,7 +282,8 @@ def _prepare_shards(db, index, read, *, parallel):
                                 (desc["path"], desc["bytes"])).fetchone()
             if cached is not None:
                 try:
-                    records = verified_shard(cached[0], desc, bucket, require_scope=index["schema"] == 3)
+                    records = verified_shard(cached[0], desc, bucket, require_scope=index["schema"] >= 3,
+                                             typed=index["schema"] == 4)
                 except ERRORS:
                     pass
                 else:
@@ -276,7 +294,8 @@ def _prepare_shards(db, index, read, *, parallel):
     def download(entry):
         bucket, desc = entry
         payload = read(desc["path"], desc["bytes"])
-        return desc, payload, verified_shard(payload, desc, bucket, require_scope=index["schema"] == 3)
+        return desc, payload, verified_shard(payload, desc, bucket, require_scope=index["schema"] >= 3,
+                                            typed=index["schema"] == 4)
 
     if not parallel or len(missing) <= 1:
         for entry in missing:
@@ -366,7 +385,8 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA, p
             freshness.current(statement, time.time())
             db.commit()
             return True
-    except ERRORS:
+    except ERRORS as exc:
+        record_failure(exc)
         return False
 
 
@@ -392,7 +412,7 @@ def lookup(root, package, from_version, to_version, *, manager="npm", database=D
                       "snapshotSource": "verified-pages", "snapshotSchema": schema,
                       "knowledge": [], "observations": [], "recipes": []}
             for desc in index["buckets"].get(bucket, []):
-                for record in read_shard(db, desc, bucket, window, require_scope=schema == 3):
+                for record in read_shard(db, desc, bucket, window, require_scope=schema >= 3, typed=schema == 4):
                     strength = query_match(record, package, from_version, to_version, manager)
                     if strength:
                         result["knowledge"].append(projection(record, strength))

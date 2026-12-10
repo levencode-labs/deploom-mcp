@@ -39,7 +39,9 @@ def references_for(record):
     entry = catalog["records"].get(record["id"])
     if entry is None:
         return None
-    raw_record = {key: value for key, value in record.items() if key != "evidenceScope"}
+    raw_record = {key: value for key, value in record.items() if key not in {"evidenceScope", "applicability"}}
+    if record.get("schema") == 3:
+        raw_record["schema"] = 2
     raw = (json.dumps(raw_record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode()
     if (hashlib.sha256(raw).hexdigest() != entry["recordSha256"]
             or record["evidence"]["source"] != entry["source"]

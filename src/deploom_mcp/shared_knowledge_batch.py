@@ -18,6 +18,8 @@ from . import knowledge_freshness
 from . import private_knowledge_snapshot as private
 from . import shared_records_v2 as signed
 from . import shared_records_v3 as scoped
+from . import shared_records_v4 as typed
+from .knowledge_observations import enrich, public_observation
 from .knowledge_contract_v2 import MANAGERS, PKG, SOURCE, VERSION, projection, query_match
 from .knowledge_recommendations import EVIDENCE_ORDER, MATCH_ORDER, applicability, project_observation, rank, recommendation_id
 
@@ -94,7 +96,11 @@ def _summary(card):
         "relatedRecordCount": card["relatedRecordCount"],
         "applicability": {"status": applicability["status"],
                           "contradictedConditions": applicability["contradictedConditions"],
-                          "unknownConditionCount": len(applicability["unknownConditions"])},
+                          "unknownConditionCount": len(applicability["unknownConditions"]),
+                          **({"unknownReasons": sorted({row.get("reason", "UNSTRUCTURED_CONDITION")
+                                                        for row in applicability["unknownConditions"]}),
+                              "nextProjectCheck": applicability.get("nextProjectCheck")}
+                             if applicability.get("predicateResults") else {})},
     }
 
 
@@ -166,7 +172,7 @@ def compact_tool_payload(response, fits):
               "snapshotRevision", "snapshotSha256", "sourceSha256", "queryCount", "requiresProjectVerification",
               "projectObservation", "reason", "freshness", "issuedAt", "expiresAt") if key in response}
     result.update(results=[], evidenceTool="get_shared_migration_evidence", detailLevel="summary")
-    condition_sets = []
+    condition_sets, unknown_sets = [], []
     for row in response["results"]:
         item = {key: row[key] for key in (*sorted(REQUIRED), "index", "status", "matchingCount", "duplicateOf",
                 "snapshotSource", "snapshotSchema", "snapshotSha256") if key in row}
@@ -178,6 +184,18 @@ def compact_tool_payload(response, fits):
         for card in row["knowledge"][:1]:
             applicability = card["applicability"]
             observed = {"status": applicability["status"]}
+            unknown = None
+            if applicability.get("predicateResults") and applicability.get("unknownConditions"):
+                unknown = {"reasons": sorted({item.get("reason", "UNSTRUCTURED_CONDITION")
+                                               for item in applicability["unknownConditions"]}),
+                           "nextProjectCheck": applicability.get("nextProjectCheck")}
+            elif applicability.get("unknownReasons"):
+                unknown = {"reasons": applicability["unknownReasons"],
+                           "nextProjectCheck": applicability.get("nextProjectCheck")}
+            if unknown:
+                if unknown not in unknown_sets:
+                    unknown_sets.append(unknown)
+                observed["unknownSet"] = unknown_sets.index(unknown)
             conditions = applicability["contradictedConditions"]
             if conditions:
                 if conditions not in condition_sets:
@@ -191,6 +209,8 @@ def compact_tool_payload(response, fits):
         result["results"].append(item)
     if condition_sets:
         result["contradictedConditions"] = condition_sets
+    if unknown_sets:
+        result["unknownConditions"] = unknown_sets
     result["truncation"] = {"truncated": True, "maxBytes": MAX_BATCH_BYTES,
                             "omittedRecommendations": sum(row["omittedCount"] for row in result["results"])}
     if not fits(result):
@@ -293,7 +313,7 @@ def _attach_private(response, observation):
                       {"schema": 2, "revision": None, "sha256": digest}, observation)
 
 
-def lookup_batch(root, requests, *, project_path=None):
+def lookup_batch(root, requests, *, project_path=None, _observed_syntax=None, _selected_packages=None):
     """Read the configured signed editions once per batch."""
     try:
         requests = _validate(requests)
@@ -306,21 +326,23 @@ def lookup_batch(root, requests, *, project_path=None):
     # Offline/local-only mode does NOT disable trusted already-downloaded data.
     # It only prohibits refresh; this reader performs no network calls.
     observation = project_observation(project_path)
+    observation.update(_projectPath=project_path, _observedSyntax=_observed_syntax, _selectedPackages=_selected_packages)
     response = (_lookup_public(Path(root), requests, observation) if root is not None
                 else _status_only(requests, "snapshot-unavailable"))
     _attach_private(response, observation)
-    response["projectObservation"] = observation
+    response["projectObservation"] = public_observation(observation)
     return _bounded(response)
 
 
 def _lookup_public(root, requests, observation=None):
-    scoped_result = _lookup_edition(root, requests, scoped, observation)
-    if knowledge_freshness.is_bound(scoped_result):
-        return scoped_result
-    signed_result = _lookup_edition(root, requests, signed, observation)
-    if scoped_result["status"] == "ready" and not knowledge_freshness.is_bound(signed_result):
-        return scoped_result
-    return signed_result
+    preferred = None
+    for reader in (typed, scoped, signed):
+        candidate = _lookup_edition(root, requests, reader, observation)
+        if knowledge_freshness.is_bound(candidate):
+            return candidate
+        if preferred is None and candidate["status"] == "ready":
+            preferred = candidate
+    return preferred or candidate
 
 
 def _stable_file(path):
@@ -364,10 +386,19 @@ def _lookup_edition(root, requests, reader, observation=None):
         return _status_only(requests, "snapshot-unavailable")
     response = _status_only(requests, "ready", source="verified-pages")
     response["snapshotSchema"] = reader.SCHEMA
+    if reader.SCHEMA == 4:
+        response["groupingIdentity"] = "recommendation-identity.v2"
     try:
         packages = {row["package"] for row in response["results"]
                     if row["status"] not in {"skipped-private-scope", "duplicate-query"}}
         snapshot, records = read_edition(root, packages, reader)
+        if observation and observation.get("_projectPath"):
+            predicates = [{**predicate, "recipientPackage": record["package"]} for record in records
+                          if record["package"] in packages
+                          for predicate in record.get("applicability", {}).get("predicates", [])]
+            observation.update(enrich(observation, observation["_projectPath"], predicates,
+                                      syntax=observation.get("_observedSyntax"),
+                                      selected_packages=observation.get("_selectedPackages")))
         response.update(snapshotRevision=snapshot["revision"], snapshotSha256=snapshot["sha256"],
                         sourceSha256=snapshot["sourceSha256"], freshness=snapshot["freshness"])
         if "issuedAt" in snapshot:

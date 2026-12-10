@@ -1,0 +1,83 @@
+--- smoke.log ---
+Processing <review>/mcp-wave2/dist/deploom_mcp-0.2.36-py3-none-any.whl
+Installing collected packages: deploom-mcp
+Successfully installed deploom-mcp-0.2.36
+Traceback (most recent call last):
+  File "<string>", line 21, in <module>
+    assert impact["status"]=="OBSERVED_SYNTAX_ONLY", impact
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'authority': 'PLANNING_ONLY', 'status': 'UNKNOWN', 'reason': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'sourceIdentity': None, 'localCoverage': None, 'observations': [], 'unusedControls': [], 'semanticApplicability': 'UNKNOWN', 'executionAuthority': 'NONE', 'error': {'code': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'phase': 'PROCESS_ADMISSION', 'message': 'The host cannot guarantee ownership of the requested process tree.', 'retryable': False, 'missingEvidence': ['PROCESS_TREE_OWNERSHIP'], 'nextActions': [{'code': 'USE_SUPPORTED_PROCESS_HOST', 'action': 'Run on a host with the required process ownership facilities enabled.'}]}}
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 191, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 173, in main
+    subprocess.run([str(python), "-I", "-c", code], cwd=root, env=env, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<review>/wave2-review/standalone/cpython-3.13.18-linux-x86_64-gnu/lib/python3.13/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError [long command with temporary paths omitted]
+--- smoke-final.log ---
+Processing <review>/mcp-wave2/dist/deploom_mcp-0.2.36-py3-none-any.whl
+Installing collected packages: deploom-mcp
+Successfully installed deploom-mcp-0.2.36
+installed wheel: runtime identity, Skill and private Core transport modules PASS
+Traceback (most recent call last):
+  File "<string>", line 65, in <module>
+    assert impact["status"]=="OBSERVED_SYNTAX_ONLY", impact
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'authority': 'PLANNING_ONLY', 'status': 'UNKNOWN', 'reason': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'sourceIdentity': None, 'localCoverage': None, 'observations': [], 'unusedControls': [], 'semanticApplicability': 'UNKNOWN', 'executionAuthority': 'NONE', 'error': {'code': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'phase': 'PROCESS_ADMISSION', 'message': 'The host cannot guarantee ownership of the requested process tree.', 'retryable': False, 'missingEvidence': ['PROCESS_TREE_OWNERSHIP'], 'nextActions': [{'code': 'USE_SUPPORTED_PROCESS_HOST', 'action': 'Run on a host with the required process ownership facilities enabled.'}]}}
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 192, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 174, in main
+    subprocess.run([str(python), "-I", "-c", code], cwd=root, env=env, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<review>/wave2-review/standalone/cpython-3.13.18-linux-x86_64-gnu/lib/python3.13/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError [long command with temporary paths omitted]
+--- smoke-manager.log ---
+Processing <review>/mcp-wave2/dist/deploom_mcp-0.2.36-py3-none-any.whl
+Installing collected packages: deploom-mcp
+Successfully installed deploom-mcp-0.2.36
+installed wheel: runtime identity, Skill and private Core transport modules PASS
+Traceback (most recent call last):
+  File "<string>", line 65, in <module>
+    assert impact["status"]=="OBSERVED_SYNTAX_ONLY", impact
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'authority': 'PLANNING_ONLY', 'status': 'UNKNOWN', 'reason': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'sourceIdentity': None, 'localCoverage': None, 'observations': [], 'unusedControls': [], 'semanticApplicability': 'UNKNOWN', 'executionAuthority': 'NONE', 'error': {'code': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'phase': 'PROCESS_ADMISSION', 'message': 'The host cannot guarantee ownership of the requested process tree.', 'retryable': False, 'missingEvidence': ['PROCESS_TREE_OWNERSHIP'], 'nextActions': [{'code': 'USE_SUPPORTED_PROCESS_HOST', 'action': 'Run on a host with the required process ownership facilities enabled.'}]}}
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 192, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 174, in main
+    subprocess.run([str(python), "-I", "-c", code], cwd=root, env=env, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<review>/wave2-review/standalone/cpython-3.13.18-linux-x86_64-gnu/lib/python3.13/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError [long command with temporary paths omitted]
+--- smoke-release.log ---
+Processing <review>/mcp-wave2/dist/deploom_mcp-0.2.36-py3-none-any.whl
+Installing collected packages: deploom-mcp
+Successfully installed deploom-mcp-0.2.36
+installed wheel: runtime identity, Skill and private Core transport modules PASS
+Traceback (most recent call last):
+  File "<string>", line 65, in <module>
+    assert impact["status"]=="OBSERVED_SYNTAX_ONLY", impact
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'authority': 'PLANNING_ONLY', 'status': 'UNKNOWN', 'reason': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'sourceIdentity': None, 'localCoverage': None, 'observations': [], 'unusedControls': [], 'semanticApplicability': 'UNKNOWN', 'executionAuthority': 'NONE', 'error': {'code': 'PROCESS_TREE_OWNERSHIP_UNAVAILABLE', 'phase': 'PROCESS_ADMISSION', 'message': 'The host cannot guarantee ownership of the requested process tree.', 'retryable': False, 'missingEvidence': ['PROCESS_TREE_OWNERSHIP'], 'nextActions': [{'code': 'USE_SUPPORTED_PROCESS_HOST', 'action': 'Run on a host with the required process ownership facilities enabled.'}]}}
+Traceback (most recent call last):
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 192, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "<review>/mcp-wave2/scripts/smoke_wheel.py", line 174, in main
+    subprocess.run([str(python), "-I", "-c", code], cwd=root, env=env, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<review>/wave2-review/standalone/cpython-3.13.18-linux-x86_64-gnu/lib/python3.13/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError [long command with temporary paths omitted]

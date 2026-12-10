@@ -91,7 +91,7 @@ class WorkspaceImpactTests(unittest.TestCase):
         self.assertEqual(react["affectedFiles"],
                          ["packages/migrate/src/app.ts", "packages/migrate/src/client.ts", "packages/migrate/src/ns.ts", "packages/migrate/src/type.ts"])
         self.assertEqual({row["form"] for row in react["matchedPatterns"]},
-                         {"MODULE_REEXPORT", "DYNAMIC_IMPORT_LITERAL", "MODULE_IMPORT", "IMPORTED_MEMBER_ACCESS", "IMPORT_EQUALS_REQUIRE"})
+                         {"MODULE_REEXPORT", "DYNAMIC_IMPORT_LITERAL", "MODULE_IMPORT", "IMPORTED_MEMBER_ACCESS", "IMPORT_EQUALS_REQUIRE", "API_CALL"})
         member_names = [row["knownImportedSymbols"] for row in react["matchedPatterns"]
                         if row["form"] == "IMPORTED_MEMBER_ACCESS"]
         self.assertEqual(member_names, [["render"]])

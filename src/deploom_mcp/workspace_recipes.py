@@ -191,7 +191,7 @@ def _edits(raw, finding):
             Edit(start, end, quote + specifier + quote, quote + "date-fns" + quote)]
 
 
-def localize_recipes(transition, rows, omitted, coverage, related, peers, patch_inputs):
+def localize_recipes(transition, rows, omitted, coverage, related, peers, patch_inputs, *, aliases_unresolved=False):
     cards = []
     for recipe in _RECIPES:
         if recipe.transition != transition:
@@ -216,6 +216,9 @@ def localize_recipes(transition, rows, omitted, coverage, related, peers, patch_
                           if key in row} for row in matched]
             # A config spread, factory, or missing scan cannot prove an effective config.
             complete = not omitted and coverage in {"OBSERVED_SYNTAX_ONLY", "NOT_OBSERVED_SCOPED"}
+            if aliases_unresolved and recipe.kind != "CONFIG":
+                complete = False
+                locations = []
             if recipe.kind == "CONFIG" and not complete:
                 locations = []
             status = "APPLICABLE" if locations else "NOT_APPLICABLE" if complete else "UNKNOWN"

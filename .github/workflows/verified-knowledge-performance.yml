@@ -1,0 +1,93 @@
+name: verified-knowledge-performance
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/verified-knowledge-performance.yml'
+      - 'benchmarks/**'
+      - 'src/deploom_mcp/verified_object_cache.py'
+      - 'src/deploom_mcp/shared_records_v2.py'
+
+permissions:
+  contents: read
+
+jobs:
+  frozen-candidate-2:
+    # The final native comparison is pinned to the one candidate actually
+    # measured. Later correctness commits must never trigger another trial.
+    if: github.event.pull_request.head.sha == '43bfcae322098044607b460acf573c904c0f40e0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      BASELINE_COMMIT: 9c596412fe35712f3bab2f358396cb53b854da66
+      CORPUS_COMMIT: 72f51c1c1fa3b28dc4881fa2f6044c632f58b4de
+      CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha }}
+      DEPLOOM_MCP_LOCAL_CACHE_ONLY: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.CANDIDATE_COMMIT }}
+          path: candidate
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.BASELINE_COMMIT }}
+          path: baseline
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: levencode-labs/deploom-npm
+          ref: ${{ env.CORPUS_COMMIT }}
+          path: corpus
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Verify the two exact sources and install one shared toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C baseline rev-parse HEAD)" = "$BASELINE_COMMIT"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test "$(git -C corpus rev-parse HEAD)" = "$CORPUS_COMMIT"
+          cmp baseline/benchmarks/measure_verified_knowledge.py candidate/benchmarks/measure_verified_knowledge.py
+          python -m pip install -e candidate
+          mkdir output
+          python -m pip freeze > output/pip-freeze.txt
+          python -VV > output/python.txt
+          node --version > output/node.txt
+          sha256sum baseline/benchmarks/measure_verified_knowledge.py corpus/knowledge/v2/records.json > output/input-sha256.txt
+          git -C baseline rev-parse HEAD HEAD^{tree} > output/baseline-identity.txt
+          git -C candidate rev-parse HEAD HEAD^{tree} > output/candidate-identity.txt
+      - name: Prepare the one frozen fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEPLOOM_MCP_LOCAL_CACHE_ONLY=0 PYTHONPATH="$GITHUB_WORKSPACE/baseline/src" python baseline/benchmarks/measure_verified_knowledge.py --fixture "$RUNNER_TEMP/p3-fixture" --prepare corpus/knowledge/v2/records.json --source-sha "$CORPUS_COMMIT"
+          cp "$RUNNER_TEMP/p3-fixture/plan.json" output/fixture-plan.json
+          tar -czf output/frozen-fixture.tar.gz -C "$RUNNER_TEMP" p3-fixture
+      - name: Before — all three profiles, modes and five unfiltered repetitions
+        shell: bash
+        run: |
+          PYTHONPATH="$GITHUB_WORKSPACE/baseline/src" python baseline/benchmarks/measure_verified_knowledge.py --fixture "$RUNNER_TEMP/p3-fixture" --code-sha "$BASELINE_COMMIT" --output output/performance-before-native.json
+      - name: After — same candidate 2 and the same fixture
+        shell: bash
+        run: |
+          PYTHONPATH="$GITHUB_WORKSPACE/candidate/src" python baseline/benchmarks/measure_verified_knowledge.py --fixture "$RUNNER_TEMP/p3-fixture" --code-sha "$CANDIDATE_COMMIT" --output output/performance-after-native.json
+      - name: Apply the preset target, parity and regression gate
+        shell: bash
+        run: |
+          python candidate/benchmarks/compare_verified_knowledge.py --before output/performance-before-native.json --after output/performance-after-native.json --output output/performance-decision-native.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: frozen-verified-knowledge-candidate-2
+          path: output/
+          if-no-files-found: error
+          retention-days: 90

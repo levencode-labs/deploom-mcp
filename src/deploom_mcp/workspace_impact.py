@@ -134,15 +134,15 @@ def _reference_mentions(transition, reference):
 
 def _impact_record(record, row):
     if record.get("detailLevel") == "summary":
-        return {**record, "recipientApplicability": "UNKNOWN",
+        return {**record, "recipientApplicability": record.get("applicability", {}).get("status", "UNKNOWN"),
                 "applicabilityReason": "INSPECT_PINNED_DETAILS"}
     return {**{k: record[k] for k in ("id", "kind", "title", "summary", "matchStrength",
                                       "sourceCommit", "evidence", "testedTransition", "evidenceScope",
                                       "relatedRecordCount", "relatedRecordIds", "recommendationId",
                                       "packageManagers", "evidenceRef", "applicability") if k in record},
             **{k: record[k] for k in ("conditions", "actions", "verification", "negativeControls")},
-            "recipientApplicability": "UNKNOWN",
-            "applicabilityReason": "CONDITIONS_NOT_MACHINE_VERIFIED",
+            "recipientApplicability": record.get("applicability", {}).get("status", "UNKNOWN"),
+            "applicabilityReason": record.get("applicability", {}).get("semanticConditionsReason", "CONDITIONS_NOT_MACHINE_VERIFIED"),
             "applicabilityChecks": {
                 "packageManager": {"status": "MATCHED", "observed": "npm"},
                 "transition": {
@@ -151,19 +151,22 @@ def _impact_record(record, row):
                     "tested": record["testedTransition"],
                 },
                 "ownership": {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]},
-                "semanticConditions": {"status": "UNKNOWN"},
+                "semanticConditions": ({"status": record["applicability"]["status"],
+                                        "scope": "DECLARATIVE_STATIC_PREDICATES_ONLY"}
+                                       if record.get("applicability", {}).get("predicateResults") else {"status": "UNKNOWN"}),
                 "runtime": {"status": "UNKNOWN", "reason": "RUNTIME_NOT_OBSERVED_BY_KNOWLEDGE_LOOKUP"},
             }}
 
 
-def _transition_evidence(project, state, transitions, integrities, registry, mode):
+def _transition_evidence(project, state, transitions, integrities, registry, mode, syntax=None, selected_packages=None):
     if not transitions:
         return {}
     queries = [{"package": row["package"], "from_version": row["fromVersion"],
                 "to_version": row["toVersion"], "package_manager": "npm"} for row in transitions
                if PKG.fullmatch(row["package"]) and VERSION.fullmatch(row["fromVersion"])
                and VERSION.fullmatch(row["toVersion"])]
-    lookup = lookup_batch(knowledge_directory(), queries) if queries else {}
+    lookup = lookup_batch(knowledge_directory(), queries, project_path=str(project), _observed_syntax=syntax,
+                          _selected_packages=selected_packages) if queries else {}
     signed = {(row["package"], row["from_version"], row["to_version"]): row
               for row in lookup.get("results", [])}
     offline = (mode != "ON_DEMAND" or external_network_evidence_disabled() or mirror_knowledge_only()
@@ -307,6 +310,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         typed_recipes = localize_recipes(
             (package, str(before), str(after)), rows, omitted, coverage["status"], related_rows,
             {owner: recipe_peers.get((package, before, after, owner)) for owner in declarations}, patch_inputs,
+            aliases_unresolved=bool((coverage.get("localCoverage") or {}).get("unresolvedAliases")),
         )
         changes = _signals(rows, before, after, package)
         render_symbols = {"render", "hydrate", "unmountComponentAtNode"}
@@ -345,6 +349,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         previews = preview_recipe_patches(project, patch_inputs, deadline)
         result["recipePatchPreviews"] = previews
         result["omittedRecipePatchPreviews"] = len(patch_inputs) - len(previews)
-    result["evidenceMetrics"] = _transition_evidence(project, state, result["transitions"], integrities, registry, evidence_mode)
+    result["evidenceMetrics"] = _transition_evidence(project, state, result["transitions"], integrities, registry,
+                                                    evidence_mode, coverage, [key[0] for key in transitions])
     return result
 

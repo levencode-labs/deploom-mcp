@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "a772b5a22948d13ace9e21e88d785bd947ba825c20be81242d5b3d9c8bfd917a",
+    "contentSha256": "bbfc53fc9ae76486c574d8a4d359cb31777be285e4fadb30696ce1fd410088f8",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -49,7 +49,7 @@
       "dependency_audit_branch.py": "c556a4ce33f105eb10763e0d874e4f2a03043bb94744ab68336a063a5d779f15",
       "dependency_compatibility_evidence.py": "6233e7d8bedca194fd030fa883aac57d9c3d51e79a342cec21420b04f757d192",
       "dependency_interaction.py": "af9f4e3b2458f2d58e557b3e241aaf4bab4596c6fbf59a0b355d46bb7215196c",
-      "dependency_live_roadmap_generator.py": "27f2c8be2d871721ee771e41cfa8ff0cbcd297ac18183b83f91733f1d34557be",
+      "dependency_live_roadmap_generator.py": "76c9e0c778f9aca43f39b459c6eebf7381f729d56ebac768fc8f8cadd07d3274",
       "dependency_live_roadmap_worker.py": "1b76e6403c2964a45fd0fbca46031a0baa40bb5c3e4c6afdc943940973359aac",
       "dependency_release_branch.py": "072cec1182cf8d801fb9c727cd1266f0711f5eff49cb8799a304647ff17c87fe",
       "deploom_failure.py": "0f3d75cb02e3440379b736ab709cd916634a60e9f14d03b4be3cd14c162e8687",
@@ -86,7 +86,7 @@
       "iterative_target_deferrals.py": "f92426c77d50bba4c81740f470d71605592d165e0b7260e5bc5118ca1f57b64d",
       "iterative_task.py": "a7b245714ec9e92713a6c98f2e472c81fc13e7a8b77ed9f4a28760c5fbce5bdb",
       "iterative_trial_workspace.py": "d9e140c72553244cfea3a8055faa97ecc85342ffcd73b4d70f45aea0151a09a2",
-      "lockfile_consistency.py": "4e327a59039b3202fcb3ab6152c19cc83208ec91d6fedbe5173bdfdf3a34aed8",
+      "lockfile_consistency.py": "fad44b4f5e04dfb99ad0b1c0d85ef0e28a0e07b2e6136819bee2d96b76e2748d",
       "lockfile_preflight.py": "b13ee58c00905c27223062e872f0c3219239b76249a19b3ea6c15e1fd1238924",
       "manual_dependency_audit.py": "a59724f654bf2fef4b146226388edfad93f94eeb0c526de568d7e2fdda5b525f",
       "materialization_retention.py": "9e4c37f073de700ef4a0d0fe2a5225a3b71b7e3e814c1fd48ab59189af5f6abf",
@@ -113,10 +113,11 @@
       "proven_dependency_state.py": "675591dce5dcd8b59f301811ed1e8b4e12183289844369ce4a1ba0e4b27fc119",
       "public_npm_identity.py": "4e3cbfd4e49fd1b8262ced02fd2409f17ab89f78fcee50e6fd3c1aa682708cfe",
       "registry_advisory_evidence.py": "34619557b5c2e874c84669734c21c26bc70d9461519bf1087984ff04f2fe7c94",
-      "registry_candidate_diagnostics.py": "16b5d5c50c31f5b6af1e8e8491418e34ef404405120de91bacb59be87c81efc9",
+      "registry_candidate_diagnostics.py": "0f9ab68beef52eeef8c7a988af9789bffde481756494e597cb373be4dfe408a1",
       "registry_metadata_cache.py": "fd7076b3581f6041860bb650a4cab4aa03e3b88ae3df041a4aadb8d0e42f1389",
       "registry_privacy.py": "4f65f99791d52241d4296f1f8ef08e1b5dd854fbd54b74e803d139aa14d984dc",
-      "registry_request_context.py": "1a403ddb2da968adb8630d1fc11c06026d64b8fd51e61690a2535bde33e04fd8",
+      "registry_request_context.py": "bba7ed0833b5e3183156e4245835d6165c8135ba3e23be553a5b04e0edb5c0af",
+      "registry_transport_policy.py": "2b5749887e39ab09e0596c76a830bdfcfd05e9336f7edadc4454cd6249314ebe",
       "reparse_materialization.py": "f617cee356d171ef306d44911f971b3a77b8a8ca00464c4f22a2c056aa24be9a",
       "resolution_inventory.py": "f0582528ee1336c582efde773ed7b7a9cd1f405856430b60b1b27439c54f57df",
       "resolved_dependency_state.py": "ae74ade0f5c4f8c39370259eea3be3e156be1205a1be1f8a9afef48cc7b81f50",
@@ -136,6 +137,8 @@
       "storage_maintenance_control.py": "2430479f36e2c76362debc723446b7f8387d25328ce56a3af78e8d0302fc8876",
       "storybook_release_policy.py": "4808e071989ce78ef40a38ba0061ae091512295f7bce83a782175eeef91b8761",
       "substrate_identity.py": "1ac69506ec89af2ffe22bf335dda652a134d195f59325a0dbd5a6adb194b17d1",
+      "transport_download.py": "a36709f0de35002b53d8806e3ac61406170dbe9f6cc73ebd6bed3ebbba284651",
+      "transport_response.py": "3ca10bc638bd6f354f7a5f01616e89c25f846bd088c3f4206e974e4138555262",
       "validate_dependency_regression.py": "8deec97305202bac0d1761def80a8f0d634db28ce78ce75b9d298daaa7672f3d",
       "validate_dependency_update.py": "cdac4a5155f59456e34290f3516936dae4f7a1fb6a6892f77274599b28588fa4",
       "verification_experiment_registry.py": "ee7741da389a97b86320e9a13c559b5051f452b709bd8c9c56fd1cb5f53d758a",
@@ -166,16 +169,16 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "c82cc9ff459960f8e814516ef90a262243df32d6",
+    "revision": "d9f6e149994c9587fe4c375d9e801008bf93e69d",
     "version": "0.1.23"
   },
-  "mcpVersion": "0.2.35",
+  "mcpVersion": "0.2.36",
   "schemaSha256": "8f34bcc5005ee39c3d43131643216d6ce0ad5cdb1bc9f2447bcd55537481ae43",
   "schemaVersion": 1,
   "skill": {
-    "bundleSha256": "b0b7736e705ce670728e7c1718f961d56f53b4750a420bc5132c4681df10b250",
-    "contractVersion": "2.0.33"
+    "bundleSha256": "8d83db8e60c7cb84f4d9a9be4d57054d6383886cfb3aa886fc9eb457435c405c",
+    "contractVersion": "2.0.34"
   },
-  "skillManifestSha256": "5ec891d948003ae5d687350b04058f3edd5628635bd0cb453651498b0da8b7ed",
+  "skillManifestSha256": "37d24dc808f8be55f177226f793f1039d35b10009feab23aa1b07719d28e39b8",
   "workspaceSchemaSha256": "055cb0565a2b31e503d269a1ddf8bf0af50aba54f512b6f8cfbeb6b7287b21b8"
 }

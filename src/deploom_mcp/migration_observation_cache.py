@@ -6,9 +6,10 @@ from threading import Lock
 from .migration_sources import digest, encoded
 
 _ENTRIES = OrderedDict()
+_NODE_VERSIONS = OrderedDict()
 _LOCK = Lock()
 _LIMITS = {"perPackage": 16, "total": 48}
-_COUNTS = ("parseErrors", "dynamicLoads", "aliasLoads", "dynamicConfigs", "omittedObservations", "omittedSymbols")
+_COUNTS = ("parseErrors", "dynamicLoads", "aliasLoads", "dynamicConfigs", "omittedObservations", "omittedSymbols", "unresolvedAliases")
 
 
 def select(files, identities, context):
@@ -23,8 +24,11 @@ def select(files, identities, context):
     return keys, hits, [row for row in files if row["path"] not in hits]
 
 
-def empty(version):
+def empty(version, context=None):
+    with _LOCK:
+        node_version = _NODE_VERSIONS.get(context)
     return dict.fromkeys(_COUNTS, 0) | {"parserVersion": version, "parserReportedCpuSeconds": 0.0,
+                                      "nodeVersion": node_version,
                                       "observations": [], "observationLimits": dict(_LIMITS), "projectImportsResolved": False,
                                       "sourceEvaluationPerformed": False}
 
@@ -59,7 +63,7 @@ def combine(files, hits, parsed):
     return merged if len(encoded(merged)) <= 65536 else None
 
 
-def remember(keys, parsed):
+def remember(keys, parsed, context=None):
     if not complete(parsed):
         return
     grouped = defaultdict(list)
@@ -68,6 +72,11 @@ def remember(keys, parsed):
     if not grouped.keys() <= keys.keys():
         raise ValueError("Unexpected syntax observation path")
     with _LOCK:
+        if context is not None and parsed.get("nodeVersion"):
+            _NODE_VERSIONS[context] = parsed["nodeVersion"]
+            _NODE_VERSIONS.move_to_end(context)
+            if len(_NODE_VERSIONS) > 256:
+                _NODE_VERSIONS.popitem(last=False)
         for path, key in keys.items():
             _ENTRIES[key] = encoded(grouped[path])
             _ENTRIES.move_to_end(key)

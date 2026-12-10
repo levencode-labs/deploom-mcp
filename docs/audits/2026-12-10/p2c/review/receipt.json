@@ -1,0 +1,46 @@
+{
+  "scope": "SOURCE_CONTRACT_TESTS_NOT_RELEASE_ACCEPTANCE",
+  "parentRemoteCommit": "bb6a11d221d3d1e9ece338398568b6c03cfd9169",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "test_source_diagnostics",
+    "test_installed_diagnostics",
+    "test_cache_status",
+    "test_cache_refresh_cli",
+    "test_knowledge_freshness",
+    "test_public_cache",
+    "-q"
+  ],
+  "result": 0,
+  "runtime": "3.12.16",
+  "change": "fix: isolate private query identity, bound partial history and align human diagnostics",
+  "files": [
+    {
+      "path": "src/deploom_mcp/cache_status.py",
+      "bytes": 9845,
+      "sha256": "7163af519b60c713e76ff6e85b797594f6025978069b20c5a62f1252d768534b"
+    },
+    {
+      "path": "src/deploom_mcp/installed_diagnostics.py",
+      "bytes": 28759,
+      "sha256": "febb9ae601ee7c7f12e46c087f656363b622c8dea115d3a1b52c3eb15557bfcf"
+    },
+    {
+      "path": "src/deploom_mcp/source_diagnostics.py",
+      "bytes": 10601,
+      "sha256": "2c6c5308f54b909d77936b1e4708e72876539210d532832a10ee8d53d9b6e5af"
+    },
+    {
+      "path": "tests/test_source_diagnostics.py",
+      "bytes": 16625,
+      "sha256": "569bff52d5fd61a25a7c3652ab5e9024f5e6c52984b462d65132b2c0072489f4"
+    },
+    {
+      "path": "docs/audits/2026-12-10/p2c/review/tests.log",
+      "bytes": 98,
+      "sha256": "652410ec810ba97e5c67e7b3a96d4a6765013a0ed8edc91da04b40b6193c91f1"
+    }
+  ]
+}

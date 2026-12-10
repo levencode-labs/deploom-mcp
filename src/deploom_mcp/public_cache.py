@@ -16,6 +16,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from . import source_diagnostics
+
 POINTER = "https://levencode-labs.github.io/deploom-npm/v1/osv.json"
 RELEASES = "https://github.com/levencode-labs/deploom-npm/releases/download/"
 SOURCE = "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip"
@@ -46,8 +48,10 @@ def get(url, limit, etag=None):
     deadline = time.monotonic() + 45
     for attempt in range(2):
         try:
-            response = opener.open(request, timeout=max(.001, deadline - time.monotonic()))
+            response = opener.open(request, timeout=min(45, max(.001, deadline - time.monotonic())))
         except HTTPError as exc:
+            source_diagnostics.observe(url, http_status=exc.code,
+                                       error=None if exc.code == 304 and etag else exc)
             exc.close()
             if exc.code == 304 and etag:
                 return None, etag
@@ -59,7 +63,11 @@ def get(url, limit, etag=None):
             request = Request(url + "?deploom_retry=" + str(time.time_ns()),
                               headers={**headers, "Cache-Control": "no-cache", "Pragma": "no-cache"})
             continue
+        except (OSError, HTTPException) as exc:
+            source_diagnostics.observe(url, error=exc)
+            raise
         with response:
+            source_diagnostics.observe(url, http_status=getattr(response, "status", None))
             data = response.read(limit + 1)
             if len(data) > limit:
                 raise ValueError("Public cache response exceeds limit")
@@ -183,26 +191,40 @@ def refresh_all(root):
     from .shared_records import refresh as refresh_records
     from .shared_records_v2 import refresh as refresh_records_v2
     from .shared_records_v3 import refresh as refresh_records_v3
+    from . import shared_records_v4
 
     root = Path(root)
     records = Path(os.environ.get("DEPLOOM_MCP_RECORDS_DIR") or root.parent / "records")
     sources = {}
     errors = (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, HTTPException)
-    try:
-        sources["osv"] = {"status": "READY", "edition": refresh(root)}
-    except errors as exc:
-        sources["osv"] = {
-            "status": "UNKNOWN",
-            "reason": exc.reason if isinstance(exc, CacheRefreshError) else "SNAPSHOT_UNAVAILABLE",
-        }
-    for name, update in (("knowledgeV3", refresh_records_v3), ("knowledgeV2", refresh_records_v2),
-                         ("knowledgeV1", refresh_records)):
+    with source_diagnostics.capture() as observation:
         try:
-            ready = update(records) is True
-        except errors:
-            ready = False
+            sources["osv"] = {"status": "READY", "edition": refresh(root)}
+        except errors as exc:
+            source_diagnostics.record_failure(exc)
+            sources["osv"] = {
+                "status": "UNKNOWN",
+                "reason": exc.reason if isinstance(exc, CacheRefreshError) else "SNAPSHOT_UNAVAILABLE",
+            }
+    sources["osv"]["observations"] = source_diagnostics.projection(observation)
+    updates = [("knowledgeV3", refresh_records_v3), ("knowledgeV2", refresh_records_v2),
+               ("knowledgeV1", refresh_records)]
+    # Reader-first deployment: an absent, unactivated v4 endpoint cannot make
+    # the existing explicit refresh partial or trigger an endpoint probe.
+    if shared_records_v4.explicit_refresh_enabled(records):
+        updates.insert(0, ("knowledgeV4", shared_records_v4.refresh))
+    for name, update in updates:
+        with source_diagnostics.capture() as observation:
+            try:
+                ready = update(records) is True
+            except errors as exc:
+                source_diagnostics.record_failure(exc)
+                ready = False
         sources[name] = ({"status": "READY"} if ready else
                          {"status": "UNKNOWN", "reason": "KNOWLEDGE_REFRESH_FAILED"})
+        if not ready and "failure" not in observation:
+            observation["failure"] = {"category": "UNCLASSIFIED", "mechanism": "UNCLASSIFIED"}
+        sources[name]["observations"] = source_diagnostics.projection(observation)
     ready_count = sum(row["status"] == "READY" for row in sources.values())
     status = "READY" if ready_count == len(sources) else "PARTIAL" if ready_count else "FAILED"
     report = {"schemaVersion": 1, "ok": status == "READY", "status": status, "sources": sources}

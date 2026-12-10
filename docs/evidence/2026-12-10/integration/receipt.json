@@ -1,0 +1,74 @@
+{
+  "coverageFollowupAgainstInitialTree": {
+    "docs/typed-knowledge.md": "0dd7a0526cd5b77ae49eeb0217ba076d21c53acdb181e4fdfe11e59f4edae295",
+    "src/deploom_mcp/knowledge_predicates.py": "75840f3736bb60069746349200aedb1efb2b30587c0b31901da799fd9d687305",
+    "src/deploom_mcp/knowledge_recommendations.py": "321b1a7e4fd98661c330dce04c5a10038d86a565f27a33142b9874a9a2b47e62",
+    "src/deploom_mcp/workspace_impact.py": "17678c9d42024355ac76ed158fe945398456cbfd0c2ff71cbcc3facba17bae1d",
+    "tests/test_knowledge_predicates.py": "8445060d97d7d598883be7a13e4c160d5befa647693d2b087cda0a2d8e96c46b"
+  },
+  "date": "2026-12-10",
+  "initialIntegratedHead": "efdb837d8e9a8f8489ce3775558b42ed3cb035d5",
+  "initialTree": "67165776c6eb6169ee23ad6efc4307c970db6fdd",
+  "invocation": "PYTHONPATH=src:tests python -m unittest <testModules> -q with pinned DEPLOOM_MCP_TYPESCRIPT_PATH and DEPLOOM_MCP_TYPESCRIPT_SHA256",
+  "limits": [
+    "Targeted local verification is not an installed-release receipt.",
+    "Pinned parser lexical unit tests run directly; product process-tree ownership is unavailable on this host.",
+    "The signed rollout fixtures use generated test keys. They do not attest a published edition.",
+    "A statically matched partial predicate retains an unobserved narrative premise."
+  ],
+  "logs": {
+    "coverage-164.log": {
+      "sha256": "3dec5d145c44c6f8dc48103b03a376c121182dfde28af3aebb8f9241bd573952",
+      "status": "PASS",
+      "tests": 164
+    },
+    "initial-162.log": {
+      "sha256": "3df500296b6a713bd590a9c285e1260b373f67fd329b75b2e8e256bdefc392f8",
+      "status": "PASS",
+      "tests": 162
+    }
+  },
+  "merge": "d95e8447b98f28708b32aaa785cea19308ac15ae",
+  "nativeAcceptance": {
+    "job": 149013785301,
+    "performanceCandidate": "43bfcae322098044607b460acf573c904c0f40e0",
+    "performanceDecision": "../native/performance-decision-native.json",
+    "repeatedForIntegration": false
+  },
+  "parents": {
+    "sourceDiagnostics": "b473c015d28ceb672aa8a6fd329e101e078720f5",
+    "typedReader": "7ef4cc17b97a3822ca888c645cd7521950f0b5c9"
+  },
+  "schema": 1,
+  "scope": "targeted integrated source tests; separate native CI and release gates required",
+  "testModules": [
+    "test_typed_reader_integration",
+    "test_verified_object_cache",
+    "test_knowledge_predicates",
+    "test_shared_knowledge_batch",
+    "test_knowledge_quality",
+    "test_knowledge_freshness",
+    "test_source_diagnostics",
+    "test_installed_diagnostics",
+    "test_cache_status",
+    "test_cache_refresh_cli",
+    "test_public_cache",
+    "test_shared_records_policy",
+    "test_shared_records_v2",
+    "test_shared_records_v3"
+  ],
+  "toolchain": {
+    "arch": "x86_64",
+    "dependencies": {
+      "cryptography": "50.0.0",
+      "jsonschema": "4.26.0",
+      "mcp": "2.3.0",
+      "semantic_version": "2.10.0"
+    },
+    "node": "v24.22.3",
+    "os": "Linux",
+    "python": "3.12.16",
+    "typescript": "6.0.3",
+    "typescriptSha256": "569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39"
+  }
+}

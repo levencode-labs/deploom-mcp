@@ -80,13 +80,17 @@ def refresh(root, fetch=get, *, if_due=False):
                     if previous and (data["revision"] < previous["revision"] or
                                      (data["revision"] == previous["revision"] and raw != old[0])):
                         raise ValueError("Snapshot revision regression")
-            except ERRORS:
+            except ERRORS as exc:
+                from .source_diagnostics import record_failure
+                record_failure(exc)
                 db.execute("INSERT INTO signed(id,active,checked) VALUES (1,0,?) "
                            "ON CONFLICT(id) DO UPDATE SET active=0, checked=excluded.checked", (int(time.time()),))
                 return False
             db.execute("INSERT OR REPLACE INTO signed VALUES(1,?,?,?,1,?)", (raw, sig, tag, int(time.time())))
             return True
-    except ERRORS:
+    except ERRORS as exc:
+        from .source_diagnostics import record_failure
+        record_failure(exc)
         return False
 
 
@@ -134,16 +138,18 @@ def lookup(root, package, from_version, to_version):
     if isinstance(package, str) and private_package(package):
         return _private_lookup(package, from_version, to_version)
     from .knowledge_freshness import is_bound
+    from .shared_records_v4 import lookup as lookup_v4
     from .shared_records_v3 import lookup as lookup_v3
-    v3 = lookup_v3(root, package, from_version, to_version)
-    if is_bound(v3):
-        return v3
     from .shared_records_v2 import lookup as lookup_v2
-    v2 = lookup_v2(root, package, from_version, to_version)
-    if v3 is not None and not is_bound(v2):
-        return v3
-    if v2 is not None:
-        return v2
+    preferred = None
+    for reader in (lookup_v4, lookup_v3, lookup_v2):
+        candidate = reader(root, package, from_version, to_version)
+        if is_bound(candidate):
+            return candidate
+        if preferred is None and candidate is not None:
+            preferred = candidate
+    if preferred is not None:
+        return preferred
     if mirror_knowledge_only():
         return {"ok": True, "authority": "ADVISORY_ONLY", "status": "snapshot-unavailable",
                 "snapshotSource": "none", "knowledge": [], "observations": [], "recipes": []}

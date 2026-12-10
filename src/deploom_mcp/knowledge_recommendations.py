@@ -17,10 +17,12 @@ MATCH_ORDER = {"verified-exact-transition": 0, "major-line-candidate": 1,
 
 
 def recommendation_identity(record):
-    return {"schema": 1, "package": record["package"], "kind": record["kind"],
+    return {"schema": 2 if "applicability" in record else 1,
+            **({"predicateContract": record["applicability"]} if "applicability" in record else {}),
+            "package": record["package"], "kind": record["kind"],
             "verifiedTransitions": sorted(record["verifiedTransitions"], key=lambda item: (item["from"], item["to"])),
             "packageManagers": sorted(record["packageManagers"]),
-            "conditions": sorted(record["conditions"]),
+            "conditions": list(record["conditions"]) if "applicability" in record else sorted(record["conditions"]),
             "actions": record["actions"], "verification": record["verification"]}
 
 
@@ -51,6 +53,7 @@ def project_observation(project_path):
     return {"status": "OBSERVED", "manager": "yarn" if observed["manager"].startswith("yarn-") else observed["manager"],
             "managerMode": observed["manager"],
             "inputDigest": observed["inputDigest"],
+            "workspaceKind": observed["workspaceKind"],
             "continuity": observed["sourceContinuity"]}
 
 
@@ -60,22 +63,48 @@ def applicability(card, query, observation):
     confirmed, contradicted = [], []
     unknown = [{"conditionIndex": index} for index in range(len(card["conditions"]))]
     manager = {"conditionId": "package-manager", "expected": card["packageManagers"]}
-    if observation["status"] == "OBSERVED":
-        manager.update(observed=observation["manager"], inputDigest=observation["inputDigest"],
+    observed_manager = observation.get("manager")
+    if observation.get("status") == "OBSERVED" and isinstance(observed_manager, str) and observed_manager.strip():
+        manager.update(observed=observed_manager, inputDigest=observation.get("inputDigest"),
                        basis="LOCAL_PROJECT_CAPABILITIES")
-        (confirmed if observation["manager"] in card["packageManagers"] else contradicted).append(manager)
-        if observation["manager"] != query["package_manager"]:
+        (confirmed if observed_manager in card["packageManagers"] else contradicted).append(manager)
+        if observed_manager != query["package_manager"]:
             contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
-                                 "observed": observation["manager"], "basis": "LOCAL_PROJECT_CAPABILITIES"})
+                                 "observed": observed_manager, "basis": "LOCAL_PROJECT_CAPABILITIES"})
     else:
         unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
-    return {"status": "CONTRADICTED" if contradicted else "UNKNOWN",
+    typed = []
+    if card.get("predicateContract"):
+        from .knowledge_predicates import evaluate
+        typed = [evaluate(predicate, observation, card["package"])
+                 for predicate in card["predicateContract"]["predicates"]]
+        covered = {row["conditionIndex"] for row in typed}
+        # Auxiliary observations (such as a missing recipient manager) are not
+        # narrative conditions and cannot be discharged by a condition index.
+        unknown = [row for row in unknown if row.get("conditionIndex") not in covered]
+        for row in typed:
+            {"APPLICABLE": confirmed, "NOT_APPLICABLE": contradicted, "UNKNOWN": unknown}[row["status"]].append(row)
+        # A lexical import can establish a static fact without proving that its
+        # file is the application's active setup/configuration entry point.
+        # Even if another predicate shares that index, a signed partial marker
+        # keeps the unmodelled remainder visible exactly once.
+        for index in sorted({row["conditionIndex"] for row in typed if row.get("coverage") == "PARTIAL"}):
+            unknown.append({"conditionIndex": index, "status": "UNKNOWN",
+                            "reason": "PARTIAL_NARRATIVE_COVERAGE",
+                            "nextCheck": f"Verify the remaining premise of condition {index + 1} in the receiving project: "
+                                         + card["verification"][0]})
+        if card["matchStrength"] != "verified-exact-transition":
+            unknown.append({"conditionId": "transition", "reason": "TYPED_PREDICATES_REQUIRE_EXACT_TESTED_TRANSITION"})
+    status = ("NOT_APPLICABLE" if typed else "CONTRADICTED") if contradicted else "UNKNOWN" if unknown or not typed else "APPLICABLE"
+    return {"status": status,
             "confirmedConditions": confirmed, "unknownConditions": unknown,
-            "semanticConditionsReason": "SEMANTIC_CONDITION_NOT_MACHINE_VERIFIED",
+            "semanticConditionsReason": "DECLARATIVE_STATIC_PREDICATES_ONLY" if typed else "SEMANTIC_CONDITION_NOT_MACHINE_VERIFIED",
+            **({"predicateResults": typed, "predicateAuthority": "SIGNED_RECORD_DECLARATION",
+                "scope": "BOUNDED_HOST_OBSERVATIONS_NOT_RECIPIENT_ACCEPTANCE"} if typed else {}),
             "contradictedConditions": contradicted,
             "queryMatch": {"strength": card["matchStrength"],
                            "requested": {"from": query["from_version"], "to": query["to_version"]},
                            "tested": card["testedTransition"],
                            "manager": query["package_manager"]},
-            "nextProjectCheck": card["verification"][0],
+            "nextProjectCheck": next((row["nextCheck"] for row in unknown if "nextCheck" in row), card["verification"][0]),
             "requiresProjectVerification": True}

@@ -1,0 +1,31 @@
+{
+  "scope": "SOURCE_CONTRACT_TESTS_NOT_RELEASE_ACCEPTANCE",
+  "parentRemoteCommit": "b473c015d28ceb672aa8a6fd329e101e078720f5",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "test_source_diagnostics",
+    "-q"
+  ],
+  "result": 0,
+  "runtime": "3.12.16",
+  "change": "test: build redaction fixtures without publishing literal userinfo URLs",
+  "files": [
+    {
+      "path": "docs/audits/2026-12-10/p2c/sanitization/original-failure.txt",
+      "bytes": 667,
+      "sha256": "89ca4f3b65a29ff588a22bf6e801b08e139b4c7027e4daf2618004f6e879752a"
+    },
+    {
+      "path": "tests/test_source_diagnostics.py",
+      "bytes": 16799,
+      "sha256": "f07f68d562e86c0ba97bcec24129fd2dae10ac86a2a466956ea4cb40ee50fc3c"
+    },
+    {
+      "path": "docs/audits/2026-12-10/p2c/sanitization/tests.log",
+      "bytes": 98,
+      "sha256": "3560ec542a04bea71f610257352257537cf736e3e614eb0513565bff380c0aa9"
+    }
+  ]
+}
