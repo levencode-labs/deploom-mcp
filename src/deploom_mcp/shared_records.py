@@ -80,13 +80,17 @@ def refresh(root, fetch=get, *, if_due=False):
                     if previous and (data["revision"] < previous["revision"] or
                                      (data["revision"] == previous["revision"] and raw != old[0])):
                         raise ValueError("Snapshot revision regression")
-            except ERRORS:
+            except ERRORS as exc:
+                from .source_diagnostics import record_failure
+                record_failure(exc)
                 db.execute("INSERT INTO signed(id,active,checked) VALUES (1,0,?) "
                            "ON CONFLICT(id) DO UPDATE SET active=0, checked=excluded.checked", (int(time.time()),))
                 return False
             db.execute("INSERT OR REPLACE INTO signed VALUES(1,?,?,?,1,?)", (raw, sig, tag, int(time.time())))
             return True
-    except ERRORS:
+    except ERRORS as exc:
+        from .source_diagnostics import record_failure
+        record_failure(exc)
         return False
 
 

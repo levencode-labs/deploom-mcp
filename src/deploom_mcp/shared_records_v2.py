@@ -26,6 +26,7 @@ from .host_evidence_policy import mirror_knowledge_only
 from .knowledge_contract_v2 import PKG, VERSION, validate_record, query_match, projection
 from .public_cache import get
 from .record_contract import parse
+from .source_diagnostics import record_failure
 
 BASE = "https://levencode-labs.github.io/deploom-npm/v2/"
 DOMAIN = b"DepLoom public migration records v2\x00"
@@ -384,7 +385,8 @@ def _refresh(root, read, *, if_due, database=DB, domain=DOMAIN, schema=SCHEMA, p
             freshness.current(statement, time.time())
             db.commit()
             return True
-    except ERRORS:
+    except ERRORS as exc:
+        record_failure(exc)
         return False
 
 

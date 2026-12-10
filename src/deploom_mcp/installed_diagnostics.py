@@ -2,7 +2,8 @@
 
 Local validity, a previous refresh attempt, and what the publisher currently
 serves are deliberately separate observations. This module never opens a URL,
-imports Core code, executes project commands, or repairs an installation.
+executes project commands, or repairs an installation. A configured private
+scope uses the host policy normalizer only after Core inventory validation.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ import sys
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
-from . import __version__, cache_status, distribution, refresh_history, shared_records
+from . import __version__, cache_status, distribution, refresh_history, shared_records, source_diagnostics
 from .host_evidence_policy import cached_knowledge_disabled, mirror_knowledge_only
 
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?\Z")
@@ -25,12 +26,16 @@ _SHA = re.compile(r"[a-f0-9]{40}\Z")
 _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
 
 
-def _json(path, limit=262_144):
+def _json_bytes(path, limit=262_144):
     with Path(path).open("rb") as stream:
         raw = stream.read(limit + 1)
     if len(raw) > limit:
         raise ValueError("Local metadata exceeds bound")
-    return json.loads(raw)
+    return raw
+
+
+def _json(path, limit=262_144):
+    return json.loads(_json_bytes(path, limit))
 
 
 def _version(value):
@@ -113,7 +118,9 @@ def _runtime():
               "coreDirectory": str(core), "mcpVersion": imported_version,
               "distributionVersion": None, "coreVersion": None, "coreRevision": None,
               "coreIntegrity": "NOT_VERIFIED", "supportedKnowledgeSchemas": [1, 2, 3],
-              "installedWheel": False, "installOrigin": _install_origin(None)}
+              "installedWheel": False, "installOrigin": _install_origin(None),
+              "sourceIdentity": {"revision": None, "assurance": "NOT_OBSERVED"},
+              "skill": {"status": "NOT_OBSERVED", "loadedByClient": "NOT_OBSERVED"}}
     try:
         dist = metadata.distribution("deploom-mcp")
         installed_file = Path(dist.locate_file("deploom_mcp/__init__.py")).resolve()
@@ -145,7 +152,17 @@ def _runtime():
     if not distribution.supported_host_python(sys.version_info[:2]):
         reasons.append("UNSUPPORTED_PYTHON_RUNTIME")
     try:
-        manifest = _json(distribution.release_manifest_path())
+        manifest_path = distribution.release_manifest_path()
+        manifest_raw = _json_bytes(manifest_path)
+        manifest = json.loads(manifest_raw)
+        manifest_digest = hashlib.sha256(manifest_raw).hexdigest()
+        report["sourceIdentity"] = {
+            "revision": report["installOrigin"].get("revision"),
+            "manifestSha256": manifest_digest,
+            "archiveSha256": report["installOrigin"].get("archiveSha256"),
+            "assurance": "OBSERVED_CONTENT_AND_INSTALLER_METADATA",
+            "publication": "NOT_CHECKED",
+        }
         spec = manifest["core"]
         files = spec["files"]
         if (not isinstance(files, dict) or not {"VERSION", "dependency_live_roadmap_generator.py"} <= set(files) or len(files) > 4096
@@ -176,6 +193,10 @@ def _runtime():
         # VERSION is the desktop/product line, not the headless Python package
         # version. Both are hash-bound, but their values are intentionally different.
         report["coreProductVersion"] = _version((core / "VERSION").read_text(encoding="ascii").strip())
+        skill_root = package / "resources" / "skills" / "deploom-upgrade" if report["installedWheel"] else None
+        report["skill"] = _skill(manifest, expected_root=skill_root)
+        if report["skill"]["status"] == "INCOMPATIBLE":
+            reasons.append("SKILL_RELEASE_INVENTORY_INVALID")
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         reasons.append("CORE_RELEASE_INVENTORY_INVALID")
     if reasons:
@@ -189,13 +210,103 @@ def _runtime():
     return report
 
 
+def _skill(manifest, *, expected_root=None):
+    result = {"status": "NOT_DECLARED", "loadedByClient": "NOT_OBSERVED"}
+    if "skill" not in manifest:
+        return result  # Retain compatibility with a historical manifest.
+    result["status"] = "INCOMPATIBLE"
+    try:
+        root = expected_root if expected_root is not None else distribution.skill_root()
+        if root.is_symlink():
+            return result
+        root = root.resolve()
+        contract_path = root / "contract.json"
+        if contract_path.is_symlink():
+            return result
+        raw = _json_bytes(contract_path)
+        contract = json.loads(raw)
+        spec = manifest["skill"]
+        files = contract["files"]
+        if (not isinstance(spec, dict) or not isinstance(files, dict) or not 1 <= len(files) <= 256
+                or "SKILL.md" not in files or contract.get("schemaVersion") != 1
+                or _version(contract.get("contractVersion")) != spec.get("contractVersion")
+                or hashlib.sha256(raw).hexdigest() != manifest.get("skillManifestSha256")):
+            return result
+        inventory = json.dumps(files, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        digest = hashlib.sha256(inventory).hexdigest()
+        if digest != contract.get("bundleSha256") or digest != spec.get("bundleSha256"):
+            return result
+        for name, expected in files.items():
+            if (not isinstance(name, str) or "\\" in name or ":" in name
+                    or any(part in ("", ".", "..") for part in name.split("/"))
+                    or not isinstance(expected, str) or not _DIGEST.fullmatch(expected)):
+                return result
+            path = root / name
+            if path.is_symlink() or not path.resolve().is_relative_to(root):
+                return result
+            with path.open("rb") as stream:
+                data = stream.read(1_048_577)
+            if len(data) > 1_048_576 or hashlib.sha256(data).hexdigest() != expected:
+                return result
+        result.update(status="MATCHES_RELEASE_INVENTORY", contractVersion=contract["contractVersion"],
+                      bundleSha256=digest, manifestSha256=manifest["skillManifestSha256"], verifiedFiles=len(files))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return result
+
+
+def _private_source():
+    from . import private_knowledge_snapshot as private
+    from cryptography.exceptions import InvalidSignature
+    if not os.environ.get("DEPLOOM_MCP_PRIVATE_KNOWLEDGE_DIR"):
+        return {"status": "NOT_CONFIGURED", "reason": "PRIVATE_SNAPSHOT_NOT_CONFIGURED", "optional": True}
+    if not mirror_knowledge_only():
+        return {"status": "UNKNOWN", "reason": "PRIVATE_SCOPE_NOT_ENABLED", "optional": True}
+    try:
+        loaded = private.load_snapshot()
+        if loaded is None:
+            return {"status": "UNKNOWN", "reason": "PRIVATE_SNAPSHOT_INVALID", "optional": True}
+        records, _, digest = loaded
+        return {"status": "READY", "signatureVerified": True, "signatureDomain": private.DOMAIN.decode().rstrip("\x00"),
+                "sha256": digest, "records": sum(map(len, records.values())), "completeness": "COMPLETE",
+                "freshness": "NOT_TIME_BOUNDED", "authority": "ADVISORY_ONLY", "optional": True}
+    except InvalidSignature:
+        return {"status": "UNKNOWN", "reason": "KNOWLEDGE_SIGNATURE_INVALID", "signatureVerified": False, "optional": True}
+    except private.SNAPSHOT_ERRORS:
+        return {"status": "UNKNOWN", "reason": "PRIVATE_SNAPSHOT_INVALID", "optional": True}
+
+
+def _query(records, query):
+    """Use the ordinary batch reader; export status/counts, never private content."""
+    from .shared_knowledge_batch import lookup_batch
+    result = lookup_batch(records, [query])
+    row = (result.get("results") or [{}])[0]
+    status = row.get("status", result.get("status"))
+    code = {"found": "MATCH_FOUND", "no-matching-record": "VERIFIED_NO_MATCH",
+            "skipped-private-scope": "UNSUPPORTED_SCOPE", "private-snapshot-unavailable": "MISSING_DATA",
+            "snapshot-unavailable": "MISSING_DATA", "disabled-by-policy": "DISABLED_BY_POLICY"}.get(status, "UNCLASSIFIED")
+    if status == "snapshot-unavailable" and result.get("reason") == "KNOWLEDGE_FRESHNESS_EXPIRED":
+        code = "EXPIRED"
+    elif status == "snapshot-unavailable" and result.get("reason") in {"KNOWLEDGE_BOUNDED_INDEX_UNAVAILABLE", "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE",
+                                  "KNOWLEDGE_FRESHNESS_INVALID", "KNOWLEDGE_FRESHNESS_MISSING"}:
+        code = "INTEGRITY_REJECTED"
+    identity = row if "snapshotSource" in row or status in {"skipped-private-scope", "private-snapshot-unavailable"} else result
+    out = {"ok": status in {"found", "no-matching-record"}, "status": status, "diagnosis": source_diagnostics.diagnosis(code),
+           "snapshotSchema": identity.get("snapshotSchema"), "snapshotSource": identity.get("snapshotSource", "none"),
+           "authority": "ADVISORY_ONLY",
+           "matchingCount": row.get("matchingCount", 0), "requiresProjectVerification": True}
+    if identity.get("snapshotSha256"):
+        out["snapshotSha256"] = identity["snapshotSha256"]
+    return out
+
+
 def _osv_directory():
     configured = os.environ.get("DEPLOOM_MCP_OSV_DIR")
     return Path(configured) if configured else None
 
 
 def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
-                        expected_mcp_version=None, expected_core_revision=None):
+                        expected_mcp_version=None, expected_core_revision=None, knowledge_query=None):
     """Compose existing status functions. No directory is created, even if absent."""
     runtime = _runtime()
     runtime["expectedPins"] = {"mcp": "NOT_SUPPLIED", "core": "NOT_SUPPLIED"}
@@ -219,16 +330,23 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
                    "knowledgeV1": cache_status.knowledge_status(records, legacy=True),
                    "knowledgeV2": cache_status.knowledge_status(records),
                    "knowledgeV3": cache_status.knowledge_status(records, scoped=True)}
-        preferred = next((n for n in (3, 2) if sources[f"knowledgeV{n}"]["status"] == "READY"), None)
+        schema = cache_status.preferred_knowledge_schema(sources)
+        preferred = schema if sources[f"knowledgeV{schema}"]["status"] == "READY" else None
         state = {"status": "PARTIAL" if preferred else "UNKNOWN", "sources": sources,
                  "preferredKnowledgeSchema": preferred}
     else:
         state = cache_status.status_all(osv, records)
     history = refresh_history.read(osv, records) if osv is not None else {"status": "NOT_RECORDED"}
+    policy_unsafe = bool(os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES", "").strip()) and (
+        runtime["status"] == "INCOMPATIBLE" or runtime.get("coreIntegrity") != "MATCHES_RELEASE_INVENTORY")
+    state["sources"]["privateKnowledge"] = (
+        {"status": "UNKNOWN", "reason": "CORE_POLICY_UNVERIFIED", "optional": True}
+        if policy_unsafe else _private_source())
     for name, row in state["sources"].items():
         row["scope"] = "LOCAL_CACHE"
-        row["lastRefresh"] = (history["sources"][name] | {"attemptedAt": history["attemptedAt"]}
+        row["lastRefresh"] = (history["sources"].get(name, {"status": "NOT_RECORDED"}) | {"attemptedAt": history["attemptedAt"]}
                               if history["status"] == "RECORDED" else {"status": history["status"]})
+        source_diagnostics.describe_source(name, row)
     disabled = cached_knowledge_disabled()
     selected = None if disabled else state["preferredKnowledgeSchema"]
     snapshot = (dict(state["sources"][f"knowledgeV{selected}"]) | {"schema": selected}
@@ -240,18 +358,21 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
     if runtime["status"] != "READY":
         actions.append({"code": "CHECK_INSTALLED_RUNTIME", "action": "Use the intended installed wheel and compare MCP/Core pins before release acceptance."})
     for name, row in state["sources"].items():
+        if row.get("optional") and row["status"] == "NOT_CONFIGURED":
+            continue
         if row.get("reason") == "KNOWLEDGE_SNAPSHOT_BUSY":
             actions.append({"code": "RETRY_AFTER_CACHE_UPDATE", "source": name,
                             "action": "Wait for the active cache update to finish, then repeat this diagnostic."})
         elif row["status"] != "READY":
             actions.append({"code": "REFRESH_SOURCE_EXPLICITLY", "source": name,
                             "reason": row.get("reason", "SNAPSHOT_UNAVAILABLE"),
-                            "action": "Run an explicitly authorized cache refresh, then repeat this read-only diagnostic."})
+                            "action": row["diagnosis"]["nextAction"]})
         elif row["lastRefresh"].get("status") == "UNKNOWN":
             actions.append({"code": "REVIEW_LAST_REFRESH_FAILURE", "source": name,
                             "action": "The verified local snapshot is usable; inspect the failed refresh before retrying."})
     version = _version(cli_version if cli_version is not None else os.environ.get("DEPLOOM_CLI_VERSION"))
-    return {"ok": runtime["status"] == "READY" and state["status"] == "READY" and not disabled, "schemaVersion": 1,
+    report = {"ok": runtime["status"] == "READY" and state["status"] == "READY" and not disabled, "schemaVersion": 1,
+            "diagnosticVersion": 1,
             "kind": "installed-state", "authority": "DIAGNOSTIC_ONLY", "readOnly": True,
             "status": ("INCOMPATIBLE" if runtime["status"] == "INCOMPATIBLE" else
                        state["status"] if runtime["status"] == "READY" else
@@ -260,26 +381,71 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
             "runtime": runtime, "sources": state["sources"], "selectedKnowledgeSnapshot": snapshot,
             "knowledgePolicy": {"cachedKnowledgeEnabled": not disabled,
                                 "mirrorOnly": mirror_knowledge_only(),
-                                "privateSnapshot": "CONFIGURED_NOT_INSPECTED" if os.environ.get("DEPLOOM_MCP_PRIVATE_KNOWLEDGE_DIR") else "NOT_CONFIGURED"},
+                                "privateSnapshot": state["sources"]["privateKnowledge"]["status"]},
             "knowledgeStates": {"prepared": {"status": "NOT_OBSERVED"},
                                 "published": {"status": "NOT_CHECKED", "reason": "LOCAL_READ_ONLY_DIAGNOSTIC"},
                                 "local": {"status": "DISABLED_BY_POLICY" if disabled else "READY" if selected else "UNKNOWN", "schema": selected}},
             "refreshHistory": {k: v for k, v in history.items() if k != "sources"},
             "nextActions": actions, "requiresProjectVerification": True,
             "projectCheck": "Check recommendation conditions and run the recipient project's existing build, tests and affected user flows."}
+    if knowledge_query is not None:
+        report["knowledgeQuery"] = (
+            {"ok": False, "status": "core-policy-unverified", "authority": "ADVISORY_ONLY",
+             "diagnosis": source_diagnostics.diagnosis("CORE_POLICY_UNVERIFIED"),
+             "snapshotSchema": None, "matchingCount": 0, "requiresProjectVerification": True}
+            if policy_unsafe else _query(records, knowledge_query))
+        if not report["knowledgeQuery"]["ok"]:
+            report["ok"] = False
+            if report["status"] == "READY":
+                report["status"] = "PARTIAL"
+    return report
 
 
 def human_readable(report):
+    def timestamp(value):
+        if type(value) in (int, float):
+            try:
+                from datetime import datetime, timezone
+                return datetime.fromtimestamp(value, timezone.utc).isoformat() + f" ({value} Unix seconds)"
+            except (ValueError, OverflowError, OSError):
+                return "NOT_OBSERVED"
+        return str(value)
     runtime = report["runtime"]
     lines = [f"DepLoom installed state: {report['status']}",
              f"CLI {report['cli']['version'] or 'unknown'}; MCP {runtime['mcpVersion'] or 'unknown'}; Core {runtime['coreVersion'] or 'unknown'}",
              f"Runtime: {runtime['loadingSource']} / {runtime['status']}",
              f"Install origin: {runtime.get('installOrigin', {}).get('kind', 'UNKNOWN')} (installer metadata; publication not checked)",
              f"Core pin: {runtime['coreRevision'] or 'unknown'} ({runtime['coreIntegrity']})"]
+    skill = runtime.get("skill", {})
+    lines.append(f"Skill: {skill.get('contractVersion', 'unknown')} / {skill.get('status', 'NOT_OBSERVED')}; client activation NOT_OBSERVED")
+    identity = runtime.get("sourceIdentity", {})
+    for key in ("revision", "manifestSha256", "archiveSha256"):
+        if identity.get(key):
+            lines.append(f"Runtime {key}: {identity[key]}")
     for name, row in report["sources"].items():
         identity = f" revision {row['revision']}" if "revision" in row else f" {row['edition']}" if "edition" in row else ""
         last = row["lastRefresh"]["status"]
         lines.append(f"{name}: {row['status']}{identity}; {row.get('freshness', row.get('reason', 'unknown'))}; last refresh {last}")
+        if "dimensions" in row:
+            axes = row["dimensions"]
+            lines.append(f"  Signature {axes['signature']}; freshness {axes['freshness']}; completeness {axes['completeness']}; scope {axes['scope']}")
+            lines.append(f"  Signature scope {axes.get('signatureScope', 'NOT_OBSERVED')}; publication signature {axes.get('publicationSignature', 'NOT_OBSERVED')}")
+            lines.append("  " + row["diagnosis"]["explanation"])
+        for key in ("issuedAt", "publishedAt", "expiresAt", "checkedAt"):
+            if key in row:
+                lines.append(f"  {key}: {timestamp(row[key])}")
+        if "coverage" in row:
+            coverage = row["coverage"]
+            lines.append(f"  Coverage: {coverage.get('packages', 'unknown')} packages; declared managers {', '.join(coverage.get('declaredManagers', [])) or 'NOT_DECLARED'}")
+            lines.append("  Evidence levels: " + json.dumps(coverage.get("evidenceLevels", {}), sort_keys=True))
+            lines.append(f"  Native platform coverage {coverage.get('nativePlatformCoverage', 'NOT_INFERRED')}; browser coverage {coverage.get('browserCoverage', 'NOT_INFERRED')}; recipient verification {coverage.get('recipientVerification', 'REQUIRED')}")
+        failure = row["lastRefresh"].get("observations", {}).get("failure")
+        if failure:
+            lines.append(f"  Last attempt: {failure['category']} / {failure['mechanism']}" +
+                         (f" / HTTP {failure['httpStatus']}" if "httpStatus" in failure else ""))
+    if "knowledgeQuery" in report:
+        lines.append("Knowledge query: " + report["knowledgeQuery"]["diagnosis"]["code"] + "; " + report["knowledgeQuery"]["diagnosis"]["explanation"])
+        lines.append("Next: " + report["knowledgeQuery"]["diagnosis"]["nextAction"])
     lines.append("Publisher current edition: not checked. Prepared corpus: not observed.")
     lines.extend("Next: " + item["action"] for item in report["nextActions"])
     lines.append("Project verification: " + report["projectCheck"])
@@ -294,10 +460,20 @@ def main(argv=None):
     parser.add_argument("--cli-version")
     parser.add_argument("--expected-mcp-version")
     parser.add_argument("--expected-core-revision")
+    parser.add_argument("--package")
+    parser.add_argument("--from-version")
+    parser.add_argument("--to-version")
+    parser.add_argument("--manager", choices=("npm", "pnpm", "yarn"), default="npm")
     args = parser.parse_args(argv)
+    query = None
+    if any((args.package, args.from_version, args.to_version)):
+        if not all((args.package, args.from_version, args.to_version)):
+            parser.error("--package, --from-version and --to-version must be supplied together")
+        query = {"package": args.package, "from_version": args.from_version,
+                 "to_version": args.to_version, "package_manager": args.manager}
     report = get_installed_state(osv_root=args.osv_directory, records_root=args.records_directory,
                                 cli_version=args.cli_version, expected_mcp_version=args.expected_mcp_version,
-                                expected_core_revision=args.expected_core_revision)
+                                expected_core_revision=args.expected_core_revision, knowledge_query=query)
     print(json.dumps(report, sort_keys=True) if args.json else human_readable(report))
     return 0 if report["ok"] else 2 if report["status"] == "INCOMPATIBLE" else 1
 

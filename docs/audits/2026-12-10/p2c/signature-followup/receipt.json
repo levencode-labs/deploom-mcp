@@ -1,0 +1,42 @@
+{
+  "scope": "SOURCE_CONTRACT_TESTS_NOT_RELEASE_ACCEPTANCE",
+  "parentLocalCommit": "d25742a5b4bf76d3e47c138f19374c0051acd859",
+  "parentRemoteCommit": "6f84378db4f350732b05fa1603ec5cc4d95801c3",
+  "python": "3.12.16",
+  "command": [
+    "python",
+    "-m",
+    "unittest",
+    "test_source_diagnostics",
+    "test_installed_diagnostics",
+    "test_cache_status",
+    "test_cache_refresh_cli",
+    "test_knowledge_freshness",
+    "test_public_cache",
+    "-q"
+  ],
+  "exitCode": 0,
+  "change": "Report bad bounded index signature independently of still verified publication metadata and freshness; never clear retained expiry proof.",
+  "files": [
+    {
+      "path": "src/deploom_mcp/source_diagnostics.py",
+      "bytes": 10213,
+      "sha256": "ef5b55decf19bb2bdff3a615bde7e0c3f5ef4d1edd451b39c2d85435c7984c6a"
+    },
+    {
+      "path": "src/deploom_mcp/cache_status.py",
+      "bytes": 9616,
+      "sha256": "102733646bfcdf854a8e0e62ae7218f4d33886d8debce93eb90bf7e4a1b83b2c"
+    },
+    {
+      "path": "tests/test_source_diagnostics.py",
+      "bytes": 11159,
+      "sha256": "b9e5e24317e79eb69b2c17affd950627b114461af165ed58a3efd427410e25db"
+    },
+    {
+      "path": "docs/audits/2026-12-10/p2c/signature-followup/focused-tests.log",
+      "bytes": 98,
+      "sha256": "1a9f9f1f4314bb3cc4ae367b8cb94d6a79ed85f91b33ed4b32ba71b3f9ef299b"
+    }
+  ]
+}
