@@ -199,6 +199,9 @@ def evaluate(predicate, observation, package):
                        [{"mode": observed, "inputDigest": observation.get("inputDigest")} ] if observed else ())
     if kind == "PACKAGE_MANAGER":
         manager, mode = observation.get("manager"), observation.get("managerMode")
+        if not isinstance(manager, str) or not manager.strip():
+            return finish("UNKNOWN", "PROJECT_MANAGER_NOT_OBSERVED", (),
+                          "Confirm the recipient's package manager from its canonical lockfile.")
         matches = manager in predicate["names"]
         if "modes" in predicate:
             unspecific = mode == "yarn-berry" and any(item.startswith("yarn-berry-") for item in predicate["modes"])

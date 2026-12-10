@@ -63,13 +63,14 @@ def applicability(card, query, observation):
     confirmed, contradicted = [], []
     unknown = [{"conditionIndex": index} for index in range(len(card["conditions"]))]
     manager = {"conditionId": "package-manager", "expected": card["packageManagers"]}
-    if observation["status"] == "OBSERVED":
-        manager.update(observed=observation["manager"], inputDigest=observation["inputDigest"],
+    observed_manager = observation.get("manager")
+    if observation.get("status") == "OBSERVED" and isinstance(observed_manager, str) and observed_manager.strip():
+        manager.update(observed=observed_manager, inputDigest=observation.get("inputDigest"),
                        basis="LOCAL_PROJECT_CAPABILITIES")
-        (confirmed if observation["manager"] in card["packageManagers"] else contradicted).append(manager)
-        if observation["manager"] != query["package_manager"]:
+        (confirmed if observed_manager in card["packageManagers"] else contradicted).append(manager)
+        if observed_manager != query["package_manager"]:
             contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
-                                 "observed": observation["manager"], "basis": "LOCAL_PROJECT_CAPABILITIES"})
+                                 "observed": observed_manager, "basis": "LOCAL_PROJECT_CAPABILITIES"})
     else:
         unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
     typed = []

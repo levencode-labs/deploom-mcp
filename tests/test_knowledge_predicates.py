@@ -17,7 +17,7 @@ from deploom_mcp import shared_knowledge_batch as batch
 from deploom_mcp import shared_knowledge_evidence as evidence
 from deploom_mcp import shared_records_v4 as typed
 from deploom_mcp.knowledge_contract_v3 import validate_record
-from deploom_mcp.knowledge_recommendations import recommendation_id
+from deploom_mcp.knowledge_recommendations import applicability, recommendation_id
 import test_shared_knowledge_batch as fixture
 from test_shared_knowledge_batch import compact, query
 
@@ -37,6 +37,30 @@ def observation(**fields):
 
 
 class PredicateMatrixTests(unittest.TestCase):
+    def test_manager_absence_is_unknown_but_explicit_mismatch_is_negative(self):
+        rule = predicate("PACKAGE_MANAGER", names=["npm"])
+        card = {"package": "react-dom", "packageManagers": ["npm"], "conditions": ["Use npm"],
+                "predicateContract": {"schema": 1, "predicates": [rule]}, "verification": ["Check the lockfile"],
+                "matchStrength": "verified-exact-transition", "testedTransition": {"from": "18.2.0", "to": "18.3.1"}}
+        for context, expected in (({}, "UNKNOWN"), ({"status": "OBSERVED"}, "UNKNOWN"),
+                                  (observation(manager=None), "UNKNOWN"), (observation(manager=""), "UNKNOWN"),
+                                  (observation(manager="pnpm", managerMode="pnpm"), "NOT_APPLICABLE"),
+                                  (observation(), "APPLICABLE")):
+            with self.subTest(context=context):
+                result = predicates.evaluate(rule, context, "react-dom")
+                self.assertEqual(expected, result["status"])
+                combined = applicability(card, query(), context)
+                self.assertEqual(expected, combined["status"])
+                self.assertEqual([result], combined["predicateResults"])
+                if expected == "UNKNOWN":
+                    self.assertEqual([], result["observations"])
+                    self.assertEqual([], combined["contradictedConditions"])
+                    self.assertTrue(combined["nextProjectCheck"])
+                    if context.get("status") == "OBSERVED":
+                        self.assertEqual("PROJECT_MANAGER_NOT_OBSERVED", result["reason"])
+                else:
+                    self.assertEqual(context["manager"], result["observations"][0]["name"])
+
     def test_every_kind_has_positive_negative_unknown_and_a_next_check(self):
         imported = {"package": "react-dom", "form": "MODULE_IMPORT", "specifier": "react-dom",
                     "knownImportedSymbols": ["render"], "path": "src/main.tsx", "beforeSha256": "a" * 64}
