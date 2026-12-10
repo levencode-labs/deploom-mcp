@@ -81,17 +81,20 @@ def verified_index(raw, signature, *, domain=DOMAIN, schema=SCHEMA):
     return data
 
 
-def verified_shard(raw, desc, bucket, *, require_scope=False):
+def verified_shard(raw, desc, bucket, *, require_scope=False, typed=False):
     if not isinstance(raw, bytes) or len(raw) != desc["bytes"] or digest(raw) != desc["sha256"]:
         raise ValueError("Knowledge shard integrity mismatch")
     data = parse(raw)
     if (not isinstance(data, dict) or set(data) != {"schema", "records"}
-            or type(data["schema"]) is not int or data["schema"] != 2
+            or type(data["schema"]) is not int or data["schema"] != (3 if typed else 2)
             or not isinstance(data["records"], list) or len(data["records"]) != desc["records"]):
         raise ValueError("Invalid knowledge shard schema")
     seen = set()
+    validator = validate_record
+    if typed:
+        from .knowledge_contract_v3 import validate_record as validator
     for record in data["records"]:
-        validate_record(record)
+        validator(record)
         if require_scope and "evidenceScope" not in record:
             raise ValueError("Scoped knowledge requires explicit evidence scope")
         if hashlib.sha256(record["package"].encode("ascii")).hexdigest()[:2] != bucket:
@@ -102,12 +105,12 @@ def verified_shard(raw, desc, bucket, *, require_scope=False):
     return data["records"]
 
 
-def read_shard(db, desc, bucket, window, *, require_scope=False):
+def read_shard(db, desc, bucket, window, *, require_scope=False, typed=False):
     try:
         row = db.execute("SELECT data FROM shard WHERE path=?", (desc["path"],)).fetchone()
         if row is None:
             raise ValueError("Missing signed knowledge shard")
-        return verified_shard(row[0], desc, bucket, require_scope=require_scope)
+        return verified_shard(row[0], desc, bucket, require_scope=require_scope, typed=typed)
     except ERRORS as exc:
         if freshness.is_bound(window):
             raise freshness.FreshnessError(
@@ -265,7 +268,8 @@ def _prepare_shards(db, index, read, *, parallel):
                                 (desc["path"], desc["bytes"])).fetchone()
             if cached is not None:
                 try:
-                    records = verified_shard(cached[0], desc, bucket, require_scope=index["schema"] == 3)
+                    records = verified_shard(cached[0], desc, bucket, require_scope=index["schema"] >= 3,
+                                             typed=index["schema"] == 4)
                 except ERRORS:
                     pass
                 else:
@@ -276,7 +280,8 @@ def _prepare_shards(db, index, read, *, parallel):
     def download(entry):
         bucket, desc = entry
         payload = read(desc["path"], desc["bytes"])
-        return desc, payload, verified_shard(payload, desc, bucket, require_scope=index["schema"] == 3)
+        return desc, payload, verified_shard(payload, desc, bucket, require_scope=index["schema"] >= 3,
+                                            typed=index["schema"] == 4)
 
     if not parallel or len(missing) <= 1:
         for entry in missing:
@@ -392,7 +397,7 @@ def lookup(root, package, from_version, to_version, *, manager="npm", database=D
                       "snapshotSource": "verified-pages", "snapshotSchema": schema,
                       "knowledge": [], "observations": [], "recipes": []}
             for desc in index["buckets"].get(bucket, []):
-                for record in read_shard(db, desc, bucket, window, require_scope=schema == 3):
+                for record in read_shard(db, desc, bucket, window, require_scope=schema >= 3, typed=schema == 4):
                     strength = query_match(record, package, from_version, to_version, manager)
                     if strength:
                         result["knowledge"].append(projection(record, strength))

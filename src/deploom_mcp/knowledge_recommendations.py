@@ -17,7 +17,9 @@ MATCH_ORDER = {"verified-exact-transition": 0, "major-line-candidate": 1,
 
 
 def recommendation_identity(record):
-    return {"schema": 1, "package": record["package"], "kind": record["kind"],
+    return {"schema": 2 if "applicability" in record else 1,
+            **({"predicateContract": record["applicability"]} if "applicability" in record else {}),
+            "package": record["package"], "kind": record["kind"],
             "verifiedTransitions": sorted(record["verifiedTransitions"], key=lambda item: (item["from"], item["to"])),
             "packageManagers": sorted(record["packageManagers"]),
             "conditions": sorted(record["conditions"]),
@@ -69,13 +71,27 @@ def applicability(card, query, observation):
                                  "observed": observation["manager"], "basis": "LOCAL_PROJECT_CAPABILITIES"})
     else:
         unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
-    return {"status": "CONTRADICTED" if contradicted else "UNKNOWN",
+    typed = []
+    if card.get("predicateContract"):
+        from .knowledge_predicates import evaluate
+        typed = [evaluate(predicate, observation, card["package"])
+                 for predicate in card["predicateContract"]["predicates"]]
+        covered = {row["conditionIndex"] for row in typed}
+        unknown = [row for row in unknown if row["conditionIndex"] not in covered]
+        for row in typed:
+            {"APPLICABLE": confirmed, "NOT_APPLICABLE": contradicted, "UNKNOWN": unknown}[row["status"]].append(row)
+        if card["matchStrength"] != "verified-exact-transition":
+            unknown.append({"conditionId": "transition", "reason": "TYPED_PREDICATES_REQUIRE_EXACT_TESTED_TRANSITION"})
+    status = ("NOT_APPLICABLE" if typed else "CONTRADICTED") if contradicted else "UNKNOWN" if unknown or not typed else "APPLICABLE"
+    return {"status": status,
             "confirmedConditions": confirmed, "unknownConditions": unknown,
-            "semanticConditionsReason": "SEMANTIC_CONDITION_NOT_MACHINE_VERIFIED",
+            "semanticConditionsReason": "DECLARATIVE_STATIC_PREDICATES_ONLY" if typed else "SEMANTIC_CONDITION_NOT_MACHINE_VERIFIED",
+            **({"predicateResults": typed, "predicateAuthority": "SIGNED_RECORD_DECLARATION",
+                "scope": "BOUNDED_HOST_OBSERVATIONS_NOT_RECIPIENT_ACCEPTANCE"} if typed else {}),
             "contradictedConditions": contradicted,
             "queryMatch": {"strength": card["matchStrength"],
                            "requested": {"from": query["from_version"], "to": query["to_version"]},
                            "tested": card["testedTransition"],
                            "manager": query["package_manager"]},
-            "nextProjectCheck": card["verification"][0],
+            "nextProjectCheck": next((row["nextCheck"] for row in typed if row["status"] == "UNKNOWN"), card["verification"][0]),
             "requiresProjectVerification": True}

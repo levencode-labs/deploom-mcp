@@ -1,6 +1,6 @@
 """Local syntax observations only. No source bodies leave the trusted host."""
 from __future__ import annotations
-import hashlib,json,os,shutil,stat,time,uuid
+import hashlib,json,os,re,shutil,stat,time,uuid
 from deploom_mcp import migration_observation_cache as syntax_cache
 from contextlib import ExitStack
 from itertools import groupby
@@ -18,7 +18,7 @@ EXCLUDED={'node_modules','.git','.dependency-roadmap','.idea','.vs','.vscode','.
 _BUNDLED_PARSER=Path(__file__).with_name('resources')/'typescript'/'lib'/'typescript.js'
 _BUNDLED_PARSER_SHA256='569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39'
 _PARSER_VERSION='6.0.3'
-_PARSER_COUNTS = ('parseErrors', 'dynamicLoads', 'aliasLoads', 'dynamicConfigs', 'omittedObservations', 'omittedSymbols')
+_PARSER_COUNTS = ('parseErrors', 'dynamicLoads', 'aliasLoads', 'dynamicConfigs', 'omittedObservations', 'omittedSymbols', 'unresolvedAliases')
 
 def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE');project=Path(project);state=Path(state)
@@ -124,7 +124,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                     continue
                 keys = {package: selectors for pattern, package, selectors in config_keys or ()
                         if pattern.fullmatch(name)}
-                if suffix not in SUFFIXES and not keys:
+                if suffix not in SUFFIXES and not keys and not re.fullmatch(r'tsconfig(?:\.[A-Za-z0-9_-]+)*\.json', name):
                     continue
                 coverage['eligible'] += 1
                 if len(files) >= 256:
@@ -193,7 +193,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                 if not hits or error.code not in {'USAGE_PARSER_INCOMPLETE', 'USAGE_PARSER_PROTOCOL_INVALID'}:
                     raise
         else:
-            parsed = syntax_cache.empty(_PARSER_VERSION)
+            parsed = syntax_cache.empty(_PARSER_VERSION, context)
         combined = syntax_cache.combine(files, hits, parsed) if parsed is not None else None
         if combined is None:
             # A partial parse can hit the transport cap before earlier cached
@@ -216,16 +216,17 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                         return _app(status='STALE', reason='USAGE_SOURCE_CHANGED')
         if time.monotonic() >= deadline:
             return _app(reason='USAGE_DEADLINE')
-        syntax_cache.remember(keys, parsed)
+        syntax_cache.remember(keys, parsed, context)
         hashes = dict(identities)
         for row in parsed['observations']:
             row['beforeSha256'] = hashes[row['path']]
         coverage.update({name: parsed[name] for name in _PARSER_COUNTS})
-        incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached','parseErrors','dynamicLoads','aliasLoads','dynamicConfigs','omittedObservations','omittedSymbols'])
+        incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached',*_PARSER_COUNTS])
         result.update(status='UNKNOWN' if incomplete else ('OBSERVED_SYNTAX_ONLY' if parsed['observations'] else 'NOT_OBSERVED_SCOPED'),
             reason='PARTIAL_OR_DYNAMIC_SCOPE' if incomplete else 'DECLARED_JS_TS_SYNTAX_SCOPE_ONLY',sourceIdentity=source_identity,
             localCoverage=coverage,observations=parsed['observations'],fileManifestDigest=digest(encoded(identities)),
             parser={'name':'typescript','version':_PARSER_VERSION,'sha256':expected,'helperSha256':helper_digest},parserReportedCpuSeconds=parsed.get('parserReportedCpuSeconds'),
+            nodeVersion=parsed.get('nodeVersion'),
             absenceClaimScope='INSPECTED_JS_TS_FILES_ONLY_NOT_RUNTIME_OR_WHOLE_PROJECT')
         return result
     except ProcessRunnerError as error:

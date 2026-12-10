@@ -195,6 +195,7 @@ def query_match(row, package, from_version, to_version, manager="npm"):
 
 def projection(row, strength):
     return {
+        **({"predicateContract": row["applicability"]} if row.get("schema") == 3 and "applicability" in row else {}),
         "id": row["id"], "kind": row["kind"], "package": row["package"],
         "title": row["title"], "summary": row["summary"],
         "conditions": row["conditions"], "actions": row["actions"],

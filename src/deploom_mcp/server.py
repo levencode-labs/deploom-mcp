@@ -1197,7 +1197,8 @@ async def explain_conflict_tool(
         "playbooks and failure modes, with negative controls and exact-vs-candidate "
         "strength, distinct recommendation counts, ranking reasons and snapshot-bound evidence pages. "
         "Large batches include a summary for each match. Fetch a record by recordId, the row query, and its pinned "
-        "snapshot (row override or batch schema/revision/sha256). Optional project_path observes local manager conditions only. "
+        "snapshot (row override or batch schema/revision/sha256). Optional project_path observes manager and signed typed conditions "
+        "with bounded local AST/config/lock inspection; missing and dynamic inputs remain UNKNOWN. "
         "No network, execution, solver changes, user-data upload or cache refresh. "
         "Provide each item with package, from_version, to_version and package_manager."
     ),

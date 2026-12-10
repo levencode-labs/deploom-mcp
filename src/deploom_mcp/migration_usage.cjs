@@ -11,7 +11,7 @@ const esmSourceOptions={languageVersion:ts.ScriptTarget.Latest,impliedNodeFormat
  setExternalModuleIndicator:ts.getSetExternalModuleIndicator({moduleDetection:ts.ModuleDetectionKind.Auto})};
 const counts=new Map();
 const observationLimits={perPackage:16,total:48};
-let parseErrors=0,dynamicLoads=0,aliasLoads=0,dynamicConfigs=0,omittedObservations=0,omittedSymbols=0;
+let parseErrors=0,dynamicLoads=0,aliasLoads=0,dynamicConfigs=0,omittedObservations=0,omittedSymbols=0,unresolvedAliases=0;
 function targetOf(specifier){
  const parts=specifier.split('/');
  const name=parts.slice(0,specifier.startsWith('@')?2:1).join('/');
@@ -42,7 +42,7 @@ for(const file of payload.files){
  const sourceOptions=/\.(?:mjs|mts)$/.test(ext)?esmSourceOptions:ts.ScriptTarget.Latest;
  const source=ext.endsWith('.json')?ts.parseJsonText(file.path,file.text):ts.createSourceFile(file.path,file.text,sourceOptions,true,kind);
  if(source.parseDiagnostics.length){parseErrors+=source.parseDiagnostics.length;continue;}
- const viteConfigNames=new Map(),moduleBindings=new Map();
+ const viteConfigNames=new Map(),moduleBindings=new Map(),namedBindings=new Map();
  let checker;
  function localSymbol(node){
   if(!checker){
@@ -60,6 +60,13 @@ for(const file of payload.files){
   if(ts.isShorthandPropertyAssignment(node.parent)&&node.parent.name===node)
    return checker.getShorthandAssignmentValueSymbol(node.parent);
   return checker.getSymbolAtLocation(node);
+ }
+ if(/(?:^|\/)tsconfig(?:\.[a-z0-9_-]+)*\.json$/i.test(file.path)){
+  function aliases(node){
+   if(ts.isPropertyAssignment(node)&&['paths','baseUrl','extends'].includes(nameOf(node.name)))unresolvedAliases++;
+   ts.forEachChild(node,aliases);
+  }
+  aliases(source);
  }
  const assigned=new Set(),memberWrites=new Set();
  let globalRequireAssigned=false;
@@ -95,7 +102,7 @@ for(const file of payload.files){
  // Escaped identifiers can still resolve to the CommonJS loader.
  const mayRequire=file.text.includes('require')||file.text.includes('\\');
  const mayAwaitImport=file.text.includes('import')&&file.text.includes('await');
- if(mayRequire||mayAwaitImport)checkAssignments(source);
+ if(mayRequire||mayAwaitImport||file.text.includes('import'))checkAssignments(source);
  function isDynamicImport(node){return ts.isCallExpression(node)&&node.expression.kind===ts.SyntaxKind.ImportKeyword;}
  function isUnshadowedRequire(node){
   return ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&node.expression.text==='require'
@@ -295,6 +302,12 @@ for(const file of payload.files){
       if(symbol)moduleBindings.set(symbol,{packageName,specifier});
      }
     }
+    if(namespace&&ts.isNamedImports(namespace))for(const element of namespace.elements){
+     if(!element.isTypeOnly){
+      const symbol=localSymbol(element.name);
+      if(symbol)namedBindings.set(symbol,{packageName,specifier,name:(element.propertyName||element.name).text});
+     }
+    }
    }
   }
   if(targets.has('vite')&&ts.isImportDeclaration(statement)&&!statement.importClause?.isTypeOnly
@@ -356,6 +369,44 @@ for(const file of payload.files){
    }
   }
   if(ts.isCallExpression(node)){
+   const callee=ts.skipOuterExpressions(node.expression);
+   let api;
+   if(ts.isIdentifier(callee)){
+    let target=callee,stable=true;
+    for(let hops=0;hops<32&&ts.isIdentifier(target);hops++){
+     const current=localSymbol(target);
+     stable&&=!assigned.has(current);
+     if(namedBindings.has(current)){
+      if(stable)api=namedBindings.get(current);else aliasLoads++;
+      break;
+     }
+     const declaration=current?.declarations?.length===1?current.declarations[0]:null;
+     if(!declaration||!ts.isVariableDeclaration(declaration)||!declaration.initializer)break;
+     stable&&=declaration.getEnd()<=callee.getStart(source);
+     target=ts.skipOuterExpressions(declaration.initializer);
+    }
+    const symbol=localSymbol(callee);
+    if(!api&&!assigned.has(symbol)){
+     const declaration=symbol?.declarations?.length===1?symbol.declarations[0]:null;
+     if(declaration&&ts.isBindingElement(declaration)&&!declaration.initializer&&!declaration.dotDotDotToken
+        &&ts.isObjectBindingPattern(declaration.parent)&&ts.isVariableDeclaration(declaration.parent.parent)){
+      const binding=moduleBinding(declaration.parent.parent.initializer);
+      const name=nameOf(declaration.propertyName||declaration.name);
+      if(binding?.stable&&name&&!modifiedModules.has(moduleKey(binding)))api={...binding,name};
+     }
+    }
+   }else if(isMember(callee)){
+    const receiver=ts.skipOuterExpressions(callee.expression),name=memberName(callee);
+    const symbol=ts.isIdentifier(receiver)?localSymbol(receiver):null;
+    const changed=symbol&&[...memberWrites].some(member=>ts.isIdentifier(member.expression)&&localSymbol(member.expression)===symbol);
+    const imported=symbol&&!assigned.has(symbol)&&!changed?moduleBindings.get(symbol):null;
+    if(changed&&moduleBindings.has(symbol))aliasLoads++;
+    const binding=imported||moduleBinding(receiver);
+    if(binding&&name&&(imported||binding.stable&&!modifiedModules.has(moduleKey(binding))))api={...binding,name};
+    else if(binding)aliasLoads++;
+   }
+   if(api&&api.name.length<=80)add(node,api.packageName,'API_CALL',
+    {specifier:api.specifier,knownImportedSymbols:[api.name],executionOrUseProven:false});
    const unshadowedRequire=isUnshadowedRequire(node);
    if(unshadowedRequire&&globalRequireAssigned)aliasLoads++;
    const isRequire=unshadowedRequire&&!globalRequireAssigned;
@@ -408,5 +459,5 @@ for(const file of payload.files){
  visit(source);
 }
 const cpu=process.cpuUsage();
-process.stdout.write(JSON.stringify({parserVersion:ts.version,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,
+process.stdout.write(JSON.stringify({parserVersion:ts.version,nodeVersion:process.versions.node,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,unresolvedAliases,
  sourceEvaluationPerformed:false,projectImportsResolved:false}));
