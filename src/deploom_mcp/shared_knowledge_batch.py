@@ -97,8 +97,10 @@ def _summary(card):
         "applicability": {"status": applicability["status"],
                           "contradictedConditions": applicability["contradictedConditions"],
                           "unknownConditionCount": len(applicability["unknownConditions"]),
-                          "unknownReasons": sorted({row.get("reason", "UNSTRUCTURED_CONDITION") for row in applicability["unknownConditions"]}),
-                          "nextProjectCheck": applicability.get("nextProjectCheck")},
+                          **({"unknownReasons": sorted({row.get("reason", "UNSTRUCTURED_CONDITION")
+                                                        for row in applicability["unknownConditions"]}),
+                              "nextProjectCheck": applicability.get("nextProjectCheck")}
+                             if applicability.get("predicateResults") else {})},
     }
 
 
@@ -170,7 +172,7 @@ def compact_tool_payload(response, fits):
               "snapshotRevision", "snapshotSha256", "sourceSha256", "queryCount", "requiresProjectVerification",
               "projectObservation", "reason", "freshness", "issuedAt", "expiresAt") if key in response}
     result.update(results=[], evidenceTool="get_shared_migration_evidence", detailLevel="summary")
-    condition_sets = []
+    condition_sets, unknown_sets = [], []
     for row in response["results"]:
         item = {key: row[key] for key in (*sorted(REQUIRED), "index", "status", "matchingCount", "duplicateOf",
                 "snapshotSource", "snapshotSchema", "snapshotSha256") if key in row}
@@ -182,13 +184,18 @@ def compact_tool_payload(response, fits):
         for card in row["knowledge"][:1]:
             applicability = card["applicability"]
             observed = {"status": applicability["status"]}
-            if applicability.get("unknownConditions"):
-                observed["unknownReasons"] = sorted({item.get("reason", "UNSTRUCTURED_CONDITION")
-                                                     for item in applicability["unknownConditions"]})
-                observed["nextProjectCheck"] = applicability.get("nextProjectCheck")
-            elif applicability.get("unknownConditionCount"):
-                observed.update(unknownReasons=applicability.get("unknownReasons", ["INSPECT_PINNED_DETAILS"]),
-                                nextProjectCheck=applicability.get("nextProjectCheck"))
+            unknown = None
+            if applicability.get("predicateResults") and applicability.get("unknownConditions"):
+                unknown = {"reasons": sorted({item.get("reason", "UNSTRUCTURED_CONDITION")
+                                               for item in applicability["unknownConditions"]}),
+                           "nextProjectCheck": applicability.get("nextProjectCheck")}
+            elif applicability.get("unknownReasons"):
+                unknown = {"reasons": applicability["unknownReasons"],
+                           "nextProjectCheck": applicability.get("nextProjectCheck")}
+            if unknown:
+                if unknown not in unknown_sets:
+                    unknown_sets.append(unknown)
+                observed["unknownSet"] = unknown_sets.index(unknown)
             conditions = applicability["contradictedConditions"]
             if conditions:
                 if conditions not in condition_sets:
@@ -202,6 +209,8 @@ def compact_tool_payload(response, fits):
         result["results"].append(item)
     if condition_sets:
         result["contradictedConditions"] = condition_sets
+    if unknown_sets:
+        result["unknownConditions"] = unknown_sets
     result["truncation"] = {"truncated": True, "maxBytes": MAX_BATCH_BYTES,
                             "omittedRecommendations": sum(row["omittedCount"] for row in result["results"])}
     if not fits(result):

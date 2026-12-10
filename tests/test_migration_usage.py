@@ -199,6 +199,7 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
         self.assertEqual(
             {(row['form'], symbol) for row in result['observations'] for symbol in row.get('knownImportedSymbols', [])},
             {('REQUIRED_MEMBER_ACCESS', 'preview'), ('REQUIRED_MEMBER_ACCESS', 'build'),
+             ('API_CALL', 'preview'), ('API_CALL', 'build'),
              ('REQUIRED_DESTRUCTURE', 'createServer'), ('REQUIRE_LITERAL', 'resolveConfig'),
              ('REQUIRE_LITERAL', 'defineConfig')},
         )

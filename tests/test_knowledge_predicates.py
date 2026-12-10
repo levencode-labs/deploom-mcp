@@ -137,7 +137,7 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         (self.project / "package.json").write_text('{"name":"recipient","version":"1.0.0","packageManager":"npm@11.19.0"}')
         (self.project / "package-lock.json").write_text('{"name":"recipient","version":"1.0.0","lockfileVersion":3,"packages":{}}')
 
-    def publish(self, records=None):
+    def publish(self, records=None, *, issued=None):
         records = records or [self.record]
         for row in records:
             validate_record(row)
@@ -151,6 +151,9 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         resources = {typed.BASE + "index.json": index,
                      typed.BASE + "index.sig": self.fx.key.sign(typed.DOMAIN + hashlib.sha256(index).digest()),
                      typed.BASE + name: raw}
+        if issued is not None:
+            from test_knowledge_freshness import publish
+            publish(resources, typed.BASE, self.fx.key, issue=issued)
         def fetch(url, limit, etag=None):
             if url not in resources:
                 raise FileNotFoundError(url)
@@ -205,6 +208,35 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         pin = response["results"][0]["evidenceRequest"]
         details = evidence.lookup_evidence(self.fx.root, **pin, project_path=str(self.project))
         self.assertEqual([card["applicability"] for card in cards], [card["applicability"] for card in details["knowledge"]])
+        response_for_compaction = copy.deepcopy(response)
+        response_for_compaction["results"][0]["knowledge"] = [
+            card for card in cards if card["applicability"]["status"] == "UNKNOWN"]
+        compressed = batch.compact_tool_payload(response_for_compaction,
+            lambda value: all("predicateContract" not in card for row in value.get("results", [])
+                              for card in row["knowledge"]))
+        card = next(card for card in compressed["results"][0]["knowledge"]
+                    if card["applicability"]["status"] == "UNKNOWN")
+        unknown = compressed["unknownConditions"][card["applicability"]["unknownSet"]]
+        self.assertIn("BROWSER_UNOBSERVED", unknown["reasons"])
+        self.assertTrue(unknown["nextProjectCheck"])
+
+    def test_expired_typed_window_cannot_fall_back_to_timeless_legacy_or_old_pin(self):
+        from deploom_mcp import knowledge_freshness as lifetime
+        now = 1_795_000_000
+        old_pin = self.lookup()["results"][0]["evidenceRequest"]
+        with patch("deploom_mcp.shared_records_v2.time.time", return_value=now) as clock:
+            self.publish(issued=now)
+            current = self.lookup()
+            self.assertEqual((4, "FRESH"), (current["snapshotSchema"], current["freshness"]))
+            new_pin = current["results"][0]["evidenceRequest"]
+            clock.return_value = now + lifetime.AGE
+            response = self.lookup()
+            self.assertEqual(lifetime.EXPIRED, response["reason"])
+            self.assertEqual([], response["results"][0]["knowledge"])
+            for pin in (old_pin, new_pin):
+                refused = evidence.lookup_evidence(self.fx.root, **pin, project_path=str(self.project))
+                self.assertEqual(lifetime.EXPIRED, refused["reason"])
+                self.assertEqual([], refused["knowledge"])
 
     def test_typed_condition_indices_preserve_narrative_order_in_identity(self):
         self.record["conditions"] = ["Requires a workspace", "Requires a standalone project"]
@@ -212,17 +244,25 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         second["conditions"].reverse()
         self.assertNotEqual(recommendation_id(self.record), recommendation_id(second))
 
-    def test_real_plan_preserves_predicate_result_and_explicit_missing_browser(self):
-        self.record["applicability"]["predicates"] = [predicate("BROWSER", engines=["firefox"])]
-        self.publish()
+    def test_real_plan_preserves_positive_negative_and_explicit_unknown(self):
         from deploom_mcp.workspace_impact import build_project_impact
         target = {"declaration": [".", "dependencies", "react-dom"],
                   "baselineLock": ["unused", "18.2.0"], "selectedVersion": "18.3.1"}
-        with patch("deploom_mcp.workspace_impact.knowledge_directory", return_value=self.fx.root):
-            result = build_project_impact(self.project, [target], ["."], "a" * 64)
-        card = result["transitions"][0]["evidence"]["signedKnowledge"]["records"][0]
-        self.assertEqual("UNKNOWN", card["recipientApplicability"])
-        self.assertEqual("BROWSER_UNOBSERVED", card["applicability"]["predicateResults"][0]["reason"])
+        cases = (("APPLICABLE", predicate("WORKSPACE", mode="STANDALONE")),
+                 ("NOT_APPLICABLE", predicate("WORKSPACE", mode="WORKSPACE")),
+                 ("UNKNOWN", predicate("BROWSER", engines=["firefox"])))
+        for expected, rule in cases:
+            with self.subTest(expected=expected):
+                # Each separate signed fixture has independent rollback history.
+                (self.fx.root / typed.DB).unlink(missing_ok=True)
+                self.record["applicability"]["predicates"] = [rule]
+                self.publish()
+                with patch("deploom_mcp.workspace_impact.knowledge_directory", return_value=self.fx.root):
+                    result = build_project_impact(self.project, [target], ["."], "a" * 64)
+                card = result["transitions"][0]["evidence"]["signedKnowledge"]["records"][0]
+                self.assertEqual(expected, card["recipientApplicability"])
+                if expected == "UNKNOWN":
+                    self.assertEqual("BROWSER_UNOBSERVED", card["applicability"]["predicateResults"][0]["reason"])
 
 
 HOST_PARSER = Path(os.environ.get("DEPLOOM_MCP_TYPESCRIPT_PATH", "/parser-unconfigured"))

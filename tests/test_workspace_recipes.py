@@ -92,18 +92,32 @@ class TypedWorkspaceRecipeTests(unittest.TestCase):
         self.write("entry-client.ts", "import Router from 'vue-router';\n"
                                       "import {ApolloProvider, useQuery} from '@apollo/client';")
 
-        first = self.inspect(
+        first_targets = (
             target("@testing-library/jest-dom", "5.17.0", "6.1.5"), target("date-fns", "2.30.0", "3.6.0"),
             target("msw", "1.3.0", "2.13.4"), target("prettier", "2.8.8", "3.0.0"),
             target("typescript", "5.9.2", "6.0.3"), target("chalk", "4.1.2", "5.6.2"),
             target("jest", "27.5.1", "28.1.3"), target("vue-router", "3.6.5", "4.5.1"),
         )
-        second = self.inspect(
+        second_targets = (
             target("vite", "5.0.10", "8.3.8", recipePeer={"package": "@vitejs/plugin-vue", "version": "4.5.0",
                 "lockEntry": "node_modules/@vitejs/plugin-vue", "beforeSha256": "f" * 64}),
             target("@apollo/client", "3.9.5", "4.2.10"),
         )
-        cards = [impact["typedRecipes"][0] for result in (first, second) for impact in result["transitions"]]
+        with_aliases = [impact["typedRecipes"][0]
+                        for result in (self.inspect(*first_targets), self.inspect(*second_targets))
+                        for impact in result["transitions"]]
+        for card in with_aliases:
+            with self.subTest(unresolved_alias_recipe=card["id"]):
+                self.assertEqual("APPLICABLE" if card["predicate"]["kind"] in {"CONFIG", "PEER"} else "UNKNOWN",
+                                 card["status"])
+        # Preserve every catalog-positive assertion, with package attribution
+        # established in a separate source scope that has no unresolved aliases.
+        self.write("tsconfig.json", '{"compilerOptions":{}}')
+        without_aliases = [impact["typedRecipes"][0]
+                           for result in (self.inspect(*first_targets), self.inspect(*second_targets))
+                           for impact in result["transitions"]]
+        cards = [old if old["predicate"]["kind"] == "CONFIG" else current
+                 for old, current in zip(with_aliases, without_aliases, strict=True)]
         self.assertEqual(len({card["id"] for card in cards}), 10)
         self.assertEqual({card["predicate"]["kind"] for card in cards}, {"IMPORT", "CONFIG", "SYMBOL", "MODULE", "PEER", "SSR"})
         for card in cards:
