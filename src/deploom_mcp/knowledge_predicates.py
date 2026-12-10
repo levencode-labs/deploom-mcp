@@ -58,7 +58,9 @@ def validate(value, condition_count):
                  and predicate["kind"] in KINDS, "kind")
         required, optional = KINDS[predicate["kind"]]
         required = required | {"id", "kind", "conditionIndex"}
-        _require(required <= predicate.keys() <= required | optional, "fields")
+        _require(required <= predicate.keys() <= required | optional | {"coverage"}, "fields")
+        if "coverage" in predicate:
+            _require(predicate["coverage"] == "PARTIAL", "narrative coverage")
         identifier = predicate["id"]
         _require(isinstance(identifier, str) and _IDENTIFIER.fullmatch(identifier)
                  and identifier not in seen, "identity")
@@ -105,6 +107,8 @@ def evaluate(predicate, observation, package):
     result = {"predicateId": predicate["id"], "conditionIndex": predicate["conditionIndex"],
               "kind": kind, "status": "UNKNOWN", "reason": "PROJECT_OBSERVATION_UNAVAILABLE",
               "observations": [], "nextCheck": "Inspect the missing recipient input and rerun the project check."}
+    if predicate.get("coverage") == "PARTIAL":
+        result["coverage"] = "PARTIAL"
 
     def finish(state, reason, rows=(), check=None):
         result.update(status=state, reason=reason, observations=list(rows)[:4])
@@ -140,11 +144,20 @@ def evaluate(predicate, observation, package):
                 matches.append({key: row[key] for key in ("path", "line", "column", "workspace", "beforeSha256", "form", "key") if key in row})
         complete = (syntax.get("status") in {"OBSERVED_SYNTAX_ONLY", "NOT_OBSERVED_SCOPED"}
                     and not syntax.get("omittedPatterns"))
+        inspected = (syntax.get("localCoverage") or {}).get("scanned", 0)
+        coverage = [{"basis": "INSPECTED_SYNTAX_SCOPE", "scanned": inspected,
+                     "inputDigest": observation.get("inputDigest")}]
         if kind == "CONFIG_USAGE" and not matches:
             scanned_keys = syntax.get("configSelectors", {}).get(predicate["package"], [])
             if predicate["key"] not in scanned_keys:
                 return finish("UNKNOWN", "CONFIG_SELECTOR_NOT_INSPECTED", (),
                               "Repeat pinned knowledge inspection with this card's requested configuration selector.")
+            files = [row for row in relevant if row.get("form") == "CONFIG_FILE"]
+            if not files:
+                return finish("UNKNOWN", "CONFIG_FILE_UNOBSERVED", coverage,
+                              "Provide the owning configuration file and repeat bounded inspection of this key.")
+            coverage.extend({key: row[key] for key in ("path", "workspace", "beforeSha256") if key in row}
+                            for row in files[:3])
             if "value" in predicate and any(row.get("key") == predicate["key"]
                     and row.get("value") in (None, "UNCONFIRMED") for row in relevant):
                 return finish("UNKNOWN", "CONFIG_LITERAL_VALUE_UNOBSERVED", (),
@@ -155,10 +168,10 @@ def evaluate(predicate, observation, package):
         if matches:
             return finish("APPLICABLE", "BOUNDED_SYNTAX_MATCH", matches,
                           "Review these exact source locations and run the recipe's recipient verification.")
-        if not complete or not (syntax.get("localCoverage") or {}).get("scanned"):
+        if not complete or not inspected:
             return finish("UNKNOWN", "SYNTAX_ABSENCE_NOT_ESTABLISHED", (),
                           "Provide the missing JS/TS/config files or resolve aliases and dynamic loads, then repeat inspection.")
-        return finish("NOT_APPLICABLE", "ABSENT_IN_COMPLETE_INSPECTED_SCOPE", (),
+        return finish("NOT_APPLICABLE", "ABSENT_IN_COMPLETE_INSPECTED_SCOPE", coverage,
                       "Keep this recipe inactive for the inspected files; inspect generated or external code separately if relevant.")
     if kind == "NODE_VERSION":
         version = observation.get("nodeVersion")

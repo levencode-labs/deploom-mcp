@@ -14,6 +14,11 @@ API calls, module loading, configuration keys/shapes, Node and toolchain
 versions, held/selected peers, workspace context and manager/platform/browser
 scopes. Each predicate binds one zero-based narrative condition index.
 Unmapped narrative conditions remain unknown. Predicates combine with AND.
+An optional `coverage: "PARTIAL"` on a predicate states that it covers only part
+of its narrative condition. A matching import can then confirm a static fact
+while `PARTIAL_NARRATIVE_COVERAGE` keeps the remaining setup/configuration
+premise unknown. Matching a configuration key can confirm its presence, while
+a negative requires the owning config file and selector to have been inspected.
 `APPLICABLE` describes observed static conditions; recipient checks are always
 required. `NOT_APPLICABLE` retains the contrary observation. `UNKNOWN` retains
 the reason and the next check, including in compact output. A non-exact
@@ -78,6 +83,10 @@ the integrity and current validity of the retained local edition.
 удержанные peers, workspaces и manager/platform/browser scope. Каждое условие
 привязано к индексу исходного текстового условия. Неописанные условия остаются
 UNKNOWN. Все условия объединяются через AND.
+Маркер `coverage: "PARTIAL"` означает, что predicate покрывает только часть
+текстового условия. Обнаруженный import подтверждает статический факт, а
+непроверенная роль файла остаётся `UNKNOWN` с причиной `PARTIAL_NARRATIVE_COVERAGE`.
+Для отрицания ключа конфигурации обязательны проверенный файл и проверенный ключ.
 
 `APPLICABLE` подтверждает только наблюдённое статическое условие. Проверка
 принимающего проекта остаётся обязательной. `NOT_APPLICABLE` содержит причину

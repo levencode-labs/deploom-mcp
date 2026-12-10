@@ -43,6 +43,7 @@ class PredicateMatrixTests(unittest.TestCase):
         called = dict(imported, form="API_CALL")
         config = {"package": "typescript", "form": "CONFIG_KEY", "key": "compilerOptions.baseUrl",
                   "configShape": "DIRECT_OBJECT", "path": "tsconfig.json"}
+        config_file = {"package": "typescript", "form": "CONFIG_FILE", "path": "tsconfig.json"}
         cases = [
             (predicate("IMPORT_EXPORT", forms=["MODULE_IMPORT"], specifiers=["react-dom"], symbols=["render"]),
              observation(syntax=syntax([imported])), observation(syntax=syntax([])), observation(syntax=syntax([], "UNKNOWN"))),
@@ -51,7 +52,8 @@ class PredicateMatrixTests(unittest.TestCase):
             (predicate("MODULE_LOADING", forms=["REQUIRE_LITERAL"]),
              observation(syntax=syntax([dict(imported, form="REQUIRE_LITERAL")])), observation(syntax=syntax([imported])), observation()),
             (predicate("CONFIG_USAGE", package="typescript", key="compilerOptions.baseUrl", shape="DIRECT_OBJECT"),
-             observation(syntax=syntax([config])), observation(syntax=syntax([])), observation(syntax=syntax([config], "UNKNOWN"))),
+             observation(syntax=syntax([config_file, config])), observation(syntax=syntax([config_file])),
+             observation(syntax=syntax([config_file, config], "UNKNOWN"))),
             (predicate("NODE_VERSION", range=">=24 <25"), observation(nodeVersion="24.22.3"), observation(nodeVersion="20.0.0"), observation()),
             (predicate("TOOLCHAIN_VERSION", package="typescript", range=">=6", state="ANY"),
              observation(dependencies={"typescript": [{"version": "6.0.3"}]}), observation(dependencies={"typescript": [{"version": "5.9.2"}]}), observation()),
@@ -96,6 +98,16 @@ class PredicateMatrixTests(unittest.TestCase):
         self.assertEqual("UNKNOWN", result["status"])
         self.assertEqual("CONFIG_SELECTOR_NOT_INSPECTED", result["reason"])
 
+    def test_unrelated_js_scan_cannot_prove_an_owning_configuration_absent(self):
+        rule = predicate("CONFIG_USAGE", package="typescript", key="compilerOptions.baseUrl", shape="DIRECT_OBJECT")
+        other = {"package": "jest", "form": "CONFIG_FILE", "path": "jest.config.js"}
+        missing = predicates.evaluate(rule, observation(syntax=syntax([other])), "typescript")
+        self.assertEqual(("UNKNOWN", "CONFIG_FILE_UNOBSERVED"), (missing["status"], missing["reason"]))
+        inspected = {"package": "typescript", "form": "CONFIG_FILE", "path": "tsconfig.json"}
+        absent = predicates.evaluate(rule, observation(syntax=syntax([other, inspected])), "typescript")
+        self.assertEqual("NOT_APPLICABLE", absent["status"])
+        self.assertIn({"path": "tsconfig.json"}, absent["observations"])
+
     def test_literal_alias_configuration_key_remains_observable(self):
         row = {"package": "typescript", "form": "CONFIG_KEY", "key": "compilerOptions.baseUrl",
                "configShape": "DIRECT_OBJECT", "path": "tsconfig.json"}
@@ -117,7 +129,8 @@ class PredicateMatrixTests(unittest.TestCase):
     def test_closed_schema_rejects_code_unknown_kinds_and_unmapped_indexes(self):
         good = predicate("WORKSPACE", mode="WORKSPACE")
         for bad in (dict(good, expression="__import__('os')"), dict(good, kind="PYTHON"), dict(good, conditionIndex=1),
-                    dict(good, conditionIndex=True), dict(good, mode=[]), predicate("NODE_VERSION", range="javascript:eval()")):
+                    dict(good, conditionIndex=True), dict(good, mode=[]), dict(good, coverage="FULL"),
+                    dict(good, coverage=True), predicate("NODE_VERSION", range="javascript:eval()")):
             with self.subTest(bad=bad), self.assertRaises((ValueError, TypeError)):
                 predicates.validate({"schema": 1, "predicates": [bad]}, 1)
 
@@ -257,6 +270,34 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         second = copy.deepcopy(self.record)
         second["conditions"].reverse()
         self.assertNotEqual(recommendation_id(self.record), recommendation_id(second))
+
+    def test_partial_static_match_retains_unknown_remainder_in_plan_group_and_compact_output(self):
+        from deploom_mcp.workspace_impact import build_project_impact
+        original = recommendation_id(self.record)
+        self.record["applicability"]["predicates"][0]["coverage"] = "PARTIAL"
+        self.assertNotEqual(original, recommendation_id(self.record))
+        duplicate = copy.deepcopy(self.record)
+        duplicate["id"] += "-second"
+        self.publish([self.record, duplicate])
+        response = self.lookup()
+        row = response["results"][0]
+        self.assertEqual((1, 2), (row["matchingCount"], row["matchingRecordCount"]))
+        card = row["knowledge"][0]
+        evaluation = card["applicability"]
+        self.assertEqual("APPLICABLE", evaluation["predicateResults"][0]["status"])
+        self.assertEqual("UNKNOWN", evaluation["status"])
+        self.assertEqual("PARTIAL_NARRATIVE_COVERAGE", evaluation["unknownConditions"][0]["reason"])
+        self.assertIn("condition 1", evaluation["nextProjectCheck"])
+        compacted = batch.compact_tool_payload(response,
+            lambda value: all("predicateContract" not in item for r in value["results"] for item in r["knowledge"]))
+        self.assertIn("PARTIAL_NARRATIVE_COVERAGE", compacted["unknownConditions"][0]["reasons"])
+        target = {"declaration": [".", "dependencies", "react-dom"],
+                  "baselineLock": ["unused", "18.2.0"], "selectedVersion": "18.3.1"}
+        with patch("deploom_mcp.workspace_impact.knowledge_directory", return_value=self.fx.root):
+            result = build_project_impact(self.project, [target], ["."], "a" * 64)
+        planned = result["transitions"][0]["evidence"]["signedKnowledge"]["records"][0]
+        self.assertEqual("UNKNOWN", planned["recipientApplicability"])
+        self.assertEqual(evaluation["unknownConditions"], planned["applicability"]["unknownConditions"])
 
     def test_real_plan_preserves_positive_negative_and_explicit_unknown(self):
         from deploom_mcp.workspace_impact import build_project_impact

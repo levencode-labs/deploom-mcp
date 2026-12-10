@@ -83,6 +83,15 @@ def applicability(card, query, observation):
         unknown = [row for row in unknown if row.get("conditionIndex") not in covered]
         for row in typed:
             {"APPLICABLE": confirmed, "NOT_APPLICABLE": contradicted, "UNKNOWN": unknown}[row["status"]].append(row)
+        # A lexical import can establish a static fact without proving that its
+        # file is the application's active setup/configuration entry point.
+        # Even if another predicate shares that index, a signed partial marker
+        # keeps the unmodelled remainder visible exactly once.
+        for index in sorted({row["conditionIndex"] for row in typed if row.get("coverage") == "PARTIAL"}):
+            unknown.append({"conditionIndex": index, "status": "UNKNOWN",
+                            "reason": "PARTIAL_NARRATIVE_COVERAGE",
+                            "nextCheck": f"Verify the remaining premise of condition {index + 1} in the receiving project: "
+                                         + card["verification"][0]})
         if card["matchStrength"] != "verified-exact-transition":
             unknown.append({"conditionId": "transition", "reason": "TYPED_PREDICATES_REQUIRE_EXACT_TESTED_TRANSITION"})
     status = ("NOT_APPLICABLE" if typed else "CONTRADICTED") if contradicted else "UNKNOWN" if unknown or not typed else "APPLICABLE"
@@ -96,5 +105,5 @@ def applicability(card, query, observation):
                            "requested": {"from": query["from_version"], "to": query["to_version"]},
                            "tested": card["testedTransition"],
                            "manager": query["package_manager"]},
-            "nextProjectCheck": next((row["nextCheck"] for row in typed if row["status"] == "UNKNOWN"), card["verification"][0]),
+            "nextProjectCheck": next((row["nextCheck"] for row in unknown if "nextCheck" in row), card["verification"][0]),
             "requiresProjectVerification": True}

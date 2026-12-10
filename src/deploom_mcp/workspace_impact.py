@@ -151,7 +151,9 @@ def _impact_record(record, row):
                     "tested": record["testedTransition"],
                 },
                 "ownership": {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]},
-                "semanticConditions": {"status": "UNKNOWN"},
+                "semanticConditions": ({"status": record["applicability"]["status"],
+                                        "scope": "DECLARATIVE_STATIC_PREDICATES_ONLY"}
+                                       if record.get("applicability", {}).get("predicateResults") else {"status": "UNKNOWN"}),
                 "runtime": {"status": "UNKNOWN", "reason": "RUNTIME_NOT_OBSERVED_BY_KNOWLEDGE_LOOKUP"},
             }}
 
