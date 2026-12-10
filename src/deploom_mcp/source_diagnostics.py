@@ -166,7 +166,11 @@ def describe_source(name, row):
             "UNCLASSIFIED")
     row["dimensions"] = {"signature": signature, "freshness": freshness,
                          "completeness": completeness, "scope": "ADVISORY_ONLY" if name != "osv" else "NPM_OSV",
-                         "matching": "NOT_REQUESTED"}
+                         "matching": "NOT_REQUESTED",
+                         "signatureScope": "SIGNED_INDEX" if name in {"knowledgeV2", "knowledgeV3", "knowledgeV4"} else
+                                           "NOT_PROVIDED" if name == "osv" else "SIGNED_CORPUS",
+                         "publicationSignature": "VERIFIED" if row.get("publicationFreshness") in {
+                             "VERIFIED_SIGNED_WINDOW", "VERIFIED_RETAINED_WINDOW"} else "NOT_VERIFIED"}
     row["diagnosis"] = diagnosis(code)
     attempt = row.get("lastRefresh", {})
     observations = projection(attempt.get("observations"))

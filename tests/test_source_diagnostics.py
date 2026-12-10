@@ -64,6 +64,16 @@ class SourceDistinctionTests(unittest.TestCase):
         query = installed._query(self.root, lifetime.QUERY)
         self.assertNotEqual(query['diagnosis']['code'], 'VERIFIED_NO_MATCH')
 
+    def test_bad_index_signature_keeps_its_failure_and_independent_retained_window(self):
+        with closing(sqlite3.connect(self.root / v2.DB)) as db, db:
+            db.execute('UPDATE edition SET sig=?', (b'\x00' * 64,))
+        row = self.describe()
+        self.assertEqual(row['reason'], lifetime.life.INDEX_UNAVAILABLE)
+        self.assertEqual(row['diagnosis']['code'], 'INVALID_SIGNATURE')
+        self.assertEqual(row['dimensions']['signature'], 'INVALID')
+        self.assertEqual(row['dimensions']['publicationSignature'], 'VERIFIED')
+        self.assertEqual(row['dimensions']['freshness'], 'FRESH')
+
     def test_exact_query_distinguishes_evidence_absence_and_private_scope_offline(self):
         with patch('socket.socket', side_effect=AssertionError('unexpected network')):
             hit = installed._query(self.root, lifetime.QUERY)

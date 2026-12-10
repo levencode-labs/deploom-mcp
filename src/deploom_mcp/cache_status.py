@@ -76,7 +76,10 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                 try:
                     row = db.execute("SELECT raw,sig,checked FROM edition WHERE id=1").fetchone()
                     edition = module.verified_index(row[0], row[1]) if row else None
-                except module.ERRORS:
+                except module.ERRORS as exc:
+                    if isinstance(exc, InvalidSignature):
+                        details["signatureVerified"] = False
+                        details["indexFailure"] = "KNOWLEDGE_SIGNATURE_INVALID"
                     shared_records_v2.refuse_retained_lifetime(db, schema=module.SCHEMA)
                     raise
                 if not row:
