@@ -13,7 +13,9 @@ permissions:
 
 jobs:
   frozen-candidate-2:
-    if: github.event.pull_request.head.ref == 'codex/p2-applicability-p3-performance'
+    # The final native comparison is pinned to the one candidate actually
+    # measured. Later correctness commits must never trigger another trial.
+    if: github.event.pull_request.head.sha == '43bfcae322098044607b460acf573c904c0f40e0'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:

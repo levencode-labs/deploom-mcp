@@ -1,0 +1,137 @@
+{
+  "baselineCommit": "9c596412fe35712f3bab2f358396cb53b854da66",
+  "candidateCommit": "43bfcae322098044607b460acf573c904c0f40e0",
+  "decision": "ACCEPTED",
+  "failures": [],
+  "limits": [
+    "No OS page-cache control; cold means empty verification memo",
+    "No AST-bearing records; no AST improvement is asserted",
+    "Python probe measures one separate action, not whole-process RSS",
+    "Full raw measurements remain authoritative; no p95/p99 estimate"
+  ],
+  "preset": {
+    "functionalParity": "all response SHA-256 values identical",
+    "minimumGainMilliseconds": 5,
+    "minimumGainPercent": 25,
+    "otherProfiles": "maximum of baseline full range and 15 percent of median",
+    "repetitions": 5,
+    "target": "workspace/warm-repeat"
+  },
+  "profiles": {
+    "batch": {
+      "fresh-process": {
+        "afterMedianMilliseconds": 66.957038,
+        "afterPeakPythonProbeBytes": 976089,
+        "beforeMedianMilliseconds": 61.505587,
+        "beforePeakPythonProbeBytes": 1823167,
+        "beforeRangeMilliseconds": 2.0939910000000026,
+        "gainMilliseconds": -5.451450999999999,
+        "gainPercent": -8.863342772421632,
+        "nonTargetRegressionAllowanceMilliseconds": 9.22583805,
+        "responseHashEqual": true,
+        "target": false
+      },
+      "verification-cache-cold": {
+        "afterMedianMilliseconds": 63.372789,
+        "afterPeakPythonProbeBytes": 934608,
+        "beforeMedianMilliseconds": 59.712946,
+        "beforePeakPythonProbeBytes": 1821612,
+        "beforeRangeMilliseconds": 5.845556000000002,
+        "gainMilliseconds": -3.659842999999995,
+        "gainPercent": -6.129061192191045,
+        "nonTargetRegressionAllowanceMilliseconds": 8.9569419,
+        "responseHashEqual": true,
+        "target": false
+      },
+      "warm-repeat": {
+        "afterMedianMilliseconds": 25.891162,
+        "afterPeakPythonProbeBytes": 977976,
+        "beforeMedianMilliseconds": 59.012049,
+        "beforePeakPythonProbeBytes": 1813659,
+        "beforeRangeMilliseconds": 3.5205990000000043,
+        "gainMilliseconds": 33.120886999999996,
+        "gainPercent": 56.12563461404297,
+        "nonTargetRegressionAllowanceMilliseconds": 8.85180735,
+        "responseHashEqual": true,
+        "target": false
+      }
+    },
+    "small": {
+      "fresh-process": {
+        "afterMedianMilliseconds": 10.293235,
+        "afterPeakPythonProbeBytes": 33573446,
+        "beforeMedianMilliseconds": 9.744746,
+        "beforePeakPythonProbeBytes": 33573446,
+        "beforeRangeMilliseconds": 20.927732999999996,
+        "gainMilliseconds": -0.548489,
+        "gainPercent": -5.628561278046653,
+        "nonTargetRegressionAllowanceMilliseconds": 20.927732999999996,
+        "responseHashEqual": true,
+        "target": false
+      },
+      "verification-cache-cold": {
+        "afterMedianMilliseconds": 6.851661,
+        "afterPeakPythonProbeBytes": 33572748,
+        "beforeMedianMilliseconds": 6.181754,
+        "beforePeakPythonProbeBytes": 33572754,
+        "beforeRangeMilliseconds": 3.693224,
+        "gainMilliseconds": -0.6699070000000003,
+        "gainPercent": -10.836843394285832,
+        "nonTargetRegressionAllowanceMilliseconds": 3.693224,
+        "responseHashEqual": true,
+        "target": false
+      },
+      "warm-repeat": {
+        "afterMedianMilliseconds": 3.396157,
+        "afterPeakPythonProbeBytes": 33572555,
+        "beforeMedianMilliseconds": 6.100052,
+        "beforePeakPythonProbeBytes": 33572709,
+        "beforeRangeMilliseconds": 0.12871100000000002,
+        "gainMilliseconds": 2.7038949999999997,
+        "gainPercent": 44.325769681963365,
+        "nonTargetRegressionAllowanceMilliseconds": 0.9150077999999999,
+        "responseHashEqual": true,
+        "target": false
+      }
+    },
+    "workspace": {
+      "fresh-process": {
+        "afterMedianMilliseconds": 30.542757,
+        "afterPeakPythonProbeBytes": 33610407,
+        "beforeMedianMilliseconds": 28.559967,
+        "beforePeakPythonProbeBytes": 33610407,
+        "beforeRangeMilliseconds": 0.37431500000000284,
+        "gainMilliseconds": -1.9827900000000014,
+        "gainPercent": -6.942550038660763,
+        "nonTargetRegressionAllowanceMilliseconds": 4.28399505,
+        "responseHashEqual": true,
+        "target": false
+      },
+      "verification-cache-cold": {
+        "afterMedianMilliseconds": 26.307629,
+        "afterPeakPythonProbeBytes": 33610383,
+        "beforeMedianMilliseconds": 24.68338,
+        "beforePeakPythonProbeBytes": 33610072,
+        "beforeRangeMilliseconds": 4.160166999999998,
+        "gainMilliseconds": -1.624248999999999,
+        "gainPercent": -6.580334621919684,
+        "nonTargetRegressionAllowanceMilliseconds": 4.160166999999998,
+        "responseHashEqual": true,
+        "target": false
+      },
+      "warm-repeat": {
+        "afterMedianMilliseconds": 13.142783,
+        "afterPeakPythonProbeBytes": 33609696,
+        "beforeMedianMilliseconds": 24.96624,
+        "beforePeakPythonProbeBytes": 33610009,
+        "beforeRangeMilliseconds": 0.6098649999999992,
+        "gainMilliseconds": 11.823457,
+        "gainPercent": 47.35777994603913,
+        "nonTargetRegressionAllowanceMilliseconds": 3.7449359999999996,
+        "responseHashEqual": true,
+        "target": true
+      }
+    }
+  },
+  "schema": 1
+}

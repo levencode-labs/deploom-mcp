@@ -78,7 +78,9 @@ def applicability(card, query, observation):
         typed = [evaluate(predicate, observation, card["package"])
                  for predicate in card["predicateContract"]["predicates"]]
         covered = {row["conditionIndex"] for row in typed}
-        unknown = [row for row in unknown if row["conditionIndex"] not in covered]
+        # Auxiliary observations (such as a missing recipient manager) are not
+        # narrative conditions and cannot be discharged by a condition index.
+        unknown = [row for row in unknown if row.get("conditionIndex") not in covered]
         for row in typed:
             {"APPLICABLE": confirmed, "NOT_APPLICABLE": contradicted, "UNKNOWN": unknown}[row["status"]].append(row)
         if card["matchStrength"] != "verified-exact-transition":

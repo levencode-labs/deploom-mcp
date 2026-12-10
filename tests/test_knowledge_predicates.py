@@ -132,7 +132,7 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
                            "archiveStatus": "UNKNOWN", "archiveReason": "MISSING_ARCHIVE_EVIDENCE",
                            "projectStatus": "UNKNOWN", "conditionsRequired": True},
                            applicability={"schema": 1, "predicates": [predicate("WORKSPACE", mode="STANDALONE")]})
-        self.project = self.fx.root / "project"
+        self.project = self.fx.root.resolve() / "project"
         self.project.mkdir()
         (self.project / "package.json").write_text('{"name":"recipient","version":"1.0.0","packageManager":"npm@11.19.0"}')
         (self.project / "package-lock.json").write_text('{"name":"recipient","version":"1.0.0","lockfileVersion":3,"packages":{}}')
@@ -186,6 +186,20 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
             db.execute("UPDATE shard SET data=?", (raw.replace(b'STANDALONE', b'WORKSPACE'),))
         response = self.lookup()
         self.assertTrue(all(not card.get("predicateContract") for row in response["results"] for card in row["knowledge"]))
+
+    def test_unobserved_recipient_retains_typed_edition_and_manager_uncertainty(self):
+        self.publish()
+        for path in (None, str(self.project / "absent")):
+            with self.subTest(path_requested=bool(path)):
+                response = batch.lookup_batch(self.fx.root, [query()], project_path=path)
+                self.assertEqual(4, response["snapshotSchema"])
+                row = response["results"][0]
+                card = row["knowledge"][0]
+                self.assertEqual("UNKNOWN", card["applicability"]["status"])
+                self.assertIn("PROJECT_MANAGER_NOT_OBSERVED",
+                              {item.get("reason") for item in card["applicability"]["unknownConditions"]})
+                detailed = evidence.lookup_evidence(self.fx.root, **row["evidenceRequest"], project_path=path)
+                self.assertEqual(card["applicability"], detailed["knowledge"][0]["applicability"])
 
     def test_different_predicates_do_not_group_and_unknown_survives_summary(self):
         unknown = copy.deepcopy(self.record)
