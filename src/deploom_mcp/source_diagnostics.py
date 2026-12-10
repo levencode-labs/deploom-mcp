@@ -107,6 +107,8 @@ def projection(value):
         if type(code) is int and 100 <= code <= 999:
             out["httpStatus"] = code
         category, mechanism = row.get("category"), row.get("mechanism")
+        if not isinstance(category, str) or not isinstance(mechanism, str):
+            return out
         if category in {"TRANSPORT_FAILURE", "UNCLASSIFIED"} and mechanism in MECHANISMS:
             out.update(category=category, mechanism=mechanism)
         elif category in {"VERIFIER_REJECTED", "POLICY"} and mechanism in {
@@ -121,11 +123,13 @@ def projection(value):
         result["events"] = [safe(row) for row in events[:MAX_EVENTS]]
         result["truncated"] |= len(events) > MAX_EVENTS
     if isinstance(value.get("failure"), dict):
-        result["failure"] = safe(value["failure"]) or {"category": "UNCLASSIFIED", "mechanism": "UNCLASSIFIED"}
+        result["failure"] = {"category": "UNCLASSIFIED", "mechanism": "UNCLASSIFIED",
+                             **safe(value["failure"])}
     return result
 
 
 _MESSAGES = {
+    "CORE_POLICY_UNVERIFIED": ("Private scope classification requires a verified Core inventory.", "Restore the intended runtime and verify Core pins before querying knowledge."),
     "READY": ("The local source passed its applicable checks.", "Use its declared evidence scope and verify the receiving project."),
     "EXPIRED": ("The authenticated publication window has expired.", "Run deploom cache refresh explicitly, then repeat deploom diagnose."),
     "MISSING_DATA": ("A usable local snapshot is missing.", "Run an explicit cache refresh or import the approved offline mirror, then repeat diagnostics."),
@@ -153,6 +157,7 @@ def describe_source(name, row):
                  "NOT_PROVIDED" if name == "osv" else "NOT_OBSERVED")
     completeness = row.get("completeness", "COMPLETE" if row.get("status") == "READY" else "NOT_CHECKED")
     code = ("READY" if row.get("status") == "READY" else
+            "CORE_POLICY_UNVERIFIED" if reason == "CORE_POLICY_UNVERIFIED" else
             "BUSY" if reason == "KNOWLEDGE_SNAPSHOT_BUSY" else
             "EXPIRED" if freshness in {"expired", "EXPIRED"} or reason == "SNAPSHOT_STALE" else
             "INVALID_SIGNATURE" if signature == "INVALID" else

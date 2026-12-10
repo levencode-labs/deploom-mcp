@@ -95,6 +95,40 @@ class SourceDistinctionTests(unittest.TestCase):
         self.assertEqual(observation['failure'], {'category': 'VERIFIER_REJECTED', 'mechanism': 'SIGNATURE_INVALID'})
         self.assertEqual(self.describe()['status'], 'READY')
 
+    def test_expired_public_freshness_never_relabels_a_verified_private_result(self):
+        import test_shared_knowledge_batch as batch
+        fixture = batch.SignedBatchKnowledgeTests()
+        fixture.root = self.root
+        _, settings = fixture._private_snapshot()
+        self.clock.return_value = lifetime.NOW + lifetime.life.AGE
+        with patch.dict(os.environ, settings), patch('socket.socket', side_effect=AssertionError('unexpected network')):
+            result = installed._query(self.root, batch.query('@org/widget'))
+            self.assertEqual(result['diagnosis']['code'], 'MATCH_FOUND')
+            self.assertEqual(result['snapshotSource'], 'verified-private-local')
+            self.assertEqual(result['snapshotSchema'], 2)
+            self.assertEqual(result['snapshotSha256'], settings['DEPLOOM_MCP_PRIVATE_KNOWLEDGE_SHA256'])
+            with patch.dict(os.environ, {'DEPLOOM_MCP_PRIVATE_KNOWLEDGE_DIR': ''}):
+                private = installed._query(self.root, batch.query('@org/widget'))
+                self.assertEqual(private['diagnosis']['code'], 'UNSUPPORTED_SCOPE')
+                self.assertIsNone(private['snapshotSchema'])
+                self.assertNotIn('snapshotSha256', private)
+            self.assertEqual(installed._query(self.root, lifetime.QUERY)['diagnosis']['code'], 'EXPIRED')
+
+    def test_unverified_core_never_executes_configured_scope_policy(self):
+        from deploom_mcp import host_evidence_policy
+        runtime = installed._runtime()
+        runtime.update(status='INCOMPATIBLE', coreIntegrity='NOT_VERIFIED')
+        with patch.dict(os.environ, {'DEPLOOM_MCP_PRIVATE_SCOPES': '@org',
+                                     'DEPLOOM_MCP_RECORDS_MIRROR_ONLY': '1',
+                                     'DEPLOOM_MCP_PRIVATE_KNOWLEDGE_DIR': '/private/canary'}), \
+             patch.object(host_evidence_policy, '_scope_normalizer', side_effect=AssertionError('untrusted Core')), \
+             patch.object(installed, '_runtime', return_value=runtime):
+            report = installed.get_installed_state(records_root=self.root, knowledge_query=lifetime.QUERY)
+        self.assertFalse(report['ok'])
+        self.assertEqual(report['knowledgeQuery']['diagnosis']['code'], 'CORE_POLICY_UNVERIFIED')
+        self.assertEqual(report['sources']['privateKnowledge']['reason'], 'CORE_POLICY_UNVERIFIED')
+        self.assertNotIn('canary', json.dumps(report))
+
     def test_private_status_is_explicit_and_never_opens_remote_files(self):
         with patch.dict(os.environ, {'DEPLOOM_MCP_PRIVATE_KNOWLEDGE_DIR': '/private/path-canary'}), \
              patch('socket.socket', side_effect=AssertionError('unexpected network')):
@@ -102,8 +136,52 @@ class SourceDistinctionTests(unittest.TestCase):
         self.assertEqual(report['reason'], 'PRIVATE_SCOPE_NOT_ENABLED')
         self.assertNotIn('path-canary', json.dumps(report))
 
+    def test_human_report_keeps_the_signed_window_coverage_and_query_next_action(self):
+        with patch('socket.socket', side_effect=AssertionError('unexpected network')):
+            report = installed.get_installed_state(records_root=self.root, osv_root=self.root / 'no-osv',
+                knowledge_query={**lifetime.QUERY, 'from_version': '10.0.0', 'to_version': '10.0.1'})
+        row = report['sources']['knowledgeV2']
+        text = installed.human_readable(report)
+        self.assertIn(str(row['issuedAt']) + ' Unix seconds', text)
+        self.assertIn(str(row['expiresAt']) + ' Unix seconds', text)
+        self.assertIn('publication signature VERIFIED', text)
+        self.assertIn(str(row['coverage']['packages']) + ' packages', text)
+        self.assertIn('Native platform coverage NOT_INFERRED; browser coverage NOT_INFERRED', text)
+        self.assertIn(report['knowledgeQuery']['diagnosis']['nextAction'], text)
+
+    def test_missing_osv_configuration_does_not_allow_expired_newer_knowledge_fallback(self):
+        actual = cache_status.knowledge_status
+        def status(root, *, legacy=False, scoped=False):
+            return {'status': 'UNKNOWN', 'reason': lifetime.life.EXPIRED, 'freshness': 'EXPIRED'} if scoped else actual(root, legacy=legacy)
+        with patch.object(installed, '_osv_directory', return_value=None), \
+             patch.object(cache_status, 'knowledge_status', side_effect=status):
+            report = installed.get_installed_state(records_root=self.root)
+        self.assertEqual(report['sources']['knowledgeV2']['status'], 'READY')
+        self.assertIsNone(report['selectedKnowledgeSnapshot'])
+        self.assertEqual(report['knowledgeStates']['local']['status'], 'UNKNOWN')
+
 
 class TransportObservationTests(unittest.TestCase):
+    def test_partial_saved_failure_keeps_http_without_inventing_a_mechanism_or_crashing(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = {key: {'status': 'READY'} for key in refresh_history.SOURCES}
+            self.assertTrue(refresh_history.record(root, {'sources': sources}))
+            file = root / refresh_history.FILE
+            value = json.loads(file.read_bytes())
+            value['sources']['osv'] = {'status': 'UNKNOWN', 'reason': 'SNAPSHOT_UNAVAILABLE',
+                'observations': {'failure': {'httpStatus': 503, 'category': ['bad'], 'private': 'canary'}}}
+            file.write_text(json.dumps(value))
+            before = file.read_bytes()
+            report = installed.get_installed_state(osv_root=root, records_root=root.parent / 'records')
+            failure = report['sources']['osv']['lastRefresh']['observations']['failure']
+            self.assertEqual(failure, {'httpStatus': 503, 'category': 'UNCLASSIFIED', 'mechanism': 'UNCLASSIFIED'})
+            self.assertIn('UNCLASSIFIED / UNCLASSIFIED / HTTP 503', installed.human_readable(report))
+            self.assertNotIn('canary', json.dumps(report))
+            self.assertEqual(file.read_bytes(), before)
+
     def test_http_200_and_304_keep_the_observed_response_code(self):
         class Response(io.BytesIO):
             status = 200

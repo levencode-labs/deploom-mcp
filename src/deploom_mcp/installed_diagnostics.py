@@ -2,7 +2,8 @@
 
 Local validity, a previous refresh attempt, and what the publisher currently
 serves are deliberately separate observations. This module never opens a URL,
-imports Core code, executes project commands, or repairs an installation.
+executes project commands, or repairs an installation. A configured private
+scope uses the host policy normalizer only after Core inventory validation.
 """
 from __future__ import annotations
 
@@ -284,16 +285,18 @@ def _query(records, query):
     code = {"found": "MATCH_FOUND", "no-matching-record": "VERIFIED_NO_MATCH",
             "skipped-private-scope": "UNSUPPORTED_SCOPE", "private-snapshot-unavailable": "MISSING_DATA",
             "snapshot-unavailable": "MISSING_DATA", "disabled-by-policy": "DISABLED_BY_POLICY"}.get(status, "UNCLASSIFIED")
-    if result.get("reason") == "KNOWLEDGE_FRESHNESS_EXPIRED":
+    if status == "snapshot-unavailable" and result.get("reason") == "KNOWLEDGE_FRESHNESS_EXPIRED":
         code = "EXPIRED"
-    elif result.get("reason") in {"KNOWLEDGE_BOUNDED_INDEX_UNAVAILABLE", "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE",
+    elif status == "snapshot-unavailable" and result.get("reason") in {"KNOWLEDGE_BOUNDED_INDEX_UNAVAILABLE", "KNOWLEDGE_BOUNDED_SHARD_UNAVAILABLE",
                                   "KNOWLEDGE_FRESHNESS_INVALID", "KNOWLEDGE_FRESHNESS_MISSING"}:
         code = "INTEGRITY_REJECTED"
+    identity = row if "snapshotSource" in row or status in {"skipped-private-scope", "private-snapshot-unavailable"} else result
     out = {"ok": status in {"found", "no-matching-record"}, "status": status, "diagnosis": source_diagnostics.diagnosis(code),
-           "snapshotSchema": result.get("snapshotSchema"), "authority": "ADVISORY_ONLY",
+           "snapshotSchema": identity.get("snapshotSchema"), "snapshotSource": identity.get("snapshotSource", "none"),
+           "authority": "ADVISORY_ONLY",
            "matchingCount": row.get("matchingCount", 0), "requiresProjectVerification": True}
-    if result.get("snapshotSha256"):
-        out["snapshotSha256"] = result["snapshotSha256"]
+    if identity.get("snapshotSha256"):
+        out["snapshotSha256"] = identity["snapshotSha256"]
     return out
 
 
@@ -327,13 +330,18 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
                    "knowledgeV1": cache_status.knowledge_status(records, legacy=True),
                    "knowledgeV2": cache_status.knowledge_status(records),
                    "knowledgeV3": cache_status.knowledge_status(records, scoped=True)}
-        preferred = next((n for n in (3, 2) if sources[f"knowledgeV{n}"]["status"] == "READY"), None)
+        schema = cache_status.preferred_knowledge_schema(sources)
+        preferred = schema if sources[f"knowledgeV{schema}"]["status"] == "READY" else None
         state = {"status": "PARTIAL" if preferred else "UNKNOWN", "sources": sources,
                  "preferredKnowledgeSchema": preferred}
     else:
         state = cache_status.status_all(osv, records)
     history = refresh_history.read(osv, records) if osv is not None else {"status": "NOT_RECORDED"}
-    state["sources"]["privateKnowledge"] = _private_source()
+    policy_unsafe = bool(os.environ.get("DEPLOOM_MCP_PRIVATE_SCOPES", "").strip()) and (
+        runtime["status"] == "INCOMPATIBLE" or runtime.get("coreIntegrity") != "MATCHES_RELEASE_INVENTORY")
+    state["sources"]["privateKnowledge"] = (
+        {"status": "UNKNOWN", "reason": "CORE_POLICY_UNVERIFIED", "optional": True}
+        if policy_unsafe else _private_source())
     for name, row in state["sources"].items():
         row["scope"] = "LOCAL_CACHE"
         row["lastRefresh"] = (history["sources"].get(name, {"status": "NOT_RECORDED"}) | {"attemptedAt": history["attemptedAt"]}
@@ -381,7 +389,11 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
             "nextActions": actions, "requiresProjectVerification": True,
             "projectCheck": "Check recommendation conditions and run the recipient project's existing build, tests and affected user flows."}
     if knowledge_query is not None:
-        report["knowledgeQuery"] = _query(records, knowledge_query)
+        report["knowledgeQuery"] = (
+            {"ok": False, "status": "core-policy-unverified", "authority": "ADVISORY_ONLY",
+             "diagnosis": source_diagnostics.diagnosis("CORE_POLICY_UNVERIFIED"),
+             "snapshotSchema": None, "matchingCount": 0, "requiresProjectVerification": True}
+            if policy_unsafe else _query(records, knowledge_query))
         if not report["knowledgeQuery"]["ok"]:
             report["ok"] = False
             if report["status"] == "READY":
@@ -390,6 +402,14 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
 
 
 def human_readable(report):
+    def timestamp(value):
+        if type(value) in (int, float):
+            try:
+                from datetime import datetime, timezone
+                return datetime.fromtimestamp(value, timezone.utc).isoformat() + f" ({value} Unix seconds)"
+            except (ValueError, OverflowError, OSError):
+                return "NOT_OBSERVED"
+        return str(value)
     runtime = report["runtime"]
     lines = [f"DepLoom installed state: {report['status']}",
              f"CLI {report['cli']['version'] or 'unknown'}; MCP {runtime['mcpVersion'] or 'unknown'}; Core {runtime['coreVersion'] or 'unknown'}",
@@ -398,6 +418,10 @@ def human_readable(report):
              f"Core pin: {runtime['coreRevision'] or 'unknown'} ({runtime['coreIntegrity']})"]
     skill = runtime.get("skill", {})
     lines.append(f"Skill: {skill.get('contractVersion', 'unknown')} / {skill.get('status', 'NOT_OBSERVED')}; client activation NOT_OBSERVED")
+    identity = runtime.get("sourceIdentity", {})
+    for key in ("revision", "manifestSha256", "archiveSha256"):
+        if identity.get(key):
+            lines.append(f"Runtime {key}: {identity[key]}")
     for name, row in report["sources"].items():
         identity = f" revision {row['revision']}" if "revision" in row else f" {row['edition']}" if "edition" in row else ""
         last = row["lastRefresh"]["status"]
@@ -405,13 +429,23 @@ def human_readable(report):
         if "dimensions" in row:
             axes = row["dimensions"]
             lines.append(f"  Signature {axes['signature']}; freshness {axes['freshness']}; completeness {axes['completeness']}; scope {axes['scope']}")
+            lines.append(f"  Signature scope {axes.get('signatureScope', 'NOT_OBSERVED')}; publication signature {axes.get('publicationSignature', 'NOT_OBSERVED')}")
             lines.append("  " + row["diagnosis"]["explanation"])
+        for key in ("issuedAt", "publishedAt", "expiresAt", "checkedAt"):
+            if key in row:
+                lines.append(f"  {key}: {timestamp(row[key])}")
+        if "coverage" in row:
+            coverage = row["coverage"]
+            lines.append(f"  Coverage: {coverage.get('packages', 'unknown')} packages; declared managers {', '.join(coverage.get('declaredManagers', [])) or 'NOT_DECLARED'}")
+            lines.append("  Evidence levels: " + json.dumps(coverage.get("evidenceLevels", {}), sort_keys=True))
+            lines.append(f"  Native platform coverage {coverage.get('nativePlatformCoverage', 'NOT_INFERRED')}; browser coverage {coverage.get('browserCoverage', 'NOT_INFERRED')}; recipient verification {coverage.get('recipientVerification', 'REQUIRED')}")
         failure = row["lastRefresh"].get("observations", {}).get("failure")
         if failure:
             lines.append(f"  Last attempt: {failure['category']} / {failure['mechanism']}" +
                          (f" / HTTP {failure['httpStatus']}" if "httpStatus" in failure else ""))
     if "knowledgeQuery" in report:
         lines.append("Knowledge query: " + report["knowledgeQuery"]["diagnosis"]["code"] + "; " + report["knowledgeQuery"]["diagnosis"]["explanation"])
+        lines.append("Next: " + report["knowledgeQuery"]["diagnosis"]["nextAction"])
     lines.append("Publisher current edition: not checked. Prepared corpus: not observed.")
     lines.extend("Next: " + item["action"] for item in report["nextActions"])
     lines.append("Project verification: " + report["projectCheck"])

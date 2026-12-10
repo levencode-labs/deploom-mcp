@@ -149,16 +149,22 @@ def knowledge_status(root, *, legacy=False, scoped=False):
         return {**details, **unknown("KNOWLEDGE_INTEGRITY_INVALID")}
 
 
+def preferred_knowledge_schema(sources):
+    # A retained authenticated publication window also governs failure. Do not
+    # report an older timeless edition as selected after expiry or corruption.
+    order = tuple(n for n in (4, 3, 2) if f"knowledgeV{n}" in sources)
+    for schema in order:
+        if knowledge_freshness.is_bound(sources[f"knowledgeV{schema}"]):
+            return schema
+    return next((n for n in order if sources[f"knowledgeV{n}"]["status"] == "READY"), 2)
+
+
 def status_all(osv_root, records_root):
     sources = {"osv": osv_status(Path(osv_root)),
                "knowledgeV3": knowledge_status(Path(records_root), scoped=True),
                "knowledgeV2": knowledge_status(Path(records_root)),
                "knowledgeV1": knowledge_status(Path(records_root), legacy=True)}
-    # v1 is a compatibility fallback; prefer v3 while retaining usable v2.
-    scoped = sources["knowledgeV3"]
-    schema = 3 if (knowledge_freshness.is_bound(scoped)
-                   or scoped["status"] == "READY"
-                   and not knowledge_freshness.is_bound(sources["knowledgeV2"])) else 2
+    schema = preferred_knowledge_schema(sources)
     required = (sources["osv"], sources["knowledgeV" + str(schema)])
     ready = sum(row["status"] == "READY" for row in required)
     return {"schemaVersion": 1, "status": "READY" if ready == 2 else "PARTIAL" if ready else "UNKNOWN",
