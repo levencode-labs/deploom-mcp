@@ -129,6 +129,7 @@ def projection(value):
 
 
 _MESSAGES = {
+    "TYPED_READER_NOT_ACTIVATED": ("The optional typed edition has not been activated locally.", "After publisher activation, set DEPLOOM_MCP_KNOWLEDGE_V4=1 for an explicit cache refresh."),
     "CORE_POLICY_UNVERIFIED": ("Private scope classification requires a verified Core inventory.", "Restore the intended runtime and verify Core pins before querying knowledge."),
     "READY": ("The local source passed its applicable checks.", "Use its declared evidence scope and verify the receiving project."),
     "EXPIRED": ("The authenticated publication window has expired.", "Run deploom cache refresh explicitly, then repeat deploom diagnose."),
@@ -157,6 +158,7 @@ def describe_source(name, row):
                  "NOT_PROVIDED" if name == "osv" else "NOT_OBSERVED")
     completeness = row.get("completeness", "COMPLETE" if row.get("status") == "READY" else "NOT_CHECKED")
     code = ("READY" if row.get("status") == "READY" else
+            "TYPED_READER_NOT_ACTIVATED" if reason == "TYPED_READER_NOT_ACTIVATED" else
             "CORE_POLICY_UNVERIFIED" if reason == "CORE_POLICY_UNVERIFIED" else
             "BUSY" if reason == "KNOWLEDGE_SNAPSHOT_BUSY" else
             "EXPIRED" if freshness in {"expired", "EXPIRED"} or reason == "SNAPSHOT_STALE" else

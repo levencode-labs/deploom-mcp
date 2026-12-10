@@ -117,7 +117,7 @@ def _runtime():
               "pythonExecutable": sys.executable, "packageDirectory": str(package),
               "coreDirectory": str(core), "mcpVersion": imported_version,
               "distributionVersion": None, "coreVersion": None, "coreRevision": None,
-              "coreIntegrity": "NOT_VERIFIED", "supportedKnowledgeSchemas": [1, 2, 3],
+              "coreIntegrity": "NOT_VERIFIED", "supportedKnowledgeSchemas": [1, 2, 3, 4],
               "installedWheel": False, "installOrigin": _install_origin(None),
               "sourceIdentity": {"revision": None, "assurance": "NOT_OBSERVED"},
               "skill": {"status": "NOT_OBSERVED", "loadedByClient": "NOT_OBSERVED"}}
@@ -327,9 +327,7 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
     if osv is None:
         # The MCP Core route does not select an implicit OSV directory.
         sources = {"osv": cache_status.unknown("OSV_DIRECTORY_NOT_CONFIGURED"),
-                   "knowledgeV1": cache_status.knowledge_status(records, legacy=True),
-                   "knowledgeV2": cache_status.knowledge_status(records),
-                   "knowledgeV3": cache_status.knowledge_status(records, scoped=True)}
+                   **cache_status.knowledge_sources(records)}
         schema = cache_status.preferred_knowledge_schema(sources)
         preferred = schema if sources[f"knowledgeV{schema}"]["status"] == "READY" else None
         state = {"status": "PARTIAL" if preferred else "UNKNOWN", "sources": sources,

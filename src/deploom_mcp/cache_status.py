@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 
-from . import knowledge_freshness, public_cache, shared_records, shared_records_v2, shared_records_v3
+from . import knowledge_freshness, public_cache, shared_records, shared_records_v2, shared_records_v3, shared_records_v4
 
 
 def unknown(reason):
@@ -59,8 +59,8 @@ def _stable_file(path):
     return shared_records_v2._stable_file(path)
 
 
-def knowledge_status(root, *, legacy=False, scoped=False):
-    module = shared_records if legacy else shared_records_v3 if scoped else shared_records_v2
+def knowledge_status(root, *, legacy=False, scoped=False, typed=False):
+    module = shared_records if legacy else shared_records_v4 if typed else shared_records_v3 if scoped else shared_records_v2
     path = root / (module.DATABASE if legacy else module.DB)
     if not path.is_file():
         return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
@@ -159,11 +159,17 @@ def preferred_knowledge_schema(sources):
     return next((n for n in order if sources[f"knowledgeV{n}"]["status"] == "READY"), 2)
 
 
+def knowledge_sources(records_root):
+    root = Path(records_root)
+    active = shared_records_v4.explicit_refresh_enabled(root)
+    typed = (knowledge_status(root, typed=True) if active else
+             {"status": "NOT_CONFIGURED", "reason": "TYPED_READER_NOT_ACTIVATED", "optional": True})
+    return {"knowledgeV4": typed, "knowledgeV3": knowledge_status(root, scoped=True),
+            "knowledgeV2": knowledge_status(root), "knowledgeV1": knowledge_status(root, legacy=True)}
+
+
 def status_all(osv_root, records_root):
-    sources = {"osv": osv_status(Path(osv_root)),
-               "knowledgeV3": knowledge_status(Path(records_root), scoped=True),
-               "knowledgeV2": knowledge_status(Path(records_root)),
-               "knowledgeV1": knowledge_status(Path(records_root), legacy=True)}
+    sources = {"osv": osv_status(Path(osv_root)), **knowledge_sources(records_root)}
     schema = preferred_knowledge_schema(sources)
     required = (sources["osv"], sources["knowledgeV" + str(schema)])
     ready = sum(row["status"] == "READY" for row in required)

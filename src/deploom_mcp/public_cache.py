@@ -191,6 +191,7 @@ def refresh_all(root):
     from .shared_records import refresh as refresh_records
     from .shared_records_v2 import refresh as refresh_records_v2
     from .shared_records_v3 import refresh as refresh_records_v3
+    from . import shared_records_v4
 
     root = Path(root)
     records = Path(os.environ.get("DEPLOOM_MCP_RECORDS_DIR") or root.parent / "records")
@@ -206,8 +207,13 @@ def refresh_all(root):
                 "reason": exc.reason if isinstance(exc, CacheRefreshError) else "SNAPSHOT_UNAVAILABLE",
             }
     sources["osv"]["observations"] = source_diagnostics.projection(observation)
-    for name, update in (("knowledgeV3", refresh_records_v3), ("knowledgeV2", refresh_records_v2),
-                         ("knowledgeV1", refresh_records)):
+    updates = [("knowledgeV3", refresh_records_v3), ("knowledgeV2", refresh_records_v2),
+               ("knowledgeV1", refresh_records)]
+    # Reader-first deployment: an absent, unactivated v4 endpoint cannot make
+    # the existing explicit refresh partial or trigger an endpoint probe.
+    if shared_records_v4.explicit_refresh_enabled(records):
+        updates.insert(0, ("knowledgeV4", shared_records_v4.refresh))
+    for name, update in updates:
         with source_diagnostics.capture() as observation:
             try:
                 ready = update(records) is True

@@ -3,6 +3,9 @@
 This edition reuses the established index, transaction and lifetime verifier.
 Legacy v2/v3 bytes and trust domains remain valid and are never reinterpreted.
 """
+import os
+from pathlib import Path
+
 from . import shared_records_v2 as v2
 
 BASE = "https://levencode-labs.github.io/deploom-npm/v4/"
@@ -12,6 +15,15 @@ SCHEMA = 4
 ERRORS = v2.ERRORS
 verified_freshness = v2.verified_freshness
 read_freshness = v2.read_freshness
+
+
+def explicit_refresh_enabled(root):
+    """Activate only in explicit refresh, never by probing a remote endpoint.
+
+    An existing edition keeps its normal refresh route. Readers always apply
+    its local publication proof, even when the activation flag is absent.
+    """
+    return os.environ.get("DEPLOOM_MCP_KNOWLEDGE_V4") == "1" or (Path(root) / DB).is_file()
 
 
 def verified_shard(raw, desc, bucket):

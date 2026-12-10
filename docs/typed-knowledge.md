@@ -45,6 +45,25 @@ revision and digest pins for all three editions. Recommendation identity v2
 includes the typed declarations; records with different predicates never merge.
 Old records keep recommendation identity v1.
 
+Before activation, the normal explicit updater still refreshes OSV and v1–v3.
+It does not contact `/v4/` merely because the reader supports it. Local
+`deploom diagnose` displays the optional edition as `NOT_CONFIGURED`; it never
+probes a remote endpoint. After the publisher has released v4, activate it with
+an explicit refresh, then check both its signed index and publication lifetime:
+
+```sh
+DEPLOOM_MCP_KNOWLEDGE_V4=1 deploom cache refresh
+deploom diagnose --json
+```
+
+In PowerShell, set `$env:DEPLOOM_MCP_KNOWLEDGE_V4 = '1'` before the refresh.
+The existing cache-only, disabled and mirror-only policies still apply. Once a
+local v4 database exists, subsequent explicit updates include it and readers
+check its signed lifetime even without the flag. An expired or damaged bound
+v4 edition blocks an older v3/v2 fallback; a timeless v4 edition cannot bypass
+an older authenticated window. A failed refresh is recorded independently of
+the integrity and current validity of the retained local edition.
+
 ## Русский
 
 Обычная migration card плана `get_upgrade_plan` в режиме EDITS и пакетный
@@ -72,3 +91,23 @@ UNKNOWN. Все условия объединяются через AND.
 нового runtime. Форматы v2/v3 для старых читателей сохраняются. Подпись,
 freshness, точные evidence pins и история отката проверяются тем же механизмом;
 условия входят в подписанные bytes. Карточки с разными условиями не объединяются.
+
+До активации явное обновление по-прежнему обрабатывает OSV и v1–v3, без
+запросов к `/v4/`. Локальная команда `deploom diagnose` показывает для
+неактивной редакции `NOT_CONFIGURED` и не обращается в сеть. После публикации
+v4 включите её для первого явного обновления, затем проверьте подпись индекса
+и срок действия публикации:
+
+```sh
+DEPLOOM_MCP_KNOWLEDGE_V4=1 deploom cache refresh
+deploom diagnose --json
+```
+
+В PowerShell перед обновлением задайте `$env:DEPLOOM_MCP_KNOWLEDGE_V4 = '1'`.
+Ограничения локального режима, запрета и зеркала сохраняются. Если локальная
+база v4 уже существует, следующие явные обновления учитывают её без флага.
+Снятие флага не отменяет подписанный срок действия: истёкшая или повреждённая
+ограниченная по времени редакция v4 блокирует переход к v3/v2. Редакция v4
+без срока не может обойти проверяемое ограничение предыдущей редакции.
+Ошибка последнего обновления и результаты проверки локальных данных показаны
+отдельно.
