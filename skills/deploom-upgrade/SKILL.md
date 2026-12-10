@@ -5,7 +5,7 @@ description: Plan and execute JavaScript and TypeScript dependency upgrades with
 
 # deploom-upgrade
 
-**Contract version: 2.0.33.** Canonical file hashes are in `contract.json`.
+**Contract version: 2.0.34.** Canonical file hashes are in `contract.json`.
 
 Use `get_upgrade_plan` for health/policy planning evidence. For an explicitly
 agreed functional-maintenance or finite coupled goal, use `get_goal_plan` and
@@ -302,10 +302,13 @@ inspecting its new edition. A retained-input digest does not mean the client
 holds the full manifest, source files or dependency archives. See
 [knowledge inspection](references/knowledge-inspection.md) for counts and limits.
 
-Use optional `project_path` only for an explicit approved project root. Local
-capability discovery can confirm or contradict the observed manager; it does
-not verify natural-language conditions, browser behavior or the final tree.
-Keep unknown conditions and follow `nextProjectCheck` plus `verification`.
+Use optional `project_path` only for an explicit approved project root.
+For typed advice, keep the reported `applicability.status`, reasons and
+observations. `APPLICABLE` confirms static conditions only. For
+`NOT_APPLICABLE`, explain the contradiction and omit the inapplicable
+repair. For `UNKNOWN`, follow `nextProjectCheck` before deciding whether
+an edit is needed. Keep any unresolved conditions even when another
+predicate matches. Run the recipient's required `verification` checks.
 When runtime or source readiness is unclear, call `get_installed_state` without
 arguments. Do not treat SOURCE_CHECKOUT/EDITABLE_CHECKOUT as installed-wheel
 acceptance, a failed last refresh as proof that verified local data is unusable,

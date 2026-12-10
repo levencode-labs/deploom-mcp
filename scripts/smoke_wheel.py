@@ -107,24 +107,33 @@ assert (skill_root()/"contract.json").is_file()
 parser=release_manifest_path().parent/"typescript"
 for name in ("LICENSE.txt", "ThirdPartyNoticeText.txt", "package.json", "lib/typescript.js"):
     assert (parser/name).is_file(), name
-from deploom_mcp.migration_usage import inspect_usage
-import time
-source=root/"syntax-project"
-source.mkdir()
-(source/"app.ts").write_text('import {render} from "react-dom"; render(App, root);', encoding="utf-8")
-impact=inspect_usage(source, ["react-dom"], root/"state", deadline=time.monotonic()+15, source_identity="packaged-smoke")
-assert impact["status"]=="OBSERVED_SYNTAX_ONLY", impact
-assert any(row["path"]=="app.ts" for row in impact["observations"]), impact
 # Core repin regression: the installed wheel must carry the newly pinned
 # diagnostics module. Import it from the wheel's private _core directory,
 # never from the source checkout or a globally installed Core.
 release=json.loads(release_manifest_path().read_text(encoding="utf-8"))
 import hashlib
+from deploom_mcp.installed_diagnostics import get_installed_state
+runtime=get_installed_state(osv_root=root/"osv", records_root=root/"records")["runtime"]
+assert runtime["loadingSource"]=="INSTALLED_WHEEL" and runtime["status"]=="READY"
+assert runtime["mcpVersion"]==runtime["distributionVersion"]==release["mcpVersion"]
+assert runtime["coreRevision"]==release["core"]["revision"]
+assert runtime["coreIntegrity"]=="MATCHES_RELEASE_INVENTORY"
+assert runtime["skill"]["status"]=="MATCHES_RELEASE_INVENTORY"
+assert runtime["skill"]["loadedByClient"]=="NOT_OBSERVED"
+assert runtime["skill"]["bundleSha256"]==release["skill"]["bundleSha256"]
+assert runtime["skill"]["contractVersion"]==release["skill"]["contractVersion"]
+assert runtime["skill"]["manifestSha256"]==release["skillManifestSha256"]
 registry_module=core/"registry_candidate_diagnostics.py"
 assert registry_module.is_file() and "registry_candidate_diagnostics.py" in release["core"]["files"]
 assert hashlib.sha256(registry_module.read_bytes()).hexdigest()==release["core"]["files"]["registry_candidate_diagnostics.py"]
 sys.path.insert(0, str(core))
+import registry_request_context, registry_transport_policy, transport_download, transport_response
+for module in (registry_request_context, registry_transport_policy, transport_download, transport_response):
+    source=pathlib.Path(module.__file__).resolve()
+    assert source.parent==core and source.name==module.__name__+".py", source
+    assert hashlib.sha256(source.read_bytes()).hexdigest()==release["core"]["files"][source.name]
 import registry_candidate_diagnostics as registry_evidence
+assert registry_evidence.safe_registry_artifact_url is registry_transport_policy.safe_registry_artifact_url
 assert registry_evidence.no_target_diagnostic_code("no-target", {"allUpgradeCandidatesRejected": True}) is None
 complete={"examined":2, "accepted":0, "rejected":2, "upgradeCandidates":1,
           "acceptedUpgradeCandidates":0, "rejectedUpgradeCandidates":1,
@@ -141,6 +150,15 @@ assert lock_policy.registry_artifact_url_allowed("https://nexus.invalid/npm", "g
 assert lock_policy.registry_artifact_url_allowed("https://nexus.invalid/npm", "file:///tmp/local-package")
 assert not lock_policy.registry_artifact_url_allowed("https://nexus.invalid/npm", "random://evil.invalid/archive")
 assert not (core/"desktop").exists() and not (core/".git").exists()
+print("installed wheel: runtime identity, Skill and private Core transport modules PASS", flush=True)
+from deploom_mcp.migration_usage import inspect_usage
+import time
+source=root/"syntax-project"
+source.mkdir()
+(source/"app.ts").write_text('import {render} from "react-dom"; render(App, root);', encoding="utf-8")
+impact=inspect_usage(source, ["react-dom"], root/"state", deadline=time.monotonic()+15, source_identity="packaged-smoke")
+assert impact["status"]=="OBSERVED_SYNTAX_ONLY", impact
+assert any(row["path"]=="app.ts" for row in impact["observations"]), impact
 subprocess.run([sys.executable, str(core/"dependency_live_roadmap_generator.py"), "--help"], check=True, capture_output=True)
 project=root/"project"
 project.mkdir()
