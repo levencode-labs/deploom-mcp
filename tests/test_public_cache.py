@@ -117,6 +117,17 @@ class PublicCacheTransportTests(unittest.TestCase):
         self.assertTrue(error.fp.closed)
         self.assertTrue(0 < retry.kwargs["timeout"] <= first.kwargs["timeout"] <= 45)
 
+    def test_rounded_deadline_never_exceeds_the_budget_on_either_attempt(self):
+        opener = Mock()
+        opener.open.side_effect = [self.expired(), self.reply()]
+        with patch.object(cache, "build_opener", return_value=opener), patch.object(cache, "time") as clock:
+            # A coarse clock can return the same observation on both attempts.
+            # (467.007 + 45) - 467.007 rounds up to 45.00000000000006.
+            clock.monotonic.return_value = 467.007
+            clock.time_ns.return_value = 123
+            self.assertEqual((b"signed manifest", '"fresh"'), cache.get(self.url, 1024))
+        self.assertEqual([45, 45], [call.kwargs["timeout"] for call in opener.open.call_args_list])
+
     def test_expired_retry_retains_response_budget(self):
         opener = Mock()
         response = self.reply(b"oversized")

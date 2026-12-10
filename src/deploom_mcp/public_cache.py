@@ -48,7 +48,7 @@ def get(url, limit, etag=None):
     deadline = time.monotonic() + 45
     for attempt in range(2):
         try:
-            response = opener.open(request, timeout=max(.001, deadline - time.monotonic()))
+            response = opener.open(request, timeout=min(45, max(.001, deadline - time.monotonic())))
         except HTTPError as exc:
             source_diagnostics.observe(url, http_status=exc.code,
                                        error=None if exc.code == 304 and etag else exc)
