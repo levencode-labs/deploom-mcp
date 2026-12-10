@@ -7,9 +7,11 @@ import os
 import tempfile
 import time
 from pathlib import Path
+from .source_diagnostics import projection as observation_projection
 
 FILE = "last-refresh.json"
 SOURCES = ("osv", "knowledgeV1", "knowledgeV2", "knowledgeV3")
+OPTIONAL_SOURCES = ("knowledgeV4",)
 REASONS = {"SNAPSHOT_UNAVAILABLE", "SNAPSHOT_STALE", "REFRESH_DISABLED_BY_POLICY",
            "KNOWLEDGE_REFRESH_FAILED"}
 
@@ -22,10 +24,10 @@ def _projection(value):
             or type(value.get("attemptedAt")) is not int
             or not 0 <= value["attemptedAt"] <= int(time.time()) + 300
             or not isinstance(value.get("sources"), dict)
-            or set(value["sources"]) != set(SOURCES)):
+            or not set(SOURCES) <= set(value["sources"]) <= set(SOURCES + OPTIONAL_SOURCES)):
         raise ValueError("Invalid refresh history")
     sources = {}
-    for name in SOURCES:
+    for name in SOURCES + tuple(n for n in OPTIONAL_SOURCES if n in value["sources"]):
         row = value["sources"][name]
         if not isinstance(row, dict) or row.get("status") not in ("READY", "UNKNOWN"):
             raise ValueError("Invalid refresh history")
@@ -33,6 +35,9 @@ def _projection(value):
         if row["status"] == "UNKNOWN":
             reason = row.get("reason")
             sources[name]["reason"] = reason if reason in REASONS else "REFRESH_FAILED"
+        observed = observation_projection(row.get("observations"))
+        if observed is not None:
+            sources[name]["observations"] = observed
     return {"schemaVersion": 1, "attemptedAt": value["attemptedAt"], "sources": sources,
             "cacheRootsSha256": value["cacheRootsSha256"],
             "authority": "OPERATIONAL_HISTORY_ONLY"}

@@ -32,7 +32,8 @@ def osv_status(root):
                    "publishedAt": datetime.fromtimestamp(manifest["published"], timezone.utc).isoformat(),
                    "expiresAt": datetime.fromtimestamp(manifest["expires"], timezone.utc).isoformat(),
                    "integrity": "VERIFIED_LOCAL_DIGEST", "signatureVerified": None,
-                   "signatureStatus": "NOT_PROVIDED_BY_OSV_FORMAT"}
+                   "signatureStatus": "NOT_PROVIDED_BY_OSV_FORMAT",
+                   "completeness": "COMPLETE", "records": manifest["rows"]}
         try:
             public_cache.manifest_fields(manifest, manifest["tag"], {})
         except public_cache.CacheRefreshError as exc:
@@ -63,6 +64,7 @@ def knowledge_status(root, *, legacy=False, scoped=False):
     path = root / (module.DATABASE if legacy else module.DB)
     if not path.is_file():
         return unknown("KNOWLEDGE_SNAPSHOT_UNAVAILABLE")
+    details = {}
     try:
         with shared_records_v2.stable_read(path, _stable_file), closing(_connect(path)) as db:
             if legacy:
@@ -89,35 +91,59 @@ def knowledge_status(root, *, legacy=False, scoped=False):
                        "publicationFreshness": "NOT_CHECKED"}
             if legacy:
                 details["records"] = sum(len(edition[k]) for k in module.KINDS)
+                details["completeness"] = "COMPLETE"
             else:
                 details["sourceSha256"] = edition["sourceSha256"]
+                details["expectedRecords"] = edition["recordCount"]
+                details["completeness"] = "NOT_CHECKED"
+                window = None
                 try:
                     window = module.read_freshness(db, edition, row[0])
-                    ids = set()
+                    details.update(window)
+                    if details["freshness"] == "FRESH":
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                except knowledge_freshness.FreshnessError as exc:
+                    details.update(status="UNKNOWN", **exc.details())
+                    window = exc.details()
+                    if exc.statement is not None:
+                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                # Expiry does not assert missing bytes, and complete bytes do
+                # not extend the signed window. Inspect these axes separately.
+                ids, packages, managers, levels = set(), set(), set(), {}
+                try:
                     for bucket, descriptors in edition["buckets"].items():
                         for desc in descriptors:
                             for record in module.read_shard(db, desc, bucket, window):
                                 if record["id"] in ids:
                                     raise ValueError("Duplicate record")
                                 ids.add(record["id"])
-                    count = len(ids)
-                    if count != edition["recordCount"]:
+                                packages.add(record["package"])
+                                managers.update(record["packageManagers"])
+                                level = record.get("evidenceScope", {}).get("level", "NOT_DECLARED")
+                                levels[level] = levels.get(level, 0) + 1
+                    if len(ids) != edition["recordCount"]:
                         raise ValueError("Incomplete signed edition")
-                    details["records"] = count
-                    details.update(module.read_freshness(db, edition, row[0]))
-                    if details["freshness"] == "FRESH":
-                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
-                except knowledge_freshness.FreshnessError as exc:
-                    details.update(status="UNKNOWN", **exc.details())
-                    if exc.statement is not None:
-                        details["publicationFreshness"] = "VERIFIED_SIGNED_WINDOW"
+                    details.update(records=len(ids), completeness="COMPLETE",
+                                   coverage={"packages": len(packages), "declaredManagers": sorted(managers),
+                                             "evidenceLevels": levels, "recipientVerification": "REQUIRED",
+                                             "nativePlatformCoverage": "NOT_INFERRED",
+                                             "browserCoverage": "NOT_INFERRED"})
+                except (*module.ERRORS, TypeError, KeyError) as exc:
+                    details.update(status="UNKNOWN", completeness="INCOMPLETE")
+                    if isinstance(exc, knowledge_freshness.FreshnessError):
+                        # Keep a previously observed expiry, not a synthetic
+                        # FRESH value attached to an unavailable shard.
+                        details["reason"] = exc.reason
+                    else:
+                        details["reason"] = "KNOWLEDGE_INTEGRITY_INVALID"
             return details
     except knowledge_freshness.FreshnessError as exc:
-        return {**unknown(exc.reason), **exc.details()}
+        return {**details, **unknown(exc.reason), **exc.details(), "completeness": "NOT_CHECKED",
+                "publicationFreshness": "VERIFIED_RETAINED_WINDOW" if exc.statement is not None else "NOT_VERIFIED"}
     except InvalidSignature:
-        return {**unknown("KNOWLEDGE_SIGNATURE_INVALID"), "signatureVerified": False}
+        return {**details, **unknown("KNOWLEDGE_SIGNATURE_INVALID"), "signatureVerified": False}
     except (*module.ERRORS, TypeError, KeyError, OverflowError):
-        return unknown("KNOWLEDGE_INTEGRITY_INVALID")
+        return {**details, **unknown("KNOWLEDGE_INTEGRITY_INVALID")}
 
 
 def status_all(osv_root, records_root):

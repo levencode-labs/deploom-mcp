@@ -1245,14 +1245,19 @@ async def get_shared_migration_evidence_tool(
 @server.tool(
     name="get_installed_state",
     title="Inspect installed runtime and local data readiness",
-    description=("Read actual MCP/Core provenance and reverify local OSV and signed knowledge v1/v2/v3. "
+    description=("Read actual MCP/Core/Skill provenance and reverify local OSV and signed knowledge. "
                  "Separate usable local snapshots, the last refresh attempt, and unobserved publisher state. "
-                 "No project input, network, installation, cache refresh or configuration changes."),
+                 "Optionally diagnose one exact package transition using the ordinary local batch reader. "
+                 "No project-file input, network, installation, cache refresh or configuration changes."),
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
 )
-async def get_installed_state_tool() -> CallToolResult:
+async def get_installed_state_tool(package: Optional[str] = None, from_version: Optional[str] = None,
+                                   to_version: Optional[str] = None, package_manager: str = "npm") -> CallToolResult:
     from deploom_mcp.installed_diagnostics import get_installed_state
-    return _result(await asyncio.to_thread(get_installed_state))
+    query = None if all(value is None for value in (package, from_version, to_version)) else {
+        "package": package, "from_version": from_version, "to_version": to_version,
+        "package_manager": package_manager}
+    return _result(await asyncio.to_thread(get_installed_state, knowledge_query=query))
 
 
 @server.tool(
