@@ -1,0 +1,78 @@
+{
+  "candidate": 1,
+  "status": "REJECTED",
+  "reason": "COLD_VALIDATION_CACHE_REGRESSION_EXCEEDS_PRESET_LIMIT",
+  "profiles": {
+    "batch": {
+      "fresh-process": {
+        "beforeMedianMs": 50.057501,
+        "afterMedianMs": 56.789458,
+        "regressionMs": 6.731957000000001,
+        "allowedRegressionMs": 9.836192000000004,
+        "acceptableRegression": true
+      },
+      "verification-cache-cold": {
+        "beforeMedianMs": 47.016253,
+        "afterMedianMs": 58.90375,
+        "regressionMs": 11.887497000000003,
+        "allowedRegressionMs": 7.05243795,
+        "acceptableRegression": false
+      },
+      "warm-repeat": {
+        "beforeMedianMs": 42.882464,
+        "afterMedianMs": 26.934223,
+        "regressionMs": -15.948241,
+        "allowedRegressionMs": 6.4323695999999995,
+        "acceptableRegression": true
+      }
+    },
+    "small": {
+      "fresh-process": {
+        "beforeMedianMs": 8.040711,
+        "afterMedianMs": 9.656149,
+        "regressionMs": 1.6154379999999993,
+        "allowedRegressionMs": 2.8948289999999997,
+        "acceptableRegression": true
+      },
+      "verification-cache-cold": {
+        "beforeMedianMs": 4.463065,
+        "afterMedianMs": 5.95759,
+        "regressionMs": 1.4945249999999994,
+        "allowedRegressionMs": 4.042143000000001,
+        "acceptableRegression": true
+      },
+      "warm-repeat": {
+        "beforeMedianMs": 4.639839,
+        "afterMedianMs": 3.056567,
+        "regressionMs": -1.5832720000000005,
+        "allowedRegressionMs": 4.310206000000001,
+        "acceptableRegression": true
+      }
+    },
+    "workspace": {
+      "fresh-process": {
+        "beforeMedianMs": 25.383544,
+        "afterMedianMs": 26.967316,
+        "regressionMs": 1.5837719999999997,
+        "allowedRegressionMs": 11.579087999999999,
+        "acceptableRegression": true
+      },
+      "verification-cache-cold": {
+        "beforeMedianMs": 18.152608,
+        "afterMedianMs": 24.841615,
+        "regressionMs": 6.689007,
+        "allowedRegressionMs": 3.469353999999999,
+        "acceptableRegression": false
+      },
+      "warm-repeat": {
+        "beforeMedianMs": 19.045918,
+        "afterMedianMs": 11.487396,
+        "regressionMs": -7.558522,
+        "allowedRegressionMs": 4.182483999999999,
+        "acceptableRegression": true
+      }
+    }
+  },
+  "targetGainMs": 7.558522,
+  "memoSha256": "9cfa2d46580b8a26fd390b9f14aff0416df2a4a03ff8111bddc372a7bba341b1"
+}
