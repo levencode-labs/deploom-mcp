@@ -65,12 +65,12 @@ def applicability(card, query, observation):
     manager = {"conditionId": "package-manager", "expected": card["packageManagers"]}
     observed_manager = observation.get("manager")
     if observation.get("status") == "OBSERVED" and isinstance(observed_manager, str) and observed_manager.strip():
-        manager.update(observed=observed_manager, inputDigest=observation.get("inputDigest"),
-                       basis="LOCAL_PROJECT_CAPABILITIES")
+        basis = observation.get("managerBasis", "LOCAL_PROJECT_CAPABILITIES")
+        manager.update(observed=observed_manager, inputDigest=observation.get("inputDigest"), basis=basis)
         (confirmed if observed_manager in card["packageManagers"] else contradicted).append(manager)
         if observed_manager != query["package_manager"]:
             contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
-                                 "observed": observed_manager, "basis": "LOCAL_PROJECT_CAPABILITIES"})
+                                 "observed": observed_manager, "basis": basis})
     else:
         unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
     typed = []

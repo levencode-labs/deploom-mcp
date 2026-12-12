@@ -18,6 +18,12 @@ distinguishes a checked absence of matching records from unavailable data,
 an expired edition and an unsupported private scope. Package names and private
 record bodies are omitted from this diagnostic query summary.
 
+If present, `knowledgeStates.comparison` compares the verified local selection
+to the fixed r108 rollout baseline. `revisionGap` counts revisions below this
+baseline. `typedReader` describes v4 support and activation independently.
+`publisher: NOT_CHECKED` means the current remote revision is unknown even
+when `status` is `AT_BASELINE`. Older readers can omit this comparison.
+
 The schema-1 installed-state report has additive `diagnosticVersion: 1` fields.
 Every source retains its original status and reason. `dimensions` reports
 signature, publication freshness, completeness and scope independently. An
@@ -46,6 +52,12 @@ recorded conclusions. It does not upload the file or re-attest the installation.
 Project build, tests and affected user flows remain required after a migration.
 
 ## Русский
+
+Поле `knowledgeStates.comparison` сопоставляет проверенную локальную редакцию
+с фиксированным ориентиром r108. `revisionGap` показывает отставание от него,
+а `typedReader` отдельно показывает поддержку и активацию v4. Даже при
+`AT_BASELINE` статус `publisher: NOT_CHECKED` означает, что текущая удалённая
+редакция неизвестна. В старых отчётах этого сравнения может не быть.
 
 Вызовите `get_installed_state` из подключённого MCP-клиента или выполните команды
 выше. `--client` выбирает реально активный профиль. По умолчанию диагностика

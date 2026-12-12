@@ -74,6 +74,29 @@ class InstalledStateTests(unittest.TestCase):
         self.assertLess(len(json.dumps(report).encode()), 16384)
         self.assertIn('Project verification:', diagnostic.human_readable(report))
 
+    def test_rollout_baseline_is_not_live_freshness(self):
+        row = dict(status="READY", revision=92, signatureVerified=True, schema=3)
+        info = diagnostic.knowledge_comparison({"supportedKnowledgeSchemas": [1, 2, 3]}, {}, row)
+        self.assertEqual((info["status"], info["revisionGap"], info["typedReader"]),
+                         ("BEHIND", 16, "READER_UPGRADE_REQUIRED"))
+        runtime = {"supportedKnowledgeSchemas": [1, 2, 3, 4]}
+        for n, status in ((108, "AT_BASELINE"), (109, "NEWER_THAN_BASELINE")):
+            updated = diagnostic.knowledge_comparison(runtime, {}, dict(row, schema=4, revision=n))
+            self.assertEqual((updated["status"], updated["publisher"], updated["typedReader"]),
+                             (status, "NOT_CHECKED", "ACTIVE"))
+        for snapshot in (None, dict(row, status="UNKNOWN", freshness="EXPIRED"),
+                         dict(row, signatureVerified=False), dict(row, revision=True)):
+            self.assertIsNone(diagnostic.knowledge_comparison(runtime, {}, snapshot)["revisionGap"])
+        sources = {"knowledgeV4": {"reason": "TYPED_READER_NOT_ACTIVATED"}}
+        report = {"knowledgeStates": {"published": {"status": "NOT_CHECKED"}},
+                  "runtime": runtime, "sources": sources, "selectedKnowledgeSnapshot": row, "nextActions": []}
+        diagnostic.explain_knowledge(report)
+        diagnostic.explain_knowledge(report)
+        self.assertEqual([x["code"] for x in report["nextActions"]],
+                         ["TYPED_READER_NOT_ACTIVATED", "KNOWLEDGE_BEHIND_BASELINE"])
+        self.assertEqual(report["knowledgeStates"]["published"], {"status": "NOT_CHECKED"})
+        self.assertEqual(diagnostic.knowledge_comparison(runtime, sources, row, False)["status"], "NOT_COMPARABLE")
+
     def test_missing_roots_do_not_get_created(self):
         report = self.report()
         self.assertEqual(report['status'], 'UNKNOWN')

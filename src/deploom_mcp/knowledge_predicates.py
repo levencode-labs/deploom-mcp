@@ -186,6 +186,13 @@ def evaluate(predicate, observation, package):
             return finish("UNKNOWN", "SELECTION_CONTEXT_UNAVAILABLE", (), "Inspect the bound plan to determine held and selected dependencies.")
         if not versions:
             return finish("UNKNOWN", "LOCKED_DEPENDENCY_UNOBSERVED", (), "Inspect the exact owning lock entry and peer version.")
+        if any(row.get("reason") == "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS" for row in versions):
+            return finish("UNKNOWN", "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS", (),
+                          "Identify the owning package and inspect its exact lock entry.")
+        if (predicate["state"] != "ANY" and predicate["package"] in states
+                and predicate["package"] in observation.get("_ambiguousDependencySelections", ())):
+            return finish("UNKNOWN", "DEPENDENCY_SELECTION_OWNER_UNOBSERVED", (),
+                          "Identify the owning package and its selected or held declaration in the plan.")
         matches = [_version_matches(row.get("version"), predicate["range"]) for row in versions]
         state_matches = (predicate["state"] == "ANY" or
                          (predicate["package"] in states) == (predicate["state"] == "SELECTED"))

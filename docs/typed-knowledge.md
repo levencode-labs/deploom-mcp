@@ -16,7 +16,7 @@ parser. A batch lookup starts a bounded parse only when matched signed records
 request it.
 No project module, configuration function, recipe command or downloaded code is executed.
 
-In 0.2.36 the batch budget is 32,768 bytes. The MCP response may use shorter
+In 0.2.37 the batch budget is 32,768 bytes. The MCP response may use shorter
 summaries to fit both representations. For details, pass the query, record
 ID and snapshot pins to `get_shared_migration_evidence`. An evidence page
 has a separate budget of 65,536 canonical JSON bytes.
@@ -44,6 +44,34 @@ files and unsupported syntax cannot be treated as proof that no edit is needed.
 The observed Node/platform belongs to the current host; it is not evidence for
 deployment jobs. A browser predicate is unknown unless its browser context is
 observed. Declared `packageManager` versions are labelled as declarations.
+
+### Decision procedure for agents
+
+1. Reuse a connected server for one project session. If the reader or the
+   local edition is unclear, call `get_installed_state` once. Recheck after a
+   process change, refresh, expiry, policy change or a snapshot mismatch.
+2. Collect exact transitions from the owners' locks and send one batch with
+   the approved project root. Keep source and target versions separate across
+   workspaces. Reuse a duplicate result only within that response.
+3. Keep the record ID and all three snapshot pins for evidence pages.
+   When a pin no longer matches, repeat the batch. Never reuse observations
+   after the manifest, lock, owner, configuration or proposed selection changes.
+4. For a missed match, report whether the edition was actually checked.
+   For a private skip, keep the query local. For a major-line candidate or
+   partial match, state the missing condition and run the recipient check.
+   No card can authorize edits or replace a typecheck, build or behavior test.
+5. Check the full file inventory against the allowed paths, including new and
+   untracked files. Use the host's permitted temporary directory for comparisons.
+   Never leave audit copies, patches or command logs inside a restricted project.
+   If a file was already present, preserve it and report any conflict.
+
+In the working reader, conflicting nested npm versions give
+`LOCKED_DEPENDENCY_OWNER_AMBIGUOUS`. If a selected name has multiple owners
+or slots, confirm its owner before inferring which instance changes.
+The bounded pnpm observation reads an exact `packageManager` declaration
+and a v9 lock with one root importer. A competing lock, workspace marker or
+oversized lock leaves this observation unknown. It establishes neither the
+installed pnpm version nor permission to execute a pnpm plan.
 
 ### Versioned rollout
 
@@ -83,6 +111,34 @@ the integrity and current validity of the retained local edition.
 
 ## Русский
 
+### Порядок работы агента
+
+1. Используйте одно подключение к MCP для проекта. Проверьте `get_installed_state`
+   при сомнениях в версии или данных. Повторите после смены процесса, обновления
+   данных, истечения срока, изменения политики или несовпадения снимка.
+2. Соберите точные переходы по владельцам из lock-файла. Отправьте от 1 до 32
+   переходов в одном запросе с разрешённым `project_path`. Сохраняйте границы
+   рабочих пространств и отдельно учитывайте разные исходные версии.
+3. Для деталей сохраните ID записи, `snapshotSchema`, `snapshotRevision` и
+   `snapshotSha256`. При расхождении повторите пакетный запрос. Изменение
+   манифеста, lock-файла, конфигурации, владельца или плана требует нового наблюдения.
+4. Разделяйте отсутствие совпадений, недоступные данные и пропуск приватного пакета.
+   При частичном совпадении укажите неизвестное условие и проверку проекта.
+   Полномочия на запись, сборку и поведенческие проверки подтверждайте отдельно.
+5. Сверьте полный список изменённых и новых файлов с разрешёнными путями.
+   Для сравнений используйте разрешённый временный каталог. Не оставляйте
+   копии, патчи и журналы в проекте с ограниченным списком изменений.
+   Сохраняйте ранее существовавшие файлы и сообщайте о конфликтах.
+
+В рабочей версии ридера конфликтующие вложенные версии npm дают
+`LOCKED_DEPENDENCY_OWNER_AMBIGUOUS`. Для нескольких владельцев или слотов
+уточните, какой экземпляр меняет план. Для pnpm доступно ограниченное чтение
+декларации `packageManager` с точной версией и lock-файла v9 с единственным
+корневым импортёром. Признаки workspace, другой lock-файл или превышение
+лимита оставляют версию неизвестной. Декларация не подтверждает установленную
+версию pnpm и не даёт разрешения выполнить план.
+
+
 Карточка миграции в `get_upgrade_plan` (режим EDITS) и пакетный запрос
 `get_shared_migration_knowledge_batch` используют один механизм проверки применимости.
 Для плана передайте `project_path` и `workspace_request` версии 3 с параметрами
@@ -97,7 +153,7 @@ the integrity and current validity of the retained local edition.
 разбор, только если этого требуют найденные подписанные карточки.
 Код проекта и функции конфигурации не исполняются.
 
-В версии 0.2.36 для пакетного ответа отведено 32 768 байт. MCP может
+В версии 0.2.37 для пакетного ответа отведено 32 768 байт. MCP может
 сократить карточки, чтобы уместить оба представления результата. За подробностями
 обратитесь к `get_shared_migration_evidence`. Передайте параметры запроса,
 идентификатор записи и точные данные снимка. Для страницы доказательств

@@ -26,7 +26,7 @@ from .host_evidence_policy import mirror_knowledge_only
 from .knowledge_contract_v2 import PKG, VERSION, validate_record, query_match, projection
 from .public_cache import get
 from .record_contract import parse
-from .source_diagnostics import record_failure
+from .source_diagnostics import capture, merge_worker, record_failure
 
 BASE = "https://levencode-labs.github.io/deploom-npm/v2/"
 DOMAIN = b"DepLoom public migration records v2\x00"
@@ -301,27 +301,33 @@ def _prepare_shards(db, index, read, *, parallel):
         for entry in missing:
             retain(*download(entry))
     else:
-        def fetch_one(entry, result):
+        def fetch_one(entry, result, report):
             if not result.set_running_or_notify_cancel():
                 return
-            try:
-                result.set_result(download(entry))
-            except BaseException as exc:
-                result.set_exception(exc)
+            with capture(report=report):
+                try:
+                    downloaded = download(entry)
+                except BaseException as exc:
+                    try:
+                        record_failure(exc)
+                    finally:
+                        result.set_exception(exc)
+                else:
+                    result.set_result(downloaded)
 
         for first in range(0, len(missing), 4):
             pending = []
             try:
                 for entry in missing[first:first + 4]:
-                    result = Future()
-                    pending.append(result)
+                    result, report = Future(), {}
+                    pending.append((result, report))
                     # Background refresh must not hold up interpreter shutdown.
-                    Thread(target=fetch_one, args=(entry, result), daemon=True).start()
-                for result in pending:
+                    Thread(target=fetch_one, args=(entry, result, report), daemon=True).start()
+                for result, _ in pending:
                     retain(*result.result())
             finally:
                 # Pending workers can skip I/O. Running reads finish before rollback.
-                running = [result for result in pending if not result.cancel()]
+                running = [result for result, _ in pending if not result.cancel()]
                 interrupted = None
                 while running:
                     try:
@@ -330,6 +336,8 @@ def _prepare_shards(db, index, read, *, parallel):
                         interrupted = exc
                     else:
                         break
+                for _, report in pending:
+                    merge_worker(report)
                 if interrupted is not None:
                     raise interrupted
     if len(seen) != index["recordCount"]:

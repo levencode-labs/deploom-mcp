@@ -305,6 +305,51 @@ def _osv_directory():
     return Path(configured) if configured else None
 
 
+def knowledge_comparison(runtime, sources, selected, enabled=True):
+    """Compare with the verified r108 rollout baseline, never a claim about the live publisher."""
+    # The reference belongs to the public corpus only. It confers no execution authority.
+    reference = 108
+    reader = runtime.get("supportedKnowledgeSchemas")
+    v4 = sources.get("knowledgeV4", {})
+    capability = ("UNKNOWN" if not isinstance(reader, list) else
+                  "READER_UPGRADE_REQUIRED" if 4 not in reader else
+                  "DISABLED_BY_POLICY" if not enabled else
+                  "ACTIVE" if selected and selected.get("schema") == 4 else
+                  "NOT_ACTIVATED" if v4.get("reason") == "TYPED_READER_NOT_ACTIVATED" else
+                  "UNAVAILABLE")
+    revision = (selected or {}).get("revision")
+    comparable = (enabled and selected and selected.get("status") == "READY"
+                  and selected.get("signatureVerified") is True
+                  and selected.get("schema") in (2, 3, 4)
+                  and type(revision) is int and revision >= 0)
+    return {"reference": "ROLLOUT_BASELINE", "referenceRevision": reference,
+            "status": ("NOT_COMPARABLE" if not comparable else "BEHIND" if revision < reference
+                       else "AT_BASELINE" if revision == reference else "NEWER_THAN_BASELINE"),
+            "revisionGap": max(0, reference - revision) if comparable else None,
+            "typedReader": capability, "publisher": "NOT_CHECKED"}
+
+
+def explain_knowledge(report):
+    states = report.get("knowledgeStates")
+    if not states or "comparison" in states:
+        return
+    enabled = report.get("knowledgePolicy", {}).get("cachedKnowledgeEnabled", True)
+    comparison = knowledge_comparison(report["runtime"], report["sources"],
+                                      report.get("selectedKnowledgeSnapshot"), enabled)
+    states["comparison"] = comparison
+    if not enabled:
+        return
+    if comparison["typedReader"] == "READER_UPGRADE_REQUIRED":
+        report["nextActions"].append({"code": "CHECK_KNOWLEDGE_READER",
+            "action": "Check the selected runtime and restart the client after upgrading to a v4-capable reader."})
+    elif comparison["typedReader"] == "NOT_ACTIVATED":
+        report["nextActions"].append({"code": "TYPED_READER_NOT_ACTIVATED",
+            "action": "For typed evidence, explicitly opt in to v4 during an authorized cache refresh."})
+    if comparison["status"] == "BEHIND":
+        report["nextActions"].append({"code": "KNOWLEDGE_BEHIND_BASELINE",
+            "action": "The local revision predates the rollout baseline. Check the last refresh and host policy."})
+
+
 def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
                         expected_mcp_version=None, expected_core_revision=None, knowledge_query=None):
     """Compose existing status functions. No directory is created, even if absent."""
@@ -386,6 +431,7 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
             "refreshHistory": {k: v for k, v in history.items() if k != "sources"},
             "nextActions": actions, "requiresProjectVerification": True,
             "projectCheck": "Check recommendation conditions and run the recipient project's existing build, tests and affected user flows."}
+    explain_knowledge(report)
     if knowledge_query is not None:
         report["knowledgeQuery"] = (
             {"ok": False, "status": "core-policy-unverified", "authority": "ADVISORY_ONLY",
@@ -444,6 +490,10 @@ def human_readable(report):
     if "knowledgeQuery" in report:
         lines.append("Knowledge query: " + report["knowledgeQuery"]["diagnosis"]["code"] + "; " + report["knowledgeQuery"]["diagnosis"]["explanation"])
         lines.append("Next: " + report["knowledgeQuery"]["diagnosis"]["nextAction"])
+    comparison = report.get("knowledgeStates", {}).get("comparison")
+    if comparison:
+        lines.append(f"Knowledge baseline r{comparison['referenceRevision']}: {comparison['status']}. "
+                     f"Typed reader: {comparison['typedReader']}.")
     lines.append("Publisher current edition: not checked. Prepared corpus: not observed.")
     lines.extend("Next: " + item["action"] for item in report["nextActions"])
     lines.append("Project verification: " + report["projectCheck"])
