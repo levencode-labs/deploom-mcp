@@ -2,12 +2,24 @@
 
 ## English
 
-The ordinary `get_upgrade_plan` EDITS migration card and
-`get_shared_migration_knowledge` use the same local applicability evaluator.
-For standalone knowledge inspection, pass the explicit `project_path`.
-The evaluator reuses the plan's pinned TypeScript AST observations; standalone
-inspection starts a bounded parse only when matched signed records request it.
+The migration card in `get_upgrade_plan` (EDITS mode) and
+`get_shared_migration_knowledge_batch` use the same local applicability evaluator.
+For the plan, supply `project_path` and a v3 `workspace_request` with
+`goalKind=TARGETED_UPGRADE`, `responseMode=EDITS` and `migrationCard=true`.
+Omit `preflight`.
+
+For a batch lookup, pass 1–32 exact transitions in `transitions`. Each entry
+requires `package`, `from_version`, `to_version` and `package_manager`.
+To check conditions against a local project, add the optional top-level
+`project_path`. The plan reuses AST observations from its pinned TypeScript
+parser. A batch lookup starts a bounded parse only when matched signed records
+request it.
 No project module, configuration function, recipe command or downloaded code is executed.
+
+In 0.2.36 the batch budget is 32,768 bytes. The MCP response may use shorter
+summaries to fit both representations. For details, pass the query, record
+ID and snapshot pins to `get_shared_migration_evidence`. An evidence page
+has a separate budget of 65,536 canonical JSON bytes.
 
 A record can declare bounded predicates for imports/exports, lexically bound
 API calls, module loading, configuration keys/shapes, Node and toolchain
@@ -71,12 +83,25 @@ the integrity and current validity of the retained local edition.
 
 ## Русский
 
-Обычная migration card плана `get_upgrade_plan` в режиме EDITS и пакетный
-`get_shared_migration_knowledge` используют один механизм применимости.
-Для отдельного запроса знаний передайте явный `project_path`. План повторно
-использует уже собранные AST-наблюдения закреплённого TypeScript. Отдельный
-запрос запускает ограниченный разбор только для найденных подписанных карточек
-с типизированными условиями. Код проекта и функции конфигурации не исполняются.
+Карточка миграции в `get_upgrade_plan` (режим EDITS) и пакетный запрос
+`get_shared_migration_knowledge_batch` используют один механизм проверки применимости.
+Для плана передайте `project_path` и `workspace_request` версии 3 с параметрами
+`goalKind=TARGETED_UPGRADE`, `responseMode=EDITS` и `migrationCard=true`.
+Пропустите `preflight`.
+
+В массиве `transitions` передайте от 1 до 32 переходов между точными версиями.
+Для каждого перехода укажите `package`, `from_version`, `to_version` и `package_manager`.
+Чтобы проверить условия в локальном проекте, добавьте необязательный параметр
+`project_path` на верхнем уровне запроса. План повторно использует результаты
+разбора AST закреплённой версией TypeScript. Пакетный запрос запускает ограниченный
+разбор, только если этого требуют найденные подписанные карточки.
+Код проекта и функции конфигурации не исполняются.
+
+В версии 0.2.36 для пакетного ответа отведено 32 768 байт. MCP может
+сократить карточки, чтобы уместить оба представления результата. За подробностями
+обратитесь к `get_shared_migration_evidence`. Передайте параметры запроса,
+идентификатор записи и точные данные снимка. Для страницы доказательств
+действует отдельный лимит в 65 536 байт канонического JSON.
 
 Условия описывают import/export, вызов API с проверенной локальной привязкой,
 способ загрузки модуля, ключ и форму конфигурации, версии Node/toolchain,
