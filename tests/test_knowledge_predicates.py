@@ -215,6 +215,199 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         self.assertNotIn("predicateContract", old["knowledge"][0])
         self.assertNotIn("_projectPath", response["projectObservation"])
 
+    def test_pnpm_manager_declaration_is_observed_only_for_typed_advisory_applicability(self):
+        from deploom_mcp.project_capabilities import get_project_capabilities
+
+        request = query(manager="pnpm")
+        lock = self.project / "pnpm-lock.yaml"
+        lock.write_text("lockfileVersion: '9.0'\nimporters:\n  .: {}\n")
+        rival = self.project / "package-lock.json"
+        rival.unlink()
+        manifest = self.project / "package.json"
+        manifest.write_text('{"packageManager":"pnpm@10.14.0"}')
+        legacy = batch.lookup_batch(self.fx.root, [request], project_path=str(self.project))
+        self.assertEqual(2, legacy["snapshotSchema"])
+        self.assertEqual("unsupported-manager", legacy["projectObservation"]["reason"])
+        self.record["packageManagers"] = ["pnpm"]
+        self.record["applicability"]["predicates"] = [
+            predicate("PACKAGE_MANAGER", names=["pnpm"], modes=["pnpm"], range="10.14.0", coverage="PARTIAL"),
+            {**predicate("WORKSPACE", mode="STANDALONE"), "id": "workspace-context"},
+            {**predicate("PEER_VERSION", package="react", range="18.3.1", state="ANY"), "id": "locked-peer"},
+        ]
+        self.publish()
+        cases = (("pnpm@10.14.0", False, "APPLICABLE", "UNKNOWN"),
+                 ("pnpm@10.0.0", False, "NOT_APPLICABLE", "NOT_APPLICABLE"),
+                 (None, False, "UNKNOWN", "UNKNOWN"),
+                 ("npm@11.19.0", False, "UNKNOWN", "UNKNOWN"),
+                 ("pnpm@10.14.0", True, "UNKNOWN", "UNKNOWN"))
+        for declared, ambiguous, expected_rule, expected_card in cases:
+            with self.subTest(declared=declared, ambiguous=ambiguous):
+                inputs = {"name": "recipient", "dependencies": {"react": "18.3.1"},
+                          "scripts": {"preinstall": "node local-canary.cjs"}}
+                if declared:
+                    inputs["packageManager"] = declared
+                manifest.write_text(json.dumps(inputs))
+                if ambiguous:
+                    rival.write_text('{"lockfileVersion":3}')
+                before = {p.name: p.read_bytes() for p in self.project.iterdir()}
+                with (patch("subprocess.Popen", side_effect=AssertionError("No project code")),
+                      patch("socket.getaddrinfo", side_effect=AssertionError("No network")),
+                      patch("deploom_mcp.migration_usage.inspect_usage", side_effect=AssertionError("No syntax scan"))):
+                    result = batch.lookup_batch(self.fx.root, [request], project_path=str(self.project))
+                    row = result["results"][0]
+                    detail = evidence.lookup_evidence(self.fx.root, **row["evidenceRequest"],
+                        record_id=self.record["id"], project_path=str(self.project))
+                app = row["knowledge"][0]["applicability"]
+                self.assertEqual(app, detail["knowledge"][0]["applicability"])
+                self.assertEqual(result["projectObservation"], detail["projectObservation"])
+                self.assertEqual("ADVISORY_ONLY", result["authority"])
+                self.assertEqual(expected_card, app["status"])
+                self.assertEqual([expected_rule, "UNKNOWN", "UNKNOWN"],
+                                 [rule["status"] for rule in app["predicateResults"]])
+                self.assertTrue(app["requiresProjectVerification"])
+                self.assertIn("PARTIAL_NARRATIVE_COVERAGE", {row.get("reason") for row in app["unknownConditions"]})
+                self.assertEqual(before, {p.name: p.read_bytes() for p in self.project.iterdir()})
+                capabilities = get_project_capabilities(str(self.project))
+                self.assertEqual("unsupported-manager", capabilities["error"]["code"])
+                self.assertFalse(capabilities["executionReady"])
+                if expected_rule != "UNKNOWN":
+                    observed = result["projectObservation"]
+                    self.assertEqual("LOCAL_PNPM_DECLARATION", observed["managerBasis"])
+                    self.assertEqual(declared.split("@")[1], observed["managerVersion"])
+                    self.assertNotIn("workspaceMode", observed)
+                    self.assertNotIn("local-canary.cjs", json.dumps(result))
+
+    def test_pnpm_declaration_rejects_external_workspace_links_and_stale_bytes(self):
+        from deploom_mcp import knowledge_observations as observed, workspace_inventory
+        from deploom_mcp.knowledge_recommendations import project_observation
+
+        (self.project / "package-lock.json").unlink()
+        (self.project / "package.json").write_text('{"packageManager":"pnpm@10.14.0"}')
+        lock = self.project / "pnpm-lock.yaml"
+        valid = "lockfileVersion: '9.0'\nimporters:\n  .: {}\n"
+        lock.write_text(valid)
+        rule = predicate("PACKAGE_MANAGER", names=["pnpm"], range="10.14.0")
+        outside = self.project.parent / "outside"
+        outside.mkdir()
+        outside_lock = outside / "pnpm-lock.yaml"
+        outside_lock.write_text(valid)
+        base = project_observation(str(self.project))
+        actual_open = workspace_inventory.open_bound_file
+
+        def open_only_selected(path, parent):
+            self.assertEqual(self.project, path.parent)
+            self.assertEqual(self.project, parent.path)
+            self.assertFalse(path.is_symlink())
+            return actual_open(path, parent)
+
+        with (patch.object(workspace_inventory, "open_bound_file", side_effect=open_only_selected),
+              patch.object(os, "system", side_effect=AssertionError("No executable YAML tags"))):
+            config = self.project / "pnpm-workspace.yaml"
+            config.write_text("packages: ['../outside']\n")
+            self.assertEqual(base, observed.enrich(base, str(self.project), [rule]))
+            config.unlink()
+            for suspicious in (valid + "  ../outside: {}\n", valid + "  .: {}\n",
+                               "lockfileVersion: '9.0'\nimporters: !!python/object/apply:os.system ['external-canary']\n"):
+                lock.write_text(suspicious)
+                self.assertEqual(base, observed.enrich(base, str(self.project), [rule]))
+            lock.write_text(valid)
+            read_bytes = observed._read_bytes
+            lock_reads = 0
+
+            def change_after_first_read(path, *args, **kwargs):
+                nonlocal lock_reads
+                if path == lock:
+                    lock_reads += 1
+                    if lock_reads == 2:
+                        lock.write_text(valid.replace("9.0", "8.0"))
+                return read_bytes(path, *args, **kwargs)
+
+            with patch.object(observed, "_read_bytes", side_effect=change_after_first_read):
+                self.assertEqual(base, observed.enrich(base, str(self.project), [rule]))
+            self.assertEqual(2, lock_reads)
+            lock.unlink()
+            try:
+                lock.symlink_to(outside_lock)
+            except OSError:
+                # Windows hosts without link creation privilege still exercise reparse rejection.
+                from types import SimpleNamespace
+                stat_path = Path.lstat
+                attributes = SimpleNamespace(st_mode=0o100644, st_file_attributes=0x400)
+                with patch.object(Path, "lstat", lambda path: attributes if path == lock else stat_path(path)):
+                    self.assertEqual(base, observed.enrich(base, str(self.project), [rule]))
+            else:
+                self.assertEqual(base, observed.enrich(base, str(self.project), [rule]))
+        self.assertEqual(valid, outside_lock.read_text())
+
+    def test_peer_predicate_abstains_when_nested_lock_slots_leave_owner_unbound(self):
+        peer = "react-transition-group"
+        self.record["applicability"]["predicates"] = [
+            predicate("PEER_VERSION", package=peer, range="4.4.5", state="HELD", coverage="PARTIAL"),
+            {**predicate("PEER_VERSION", package=peer, range="4.4.5", state="SELECTED"), "id": "selected-peer"},
+            {**predicate("TOOLCHAIN_VERSION", package=peer, range="4.4.5", state="ANY"), "id": "any-version"},
+        ]
+        self.publish()
+        manifest = {"name": "fixture", "version": "1.0.0", "dependencies": {peer: "4.4.5"}}
+        (self.project / "package.json").write_text(json.dumps(manifest))
+        cases = (
+            ("2.9.0", "4.4.5", ["react-dom"], ["UNKNOWN"] * 3, "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS"),
+            ("4.4.5", "2.9.0", ["react-dom"], ["UNKNOWN"] * 3, "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS"),
+            ("4.4.5", "4.4.5", ["react-dom"], ["APPLICABLE", "NOT_APPLICABLE", "APPLICABLE"], None),
+            ("4.4.5", "4.4.5", [peer, "react-dom"], ["UNKNOWN", "UNKNOWN", "APPLICABLE"],
+             "DEPENDENCY_SELECTION_OWNER_UNOBSERVED"),
+            ("4.4.5", None, [peer, "react-dom"], ["NOT_APPLICABLE", "APPLICABLE", "APPLICABLE"], None),
+            ("2.9.0", None, ["react-dom"], ["NOT_APPLICABLE"] * 3, None),
+            ("4.4.5", "2.9.0", None, ["UNKNOWN"] * 3, "SELECTION_CONTEXT_UNAVAILABLE"),
+        )
+        for direct, nested, selected, expected, reason in cases:
+            with self.subTest(direct=direct, nested=nested, selected=selected):
+                entries = {"": manifest, f"node_modules/{peer}": {"version": direct}}
+                if nested is not None:
+                    entries["node_modules/consumer"] = {"version": "1.0.0", "dependencies": {peer: nested}}
+                    entries[f"node_modules/consumer/node_modules/{peer}"] = {"version": nested}
+                (self.project / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": entries}))
+                answer = batch.lookup_batch(self.fx.root, [query()], project_path=str(self.project), _selected_packages=selected)
+                self.assertNotIn("_ambiguousDependencySelections", answer["projectObservation"])
+                card = answer["results"][0]["knowledge"][0]
+                app = card["applicability"]
+                checks = app["predicateResults"]
+                self.assertEqual(expected, [check["status"] for check in checks])
+                self.assertTrue(app["requiresProjectVerification"])
+                if reason is not None:
+                    self.assertEqual(reason, checks[0]["reason"])
+                    self.assertEqual([], checks[0]["observations"])
+                    self.assertEqual("UNKNOWN", app["status"])
+
+    def test_workspace_owner_ambiguity_even_with_shared_hoisted_slot(self):
+        from deploom_mcp.knowledge_observations import enrich
+        from deploom_mcp.knowledge_recommendations import project_observation
+
+        peer = "@fixture/provider"
+        root = {"name": "root", "version": "1.0.0", "workspaces": ["packages/*"], "dependencies": {peer: "^4.4.5"}}
+        member = {"name": "@fixture/consumer", "version": "1.0.0", "dependencies": {peer: "^4.4.5"}}
+        (self.project / "package.json").write_text(json.dumps(root))
+        (self.project / "packages/consumer").mkdir(parents=True)
+        (self.project / "packages/consumer/package.json").write_text(json.dumps(member))
+        entries = {"": root, "packages/consumer": member, "node_modules/@fixture/consumer":
+                   {"link": True, "resolved": "packages/consumer"}, f"node_modules/{peer}": {"version": "4.4.5"}}
+        rule = predicate("PEER_VERSION", package=peer, range="^4.4.5", state="HELD")
+        selected = [peer, "react-dom"]
+        for local, status, reason in ((None, "UNKNOWN", "DEPENDENCY_SELECTION_OWNER_UNOBSERVED"),
+                                      ("4.4.6", "UNKNOWN", "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS")):
+            with self.subTest(member_version=local):
+                if local is not None:
+                    entries[f"packages/consumer/node_modules/{peer}"] = {"version": local}
+                (self.project / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": entries}))
+                base = project_observation(str(self.project))
+                self.assertEqual("NPM_WORKSPACES", base["workspaceKind"])
+                observed = enrich(base, str(self.project), [rule], selected_packages=selected)
+                received = predicates.evaluate(rule, observed, "react-dom")
+                self.assertEqual((status, reason, []), (received["status"], received["reason"], received["observations"]))
+                if local is None:
+                    received = predicates.evaluate(dict(rule, state="ANY"), observed, "react-dom")
+                    self.assertEqual("APPLICABLE", received["status"])
+                    self.assertEqual({".", "packages/consumer"}, {row["workspace"] for row in received["observations"]})
+
     def test_signed_predicates_cannot_be_substituted_and_legacy_rejects_new_schema(self):
         desc, raw, prefix = self.publish()
         with self.assertRaises(ValueError):
@@ -226,7 +419,7 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
 
     def test_unobserved_recipient_retains_typed_edition_and_manager_uncertainty(self):
         self.publish()
-        for path in (None, str(self.project / "absent")):
+        for path in (None, {"invalid": "path"}, str(self.project / "absent")):
             with self.subTest(path_requested=bool(path)):
                 response = batch.lookup_batch(self.fx.root, [query()], project_path=path)
                 self.assertEqual(4, response["snapshotSchema"])

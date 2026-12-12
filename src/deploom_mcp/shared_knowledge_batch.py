@@ -330,7 +330,7 @@ def lookup_batch(root, requests, *, project_path=None, _observed_syntax=None, _s
     response = (_lookup_public(Path(root), requests, observation) if root is not None
                 else _status_only(requests, "snapshot-unavailable"))
     _attach_private(response, observation)
-    response["projectObservation"] = public_observation(observation)
+    response.setdefault("projectObservation", public_observation(observation))
     return _bounded(response)
 
 
@@ -392,13 +392,14 @@ def _lookup_edition(root, requests, reader, observation=None):
         packages = {row["package"] for row in response["results"]
                     if row["status"] not in {"skipped-private-scope", "duplicate-query"}}
         snapshot, records = read_edition(root, packages, reader)
-        if observation and observation.get("_projectPath"):
+        if reader.SCHEMA == typed.SCHEMA and observation and observation.get("_projectPath"):
             predicates = [{**predicate, "recipientPackage": record["package"]} for record in records
                           if record["package"] in packages
                           for predicate in record.get("applicability", {}).get("predicates", [])]
-            observation.update(enrich(observation, observation["_projectPath"], predicates,
-                                      syntax=observation.get("_observedSyntax"),
-                                      selected_packages=observation.get("_selectedPackages")))
+            observation = enrich(observation, observation["_projectPath"], predicates,
+                                 syntax=observation.get("_observedSyntax"),
+                                 selected_packages=observation.get("_selectedPackages"))
+            response["projectObservation"] = public_observation(observation)
         response.update(snapshotRevision=snapshot["revision"], snapshotSha256=snapshot["sha256"],
                         sourceSha256=snapshot["sourceSha256"], freshness=snapshot["freshness"])
         if "issuedAt" in snapshot:

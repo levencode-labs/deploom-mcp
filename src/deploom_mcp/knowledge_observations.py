@@ -9,12 +9,131 @@ import sys
 import time
 from pathlib import Path
 
-from .goal_contract import GoalContractError
-from .workspace_inventory import _read_bytes
+from .goal_contract import GoalContractError, canonical_digest
+from .workspace_input_io import selected_root
+from .workspace_inventory import SECTIONS, _read, _read_bytes, _safe
+
+_PNPM_DECLARATION = re.compile(
+    r"pnpm@((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2})(?:\+sha(?:224|256|512)\.[a-f0-9]+)?"
+)
+_PNPM_LOCK_LIMIT = 64 * 1024
+_PNPM_CONFLICTS = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "bun.lock", "bun.lockb",
+                   "deno.lock", "pnpm-workspace.yaml")
+
+
+def _pnpm_conflict(project):
+    for name in _PNPM_CONFLICTS:
+        try:
+            (project / name).lstat()
+        except FileNotFoundError:
+            continue
+        return True
+    return False
+
+
+def _pnpm_declaration(project):
+    """Observe an explicit manager declaration for typed cards with one root importer."""
+    from .workspace_manager_contract import _yaml
+
+    if not project.is_absolute() or ".." in project.parts:
+        return None
+    try:
+        with selected_root(project, _safe(project, directory=True)) as handle:
+            if _pnpm_conflict(project):
+                return None
+            manifest_raw, manifest = _read(project / "package.json", 2 * 1024 * 1024,
+                                           root=project, root_handle=handle)
+            declared = manifest.get("packageManager")
+            if "workspaces" in manifest or not isinstance(declared, str) or len(declared) > 256:
+                return None
+            match = _PNPM_DECLARATION.fullmatch(declared)
+            if match is None:
+                return None
+            lock_raw = _read_bytes(project / "pnpm-lock.yaml", _PNPM_LOCK_LIMIT, root=project, root_handle=handle)
+            lock = _yaml(lock_raw)
+            if not isinstance(lock, dict) or str(lock.get("lockfileVersion")) != "9.0":
+                return None
+            importers = lock.get("importers")
+            if not isinstance(importers, dict) or set(importers) != {"."} or not isinstance(importers["."], dict):
+                return None
+            captured = {"package.json": manifest_raw, "pnpm-lock.yaml": lock_raw}
+            if any(_read_bytes(project / name, len(raw), root=project, root_handle=handle) != raw
+                   for name, raw in captured.items()) or _pnpm_conflict(project):
+                return None
+    except (OSError, ValueError, TypeError, GoalContractError):
+        return None
+    return {"status": "OBSERVED", "manager": "pnpm", "managerMode": "pnpm", "managerVersion": match[1],
+            "managerBasis": "LOCAL_PNPM_DECLARATION", "continuity": "READ_TWICE_ONLY_NOT_AN_EXECUTION_BINDING",
+            "inputDigest": canonical_digest({name: hashlib.sha256(raw).hexdigest() for name, raw in captured.items()})}
+
+
+def _lock_version(entry, name):
+    if isinstance(entry, dict) and entry.get("name", name) == name and not entry.get("link"):
+        version = entry.get("version")
+        if isinstance(version, str):
+            return version
+    return None
+
+
+def _npm_lock_dependencies(packages, needed, lock_name, lock_digest):
+    if not isinstance(packages, dict):
+        raise ValueError("Invalid npm lock packages")
+    owners = {name: [] for name in sorted(needed)}
+    first_version, multiple_slots, mixed_versions = {}, set(), set()
+    for slot, entry in packages.items():
+        _, separator, name = ("/" + slot).rpartition("/node_modules/")
+        if separator:
+            if name in needed:
+                version = _lock_version(entry, name)
+                if name in first_version:
+                    multiple_slots.add(name)
+                    if version is None or first_version[name] != version:
+                        mixed_versions.add(name)
+                else:
+                    first_version[name] = version
+        elif isinstance(entry, dict):
+            declared = set()
+            for section in SECTIONS:
+                declared.update(needed.intersection(entry.get(section, {})))
+            for name in declared:
+                if len(owners[name]) <= 16:
+                    owners[name].append(slot)
+
+    dependencies, ambiguous_selections = {}, set()
+    for name, declaring in owners.items():
+        if not declaring:
+            continue
+        if len(declaring) > 16:
+            dependencies[name] = [{"version": None, "reason": "DEPENDENCY_OWNER_LIMIT"}]
+            continue
+        # A signed predicate names the dependency but cannot distinguish installed owners.
+        if name in mixed_versions:
+            dependencies[name] = [{"version": None, "reason": "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS"}]
+            continue
+        if name in multiple_slots or len(declaring) > 1:
+            ambiguous_selections.add(name)
+        rows = []
+        for owner in sorted(declaring):
+            segments = owner.split("/") if owner else []
+            candidates = ["/".join([*segments[:depth], "node_modules", name])
+                          for depth in range(len(segments), -1, -1)]
+            slot = next((candidate for candidate in candidates if candidate in packages), None)
+            version = _lock_version(packages.get(slot), name)
+            if version is None:
+                rows.append({"version": None, "workspace": owner or ".", "reason": "OWNING_LOCK_ENTRY_UNAVAILABLE"})
+            else:
+                rows.append({"version": version, "lockEntry": slot, "workspace": owner or ".",
+                             "path": lock_name, "beforeSha256": lock_digest})
+        dependencies[name] = rows
+    return dependencies, ambiguous_selections
 
 
 def enrich(observation, project_path, predicates, *, syntax=None, selected_packages=None):
-    if not project_path or observation.get("status") != "OBSERVED" or not predicates:
+    if not project_path or not predicates:
+        return observation
+    if observation.get("status") != "OBSERVED":
+        if observation.get("reason") == "unsupported-manager" and any(p["kind"] == "PACKAGE_MANAGER" for p in predicates):
+            return _pnpm_declaration(Path(project_path)) or observation
         return observation
     result = dict(observation)
     project = Path(project_path)
@@ -47,27 +166,12 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
                 lock = read("package-lock.json", 32 * 1024 * 1024)
                 lock_name = "package-lock.json"
             needed = {p["package"] for p in predicates if p["kind"] in {"PEER_VERSION", "TOOLCHAIN_VERSION"}}
-            for name in sorted(needed):
-                rows = []
-                packages = lock.get("packages", {})
-                owners = [slot for slot, entry in packages.items() if isinstance(entry, dict)
-                          and not slot.startswith("node_modules/") and "/node_modules/" not in slot
-                          and any(name in entry.get(section, {}) for section in
-                                  ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"))]
-                for owner in sorted(owners):
-                    segments = owner.split("/") if owner else []
-                    candidates = ["/".join([*segments[:depth], "node_modules", name])
-                                  for depth in range(len(segments), -1, -1)]
-                    slot = next((candidate for candidate in candidates if candidate in packages), None)
-                    entry = packages.get(slot)
-                    if (isinstance(entry, dict) and entry.get("name", name) == name and not entry.get("link")
-                            and isinstance(entry.get("version"), str)):
-                        rows.append({"version": entry["version"], "lockEntry": slot, "workspace": owner or ".",
-                                     "path": lock_name, "beforeSha256": hashlib.sha256(captured[lock_name]).hexdigest()})
-                    else:
-                        rows.append({"version": None, "workspace": owner or ".", "reason": "OWNING_LOCK_ENTRY_UNAVAILABLE"})
-                if rows:
-                    dependencies[name] = rows if len(rows) <= 16 else [{"version": None, "reason": "DEPENDENCY_OWNER_LIMIT"}]
+            if needed:
+                dependencies, ambiguous_selections = _npm_lock_dependencies(
+                    lock.get("packages", {}), needed, lock_name, hashlib.sha256(captured[lock_name]).hexdigest(),
+                )
+                if ambiguous_selections:
+                    result["_ambiguousDependencySelections"] = sorted(ambiguous_selections)
         result["dependencies"] = dependencies
         if selected_packages is not None:
             result["selectedPackages"] = sorted(set(selected_packages))

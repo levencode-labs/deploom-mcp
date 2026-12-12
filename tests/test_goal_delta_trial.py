@@ -25,7 +25,10 @@ class HostDeltaTrialTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.project=self.root/"source";self.project.mkdir();self.state=self.root/"host-state";self.state.mkdir()
-        subprocess.run([shutil.which("git"),"-C",str(self.project),"init","-q"],check=True,capture_output=True,timeout=5)
+        # Pass the mapping explicitly. Windows may drop empty Git config values
+        # from the inherited process block after patch.dict restores os.environ.
+        subprocess.run([shutil.which("git"),"-C",str(self.project),"init","-q"],
+                       check=True,capture_output=True,timeout=5,env=dict(os.environ))
         fixture=scope_fixtures.LockInstanceScopeTests();fixture.setUp()
         self.goal={**fixture.goal,"immutablePackages":[]};self.old=fixture.old;self.new=fixture.removal_candidate
         self.before_manifest=json.dumps(self.old["packages"][""],indent=2).encode()+b"\n"
@@ -36,9 +39,9 @@ class HostDeltaTrialTests(unittest.TestCase):
         (self.project/"index.js").write_text("module.exports = 'engineering-fixture'\n")
         self.policy={"healthPolicy":"REPORT_ONLY","hardPolicyRequired":False,"transitiveChangePolicy":"EXACT_HOST_ENUMERATED"}
         self.goal={**self.goal,"policyDigest":canonical_digest(self.policy)}
-        subprocess.run([shutil.which("git"),"-C",str(self.project),"add","--","package.json","package-lock.json","index.js"],check=True,capture_output=True,timeout=5)
+        subprocess.run([shutil.which("git"),"-C",str(self.project),"add","--","package.json","package-lock.json","index.js"],check=True,capture_output=True,timeout=5,env=dict(os.environ))
         subprocess.run([shutil.which("git"),"-C",str(self.project),"-c","user.name=DepLoom Engineering Fixture",
-            "-c","user.email=fixture@example.invalid","-c","commit.gpgSign=false","commit","-q","-m","engineering baseline"],check=True,capture_output=True,timeout=5)
+            "-c","user.email=fixture@example.invalid","-c","commit.gpgSign=false","commit","-q","-m","engineering baseline"],check=True,capture_output=True,timeout=5,env=dict(os.environ))
         self.source_scope=core.verification_source_snapshot_scope(self.project,timeout_seconds=10)
         self.snapshot=self.source_scope.__enter__();self.addCleanup(self.source_scope.__exit__,None,None,None)
         self.binding=prepare_goal_plan(self.project,self.goal)["binding"]

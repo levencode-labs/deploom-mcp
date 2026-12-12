@@ -208,6 +208,25 @@ class SignedBatchKnowledgeTests(unittest.TestCase):
             self.assertEqual("disabled-by-policy", response["status"])
             self.assertTrue(all(not row["knowledge"] for row in response["results"]))
 
+    def test_batch_rows_and_evidence_match_singletons_when_full_detail_fits(self):
+        _, settings = self._private_snapshot()
+        requests = [query(), query("react-dom", "18.1.0", "18.3.2"),
+                    query("react-dom", "17.0.0", "18.3.1"), query("missing"),
+                    query("@org/widget"), query("@org/missing"), query()]
+        with patch.dict("os.environ", settings), patch("socket.getaddrinfo", side_effect=AssertionError("Offline")):
+            combined = batch.lookup_batch(self.root, requests)
+            singletons = [batch.lookup_batch(self.root, [row]) for row in requests[:-1]]
+        self.assertFalse(combined["truncation"]["truncated"])
+        self.assertEqual(["found", "found", "found", "no-matching-record", "found", "no-matching-record",
+                          "duplicate-query"], [row["status"] for row in combined["results"]])
+        self.assertEqual(0, combined["results"][-1]["duplicateOf"])
+        batch_envelope_fields = {"queryCount", "results", "truncation"}
+        envelope = {k: v for k, v in combined.items() if k not in batch_envelope_fields}
+        for row, single in zip(combined["results"][:-1], singletons, strict=True):
+            with self.subTest(row=row["index"]):
+                self.assertEqual(envelope, {k: v for k, v in single.items() if k not in batch_envelope_fields})
+                self.assertEqual(single["results"][0], {**row, "index": 0})
+
     def test_exact_major_miss_duplicate_and_all_local(self):
         with patch.object(batch.signed, "get", side_effect=AssertionError("HTTP forbidden")):
             found = batch.lookup_batch(self.root, [

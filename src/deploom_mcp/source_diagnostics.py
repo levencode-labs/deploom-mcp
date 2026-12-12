@@ -5,6 +5,7 @@ retained. Observations explain an attempt; they never authorize cached data.
 """
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
@@ -22,6 +23,12 @@ MAX_EVENTS = 8
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
 MECHANISMS = frozenset({"HTTP_ERROR", "DNS_FAILURE", "TLS_FAILURE", "TIMEOUT",
                         "CONNECTION_FAILURE", "HTTP_PROTOCOL_FAILURE", "UNCLASSIFIED"})
+_POLICY_MECHANISMS = frozenset({
+    "SIGNATURE_INVALID", "KNOWLEDGE_FRESHNESS_EXPIRED", "KNOWLEDGE_FRESHNESS_NOT_YET_VALID",
+    "KNOWLEDGE_FRESHNESS_INVALID", "KNOWLEDGE_FRESHNESS_MISSING", "SNAPSHOT_STALE",
+    "REFRESH_DISABLED_BY_POLICY",
+})
+_MAX_COUNT = (1 << 53) - 1
 
 
 def resource_fingerprint(url):
@@ -60,8 +67,10 @@ def failure(exc):
 
 
 @contextmanager
-def capture():
-    report = {"events": [], "truncated": False}
+def capture(*, report=None):
+    if report is None:
+        report = {}
+    report.update(events=[], truncated=False, total=0)
     token = _CURRENT.set(report)
     try:
         yield report
@@ -73,15 +82,31 @@ def observe(url, *, http_status=None, error=None):
     report = _CURRENT.get()
     if report is None:
         return
+    report["total"] += 1
+    problem = failure(error) if error is not None else {}
+    if problem:
+        report.setdefault("failureCounts", Counter()).update([problem["mechanism"]])
+    if len(report["events"]) == MAX_EVENTS:
+        report["truncated"] = True
+        return
     event = {"resourceSha256": resource_fingerprint(url)}
     if type(http_status) is int and 100 <= http_status <= 999:
         event["httpStatus"] = http_status
-    if error is not None:
-        event.update(failure(error))
-    if len(report["events"]) < MAX_EVENTS:
-        report["events"].append(event)
-    else:
-        report["truncated"] = True
+    report["events"].append({**event, **problem})
+
+
+def merge_worker(worker):
+    """Merge a completed worker in request order, retaining the shared sample cap."""
+    report = _CURRENT.get()
+    if report is None or not worker:
+        return
+    report["total"] += worker["total"]
+    report["events"].extend(worker["events"][:MAX_EVENTS - len(report["events"])])
+    report["truncated"] = report["total"] > len(report["events"])
+    if counts := worker.get("failureCounts"):
+        report.setdefault("failureCounts", Counter()).update(counts)
+    if problem := worker.get("failure"):
+        report.setdefault("workerFailureCounts", Counter()).update([problem["mechanism"]])
 
 
 def record_failure(exc):
@@ -111,17 +136,24 @@ def projection(value):
             return out
         if category in {"TRANSPORT_FAILURE", "UNCLASSIFIED"} and mechanism in MECHANISMS:
             out.update(category=category, mechanism=mechanism)
-        elif category in {"VERIFIER_REJECTED", "POLICY"} and mechanism in {
-            "SIGNATURE_INVALID", "KNOWLEDGE_FRESHNESS_EXPIRED", "KNOWLEDGE_FRESHNESS_NOT_YET_VALID",
-            "KNOWLEDGE_FRESHNESS_INVALID", "KNOWLEDGE_FRESHNESS_MISSING", "SNAPSHOT_STALE",
-            "REFRESH_DISABLED_BY_POLICY",
-        }:
+        elif category in {"VERIFIER_REJECTED", "POLICY"} and mechanism in _POLICY_MECHANISMS:
             out.update(category=category, mechanism=mechanism)
         return out
     events = value.get("events", [])
     if isinstance(events, list):
         result["events"] = [safe(row) for row in events[:MAX_EVENTS]]
         result["truncated"] |= len(events) > MAX_EVENTS
+    total = value.get("total")
+    if type(total) is int and len(result["events"]) <= total <= _MAX_COUNT:
+        result["total"] = total
+        result["truncated"] |= total > len(result["events"])
+    for key in ("failureCounts", "workerFailureCounts"):
+        counts = value.get(key)
+        if isinstance(counts, dict):
+            recorded = {mechanism: count for mechanism in sorted(MECHANISMS | _POLICY_MECHANISMS)
+                        if type(count := counts.get(mechanism)) is int and 0 < count <= _MAX_COUNT}
+            if recorded:
+                result[key] = recorded
     if isinstance(value.get("failure"), dict):
         result["failure"] = {"category": "UNCLASSIFIED", "mechanism": "UNCLASSIFIED",
                              **safe(value["failure"])}

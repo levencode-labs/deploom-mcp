@@ -51,11 +51,12 @@ def _read_bytes(path: Path, limit: int, *, root: Path | None = None, root_handle
             opened = os.fstat(stream.fileno())
             if (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
                 raise GoalContractError("WORKSPACE_INPUT_CHANGED")
-            raw = stream.read(limit + 1)
+            # Read one byte past the observed size to detect growth without allocating the limit.
+            raw = stream.read(before.st_size + 1)
             read_end = os.fstat(stream.fileno())
     after = _safe(path)
     identity = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
-    if len(raw) > limit or identity(before) != identity(opened) or identity(opened) != identity(read_end) or identity(read_end) != identity(after):
+    if len(raw) != before.st_size or identity(before) != identity(opened) or identity(opened) != identity(read_end) or identity(read_end) != identity(after):
         raise GoalContractError("WORKSPACE_INPUT_CHANGED")
     return raw
 
@@ -266,7 +267,9 @@ def _observe_npm_workspace_bound(root, root_handle, max_directories, max_manifes
     for path, raw in inputs.items():
         if _read_bytes(root / path, 32 * 1024 * 1024, root=root, root_handle=root_handle) != raw:
             raise GoalContractError("WORKSPACE_INPUT_CHANGED")
-    identity = {"manifestInputs": {p: hashlib.sha256(b).hexdigest() for p, b in sorted(inputs.items())},
+    input_digests = {row["manifestPath"]: row["manifestSha256"] for row in owners}
+    input_digests["package-lock.json"] = hashlib.sha256(lock_raw).hexdigest()
+    identity = {"manifestInputs": dict(sorted(input_digests.items())),
                 "workspaceOwners": [o["owner"] for o in owners], "patterns": patterns}
     if configs != _npmrc_inputs(root, root_handle, paths):
         raise GoalContractError("WORKSPACE_INPUT_CHANGED")

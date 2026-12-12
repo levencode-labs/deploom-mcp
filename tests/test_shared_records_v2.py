@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from deploom_mcp import shared_records_v2 as v2
-from deploom_mcp import knowledge_contract_v2
+from deploom_mcp import knowledge_contract_v2, source_diagnostics as diagnostics
 
 
 def encode(data):
@@ -235,7 +235,7 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
             self.assertEqual(v2._read(db)[0]["revision"], 30)
 
     def test_cold_downloads_four_at_a_time_and_reuses_verified_shards_on_warm_refresh(self):
-        from threading import Barrier, Lock
+        from threading import Barrier, Event, Lock
 
         descriptors, payloads = [], {}
         for i in range(8):
@@ -250,24 +250,43 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
         self.resources.update(payloads)
         started = Barrier(4, timeout=5)
         lock = Lock()
+        urls = list(payloads)
+        completes = {url: Event() for url in urls}
         active = peak = count = 0
+
+        def observed_fetch(url, limit):
+            diagnostics.observe(url, http_status=200 if url in self.resources else 404)
+            return self.fetch(url, limit)
+
         def fetch(url, limit):
             nonlocal active, peak, count
             if url not in payloads:
-                return self.fetch(url, limit)
+                return observed_fetch(url, limit)
             with lock:
                 active += 1
                 count += 1
                 peak = max(peak, active)
             try:
                 started.wait()
-                return self.fetch(url, limit)
+                index = urls.index(url)
+                if index % 4 != 3:
+                    self.assertTrue(completes[urls[index + 1]].wait(5))
+                return observed_fetch(url, limit)
             finally:
                 with lock:
                     active -= 1
-        self.assertTrue(v2.refresh(self.root, fetch, parallel=True))
+                completes[url].set()
+
+        with diagnostics.capture() as parallel:
+            self.assertTrue(v2.refresh(self.root, fetch, parallel=True))
         self.assertEqual((peak, count), (4, 8))
-        self.assertTrue(v2.refresh(self.root, fetch))
+        with diagnostics.capture() as sequential:
+            self.assertTrue(v2.refresh(self.root / "sequential", observed_fetch))
+        self.assertEqual(diagnostics.projection(sequential), diagnostics.projection(parallel))
+        self.assertEqual((12, 8, True), (parallel["total"], len(parallel["events"]), parallel["truncated"]))
+        with diagnostics.capture() as warm:
+            self.assertTrue(v2.refresh(self.root, fetch, parallel=True))
+        self.assertEqual((4, 4, False), (warm["total"], len(warm["events"]), warm["truncated"]))
         self.assertEqual(count, 8)
         self.assertEqual(len(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1")["knowledge"]), 8)
 

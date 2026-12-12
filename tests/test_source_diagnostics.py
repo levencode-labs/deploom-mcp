@@ -199,6 +199,16 @@ class TransportObservationTests(unittest.TestCase):
         self.assertEqual(conditional['events'][0]['httpStatus'], 304)
         self.assertNotIn('failure', conditional)
 
+    def test_saved_count_fields_allow_only_bounded_numeric_values_and_known_mechanisms(self):
+        projected = diagnostics.projection({
+            'total': 'credential-canary',
+            'failureCounts': {'TIMEOUT': 2, 'HTTP_ERROR': True, 'private-canary': 7},
+            'workerFailureCounts': {'SIGNATURE_INVALID': 1, 'CONNECTION_FAILURE': 2**64, 'DNS_FAILURE': -1},
+        })
+        self.assertNotIn('total', projected)
+        self.assertEqual({'TIMEOUT': 2}, projected['failureCounts'])
+        self.assertEqual({'SIGNATURE_INVALID': 1}, projected['workerFailureCounts'])
+
     def test_mechanism_comes_from_types_and_never_raw_error_strings(self):
         def fixture_url(host, path, query):
             return urlunsplit(('https', 'synthetic:canary@' + host, path, query, ''))
@@ -211,6 +221,7 @@ class TransportObservationTests(unittest.TestCase):
             diagnostics.record_failure(HTTPError('https://example.invalid/?secret', 503, 'credential-canary', {}, None))
         projected = diagnostics.projection(report)
         self.assertEqual(len(projected['events']), diagnostics.MAX_EVENTS)
+        self.assertEqual(projected['total'], 12)
         self.assertTrue(projected['truncated'])
         self.assertEqual(projected['failure']['httpStatus'], 503)
         self.assertNotIn('canary', json.dumps(projected))
