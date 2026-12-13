@@ -209,7 +209,10 @@ def compact_diagnostic(row, mode):
     if detail.get("selectorBasis") == "PNPM_CATALOG":
         scope += " and pnpm-workspace.yaml"
     note, command = _CHECKS.get(mode, _CHECKS[row["package_manager"]])
-    check = f"Run {command}." if command else f"{note}."
+    if mode in {"yarn-berry-node-modules", "yarn-berry-pnp"}:
+        check = f"{note} with {command}."
+    else:
+        check = f"Run {command}." if command else f"{note}."
     summary["nextProjectCheck"] = f"{action}{scope} for {row['package']}@{row['to_version']}. {check}"
     return summary
 

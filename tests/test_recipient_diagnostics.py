@@ -65,22 +65,26 @@ class RecipientDiagnostics(unittest.TestCase):
 
     def test_batch_and_transport_compaction_keep_the_target_and_profile_check(self):
         self.fx.publish()
-        recipient(self.project, "yarn-berry-pnp")
-        response = batch.lookup_batch(self.cache, [query(manager="yarn")], project_path=str(self.project))
-        row = response["results"][0]
-        self.assertIn("yarn install --immutable", row["diagnostic"]["nextProjectCheck"])
-        row["diagnostic"]["nextProjectCheck"] += " " * batch.MAX_BATCH_BYTES
-
         def fits(value):
             return batch._wire_size(value) <= batch.MAX_BATCH_BYTES
 
-        for compacted in (batch._bounded(copy.deepcopy(response)), batch.compact_tool_payload(response, fits)):
-            self.assertTrue(compacted["ok"])
-            self.assertTrue(fits(compacted))
-            check = compacted["results"][0]["diagnostic"]["nextProjectCheck"]
-            self.assertIn("react-dom@18.3.1", check)
-            self.assertIn("package.json dependencies", check)
-            self.assertIn("yarn install --immutable", check)
+        for linker in ("node-modules", "pnp"):
+            with self.subTest(linker=linker):
+                recipient(self.project, f"yarn-berry-{linker}")
+                response = batch.lookup_batch(self.cache, [query(manager="yarn")], project_path=str(self.project))
+                row = response["results"][0]
+                self.assertIn("yarn install --immutable", row["diagnostic"]["nextProjectCheck"])
+                row["diagnostic"]["nextProjectCheck"] += " " * batch.MAX_BATCH_BYTES
+                bounded = batch._bounded(copy.deepcopy(response))
+                transported = batch.compact_tool_payload(response, fits)
+                for compacted in (bounded, transported):
+                    self.assertTrue(compacted["ok"])
+                    self.assertTrue(fits(compacted))
+                    check = compacted["results"][0]["diagnostic"]["nextProjectCheck"]
+                    self.assertIn("react-dom@18.3.1", check)
+                    self.assertIn("package.json dependencies", check)
+                    self.assertIn(linker, check.lower())
+                    self.assertIn("yarn install --immutable", check)
 
     def test_exact_unscoped_yarn_install_uses_no_inferred_linker(self):
         self.fx.record["packageManagers"] = ["yarn"]
