@@ -121,6 +121,15 @@ def evaluate(predicate, observation, package):
                       reason, rows, check)
 
     if observation.get("status") != "OBSERVED":
+        if kind == "PACKAGE_MANAGER":
+            locks = {"npm": "package-lock.json or npm-shrinkwrap.json", "pnpm": "pnpm-lock.yaml", "yarn": "yarn.lock"}
+            lock = " or ".join(locks[name] for name in predicate["names"])
+            result["nextCheck"] = (
+                "Retry with project_path set to the project root. Check packageManager in package.json "
+                f"against the owning lockfile ({lock}).")
+            if "yarn" in predicate["names"]:
+                result["nextCheck"] += (
+                    " Identify Yarn Classic or Berry. For Berry, check nodeLinker in .yarnrc.yml (node-modules or pnp).")
         return result
     if kind in {"IMPORT_EXPORT", "API_USAGE", "MODULE_LOADING", "CONFIG_USAGE"}:
         syntax = observation.get("syntax", {})
