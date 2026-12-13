@@ -202,6 +202,9 @@ def evaluate(predicate, observation, package):
         state_matches = (predicate["state"] == "ANY" or
                          (predicate["package"] in states) == (predicate["state"] == "SELECTED"))
         valid = False if not state_matches or False in matches else None if None in matches else True
+        if valid and any(row.get("selectorMismatch") for row in versions):
+            return finish("UNKNOWN", "DECLARATION_LOCK_MISMATCH", (),
+                          f"Reconcile the {predicate['package']} declaration with the owning lock version.")
         return boolean(valid, "BOUND_LOCK_VERSION_AND_SELECTION", versions,
                        f"Check {predicate['package']} against {predicate['range']} in the owning lock and verify "
                        f"{predicate['state']} selection with the recipient resolver.")

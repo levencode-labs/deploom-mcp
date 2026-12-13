@@ -12,7 +12,8 @@ import re
 
 from .goal_contract import canonical_digest
 from .knowledge_contract_v2 import VERSION
-from .knowledge_recipient import _classic, _matches, _spec, observe_declarations
+from .knowledge_lock_identity import npm_slot, registry_archive
+from .knowledge_recipient import _classic, _matches, _override, _spec, observe_declarations
 from .workspace_input_io import selected_root
 from .workspace_inventory import _pairs, _read, _read_bytes, _safe
 import yaml
@@ -88,6 +89,8 @@ def _pnpm(raw, manifest, needed):
             if not isinstance(rows, dict):
                 continue
             for name in rows.keys() & needed:
+                if _override(header.get("overrides"), name):
+                    continue
                 item = rows[name]
                 if not isinstance(item, dict) or not isinstance(item.get("version"), str):
                     continue
@@ -155,7 +158,7 @@ def _yarn(raw, manifest, needed):
             version = item.get("version")
             if classic:
                 resolved = item.get("resolved")
-                if not isinstance(resolved, str) or not resolved.startswith("https://") or ".tgz" not in resolved:
+                if not registry_archive(resolved, name, version):
                     continue
             elif item.get("resolution") != f"{name}@npm:{version}":
                 continue
@@ -170,9 +173,8 @@ def _npm(raw, manifest, needed):
     for name in needed:
         section, spec = _spec(manifest, name)
         item = packages.get("node_modules/" + name)
-        if (section and _spec(packages[""], name) == (section, spec) and isinstance(item, dict)
-                and not item.get("link") and item.get("name", name) == name):
-            yield name, item.get("version"), spec, section, "NPM_ROOT_SLOT", "."
+        if section and _spec(packages[""], name) == (section, spec) and npm_slot(item, name):
+            yield name, item["version"], spec, section, "NPM_ROOT_SLOT", "."
 
 
 def lock_hints(project, needed):

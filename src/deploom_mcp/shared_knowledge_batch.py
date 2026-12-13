@@ -120,6 +120,19 @@ def _account(response):
     return _wire_size(response)
 
 
+def _compact_diagnostic(row):
+    detail = row["diagnostic"]
+    summary = {key: detail[key] for key in ("status", "reason", "observedVersion", "declarationSection",
+               "targetInDeclaredRange", "selectorBasis", "sourceReason") if key in detail}
+    section = detail.get("declarationSection")
+    if section and "targetInDeclaredRange" in detail:
+        action = "Verify lock-only update" if detail["targetInDeclaredRange"] else "Review excluded target"
+        summary["nextProjectCheck"] = f"{action} in package.json {section}.{row['package']} with {row['package_manager']}."
+    else:
+        summary["nextProjectCheck"] = "Repeat this transition with project_path and the same edition."
+    return summary
+
+
 def _bounded(response):
     limit = MAX_BATCH_BYTES
     truncation = response["truncation"]
@@ -143,6 +156,10 @@ def _bounded(response):
                         pins.append(pin)
                     row["evidencePin"] = pins.index(pin)
             response["evidencePins"] = pins
+        if _account(response) > limit:
+            for row in rows:
+                if "diagnostic" in row:
+                    row["diagnostic"] = _compact_diagnostic(row)
         if _account(response) > limit:
             return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                     "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
@@ -178,7 +195,7 @@ def compact_tool_payload(response, fits):
         item = {key: row[key] for key in (*sorted(REQUIRED), "index", "status", "matchingCount", "duplicateOf",
                 "snapshotSource", "snapshotSchema", "snapshotSha256") if key in row}
         if "diagnostic" in row:
-            item["diagnostic"] = {key: row["diagnostic"][key] for key in ("status", "reason", "nextProjectCheck")}
+            item["diagnostic"] = dict(row["diagnostic"])
         if row.get("snapshotSource") == private.SOURCE:
             item["snapshotRevision"] = None
         if row["matchingRecordCount"] != row["matchingCount"]:
@@ -229,7 +246,7 @@ def compact_tool_payload(response, fits):
     if not fits(result):
         for row in result["results"]:
             if "diagnostic" in row:
-                row["diagnostic"]["nextProjectCheck"] = "Repeat this one transition with project_path and the same edition."
+                row["diagnostic"] = _compact_diagnostic(row)
     if not fits(result):
         return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                 "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
@@ -289,7 +306,7 @@ def _set_findings(row, records, source_pattern, snapshot=None, observation=None)
     row.update(status="found" if findings else "no-matching-record", matchingRecordCount=len(findings),
                matchingCount=len(distinct), deduplicatedCount=len(findings) - len(distinct),
                knowledge=distinct[:MAX_CARDS_PER_QUERY], omittedCount=max(0, len(distinct) - MAX_CARDS_PER_QUERY))
-    missing = diagnostic(row, records, observation or {})
+    missing = diagnostic(row, records, observation or {}, distinct)
     if missing:
         row["diagnostic"] = missing
     if snapshot:

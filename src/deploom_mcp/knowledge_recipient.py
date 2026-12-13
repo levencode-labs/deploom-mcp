@@ -7,6 +7,7 @@ import re
 from semantic_version import NpmSpec, Version
 
 from .knowledge_contract_v2 import VERSION
+from .knowledge_lock_identity import pnpm_peer_conflicts, pnpm_registry_entry, registry_archive
 from .workspace_inventory import SECTIONS
 
 
@@ -27,6 +28,8 @@ def _matches(version, spec):
 
 def _classic(raw):
     """Parse only ordinary v1 descriptors. No alias, Git, duplicate or linked resolution."""
+    if not re.search(rb"(?m)^# yarn lockfile v1\r?$", raw[:512]):
+        raise ValueError("Missing Yarn Classic header")
     entries = {}
     current = None
     for line in raw.decode("utf-8-sig").splitlines():
@@ -52,7 +55,9 @@ def _classic(raw):
 def _berry(raw):
     from .workspace_manager_contract import _yaml
     data = _yaml(raw)
-    if not isinstance(data, dict) or not isinstance(data.get("__metadata"), dict):
+    if (not isinstance(data, dict) or not isinstance(data.get("__metadata"), dict)
+            or type(data["__metadata"].get("version")) is not int
+            or not 4 <= data["__metadata"]["version"] <= 10):
         raise ValueError("Invalid Berry metadata")
     entries = {}
     for group, item in data.items():
@@ -75,7 +80,7 @@ def native_dependencies(mode, raw, manifest, needed, lock=None):
         entries = _classic(raw)
     else:
         entries = _berry(raw)
-    dependencies = {}
+    dependencies, bindings = {}, []
     for name in sorted(needed):
         section, spec = _spec(manifest, name)
         if spec is None or _matches("0.0.0", spec) is None:
@@ -90,9 +95,10 @@ def native_dependencies(mode, raw, manifest, needed, lock=None):
                 continue
             version = resolution.partition("(")[0]
             if (not isinstance(lock.get("packages"), dict) or not isinstance(lock.get("snapshots"), dict)
-                    or f"{name}@{version}" not in lock["packages"]
-                    or f"{name}@{resolution}" not in lock["snapshots"]):
+                    or not pnpm_registry_entry(lock["packages"].get(f"{name}@{version}"), name, version)
+                    or not isinstance(lock["snapshots"].get(f"{name}@{resolution}"), dict)):
                 continue
+            bindings.append((resolution, lock["snapshots"][f"{name}@{resolution}"]))
         else:
             classic = mode == "yarn-classic"
             descriptor = name + ("@" if classic else "@npm:") + spec
@@ -102,14 +108,27 @@ def native_dependencies(mode, raw, manifest, needed, lock=None):
             version = item.get("version")
             if classic:
                 url = item.get("resolved")
-                if not isinstance(url, str) or not url.startswith("https://") or ".tgz" not in url:
+                if not registry_archive(url, name, version):
                     continue
             elif item.get("resolution") != f"{name}@npm:{version}":
                 continue
         if isinstance(version, str) and VERSION.fullmatch(version) and _matches(version, spec):
             dependencies[name] = [{"version": version, "path": filename, "beforeSha256": digest,
                                    "workspace": ".", "lockEntry": f"{section}/{name}"}]
+    for name in pnpm_peer_conflicts(bindings, dependencies):
+        dependencies.pop(name, None)
     return dependencies
+
+
+def _override(entries, name):
+    if not isinstance(entries, dict):
+        return False
+    for key, value in entries.items():
+        if not isinstance(key, str):
+            return True
+        if re.search(r"(?:^|/|>)" + re.escape(name) + r"(?:$|@|>)", key) or _override(value, name):
+            return True
+    return False
 
 
 def observe_declarations(result, manifest, needed):
@@ -121,11 +140,10 @@ def observe_declarations(result, manifest, needed):
             specs[name] = (section, spec)
             if _matches("0.0.0", spec) is None:
                 policy[name] = "NON_REGISTRY_OR_UNSUPPORTED_SPEC"
-        for key in ("resolutions", "overrides"):
-            entries = manifest.get(key)
-            if isinstance(entries, dict) and any(k == name or k.endswith("/" + name)
-                                                 or k.startswith(name + "@") for k in entries):
-                policy[name] = "RESOLUTION_OVERRIDE"
+        pnpm = manifest.get("pnpm")
+        if (_override(manifest.get("resolutions"), name) or _override(manifest.get("overrides"), name)
+                or isinstance(pnpm, dict) and _override(pnpm.get("overrides"), name)):
+            policy[name] = "RESOLUTION_OVERRIDE"
     result.update(_declarations=specs, _resolutionPolicy=policy)
 
 
@@ -143,6 +161,8 @@ def source_condition(query, observation):
     if not entries or any(not row.get("version") for row in entries):
         reason = next((row["reason"] for row in entries if row.get("reason")), "SOURCE_LOCK_UNOBSERVED")
         return dict(result, status="UNKNOWN", reason=reason)
+    if any(row.get("selectorMismatch") for row in entries):
+        return dict(result, status="UNKNOWN", reason="DECLARATION_LOCK_MISMATCH")
     versions = {row["version"] for row in entries}
     if len(versions) != 1 or not VERSION.fullmatch(next(iter(versions))):
         return dict(result, status="UNKNOWN", reason="SOURCE_OWNER_AMBIGUOUS")
@@ -168,18 +188,31 @@ _CHECKS = {
 }
 
 
-def diagnostic(query, records, observation):
-    """Describe a missing exact pair, never fabricate a verified donor recommendation."""
+def diagnostic(query, records, observation, cards=()):
+    """Keep local selector checks independent from donor coverage and conditions."""
     name, before, target = query["package"], query["from_version"], query["to_version"]
     manager = query["package_manager"]
+    hint = observation.get("_lockHints", {}).get(name)
+    if hint and hint[0] != manager:
+        return {"status": "NOT_APPLICABLE", "reason": "QUERY_MANAGER_MISMATCH",
+                "basis": "LOCAL_LOCK_SELECTOR_ONLY",
+                "nextProjectCheck": f"Repeat the {name} query with {hint[0]} from the recipient lock."}
     exact = [record for record in records if record["package"] == name
              and {"from": before, "to": target} in record["verifiedTransitions"]]
-    if any(manager in record["packageManagers"] for record in exact):
+    supported = any(manager in record["packageManagers"] for record in exact)
+    states = {card["applicability"]["status"] for card in cards
+              if card["matchStrength"] == "verified-exact-transition"}
+    if supported and ("APPLICABLE" in states or not (hint or name in observation.get("_declarations", {})
+            or name in observation.get("_resolutionPolicy", {}) or name in observation.get("dependencies", {}))):
         return None
     reason = ("MANAGER_PROFILE_NOT_VERIFIED" if exact else
               "TRANSITION_NOT_VERIFIED" if any(row["package"] == name for row in records) else "PACKAGE_NOT_COVERED")
     answer = {"status": "UNKNOWN", "reason": reason, "basis": "LOCAL_COVERAGE_DIAGNOSTIC"}
-    if exact:
+    if supported:
+        rejected = states == {"NOT_APPLICABLE"}
+        answer.update(status="NOT_APPLICABLE" if rejected else "UNKNOWN",
+                      reason="APPLICABILITY_CONTRADICTED" if rejected else "APPLICABILITY_UNCONFIRMED")
+    elif exact:
         answer["investigationOnly"] = {"managers": sorted({m for row in exact for m in row["packageManagers"]}),
                                        "recordId": min(row["id"] for row in exact)}
     observed_manager = observation.get("manager")

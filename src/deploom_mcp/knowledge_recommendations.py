@@ -74,7 +74,13 @@ def applicability(card, query, observation):
             contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
                                  "observed": observed_manager, "basis": basis})
     else:
-        unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
+        hint = observation.get("_lockHints", {}).get(query["package"])
+        if hint and hint[0] != query["package_manager"]:
+            contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
+                                 "observed": hint[0], "basis": "LOCAL_LOCK_SELECTOR_ONLY",
+                                 "nextCheck": f"Repeat the query with {hint[0]} from the recipient lock."})
+        else:
+            unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
     typed = []
     if card.get("predicateContract"):
         from .knowledge_predicates import evaluate

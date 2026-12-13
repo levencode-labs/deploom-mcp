@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 
 from .goal_contract import GoalContractError, canonical_digest
-from .knowledge_recipient import native_dependencies, observe_declarations
+from .knowledge_lock_identity import npm_inputs, npm_slot
+from .knowledge_recipient import _matches, _override, _spec, native_dependencies, observe_declarations
 from .workspace_input_io import selected_root
 from .workspace_inventory import SECTIONS, _pairs, _read, _read_bytes, _safe
 
@@ -74,15 +75,10 @@ def _pnpm_declaration(project, needed):
             "inputDigest": canonical_digest({name: hashlib.sha256(raw).hexdigest() for name, raw in captured.items()})}
     result["dependencies"] = native_dependencies("pnpm", lock_raw, manifest, needed, lock)
     observe_declarations(result, manifest, needed)
+    for name in needed:
+        if _override(lock.get("overrides"), name):
+            result["_resolutionPolicy"][name] = "RESOLUTION_OVERRIDE"
     return result
-
-
-def _lock_version(entry, name):
-    if isinstance(entry, dict) and entry.get("name", name) == name and not entry.get("link"):
-        version = entry.get("version")
-        if isinstance(version, str):
-            return version
-    return None
 
 
 def _npm_lock_dependencies(packages, needed, lock_name, lock_digest):
@@ -94,7 +90,7 @@ def _npm_lock_dependencies(packages, needed, lock_name, lock_digest):
         _, separator, name = ("/" + slot).rpartition("/node_modules/")
         if separator:
             if name in needed:
-                version = _lock_version(entry, name)
+                version = npm_slot(entry, name)
                 if name in first_version:
                     multiple_slots.add(name)
                     if version is None or first_version[name] != version:
@@ -128,11 +124,13 @@ def _npm_lock_dependencies(packages, needed, lock_name, lock_digest):
             candidates = ["/".join([*segments[:depth], "node_modules", name])
                           for depth in range(len(segments), -1, -1)]
             slot = next((candidate for candidate in candidates if candidate in packages), None)
-            version = _lock_version(packages.get(slot), name)
-            if version is None:
-                rows.append({"version": None, "workspace": owner or ".", "reason": "OWNING_LOCK_ENTRY_UNAVAILABLE"})
+            version = npm_slot(packages.get(slot), name)
+            section, spec = _spec(packages[owner], name)
+            if version is None or not section or _matches(version, spec) is None:
+                rows.append({"version": None, "reason": "OWNING_LOCK_ENTRY_UNAVAILABLE"})
             else:
                 rows.append({"version": version, "lockEntry": slot, "workspace": owner or ".",
+                             **({"selectorMismatch": True} if not _matches(version, spec) else {}),
                              "path": lock_name, "beforeSha256": lock_digest})
         dependencies[name] = rows
     return dependencies, ambiguous_selections
@@ -183,7 +181,10 @@ def _typed_observation(observation, project_path, predicates, *, syntax, selecte
             result.pop("workspaceMode", None)
         declared = (manifest or {}).get("packageManager", "")
         match = re.fullmatch(r"(?:npm|pnpm|yarn)@(\d+\.\d+\.\d+)(?:\+sha(?:224|256|512)\.[a-f0-9]+)?", declared)
-        if match and declared.split("@", 1)[0] == result.get("manager"):
+        if (manifest is not None and "packageManager" in manifest
+                and (not match or declared.partition("@")[0] != result.get("manager"))):
+            raise ValueError("Conflicting package manager declaration")
+        if match:
             result["managerVersion"] = match[1]
         dependencies = result.get("dependencies", {})
         if result.get("manager") == "yarn":
@@ -209,8 +210,18 @@ def _typed_observation(observation, project_path, predicates, *, syntax, selecte
                 lock = read("package-lock.json", 32 * 1024 * 1024)
                 lock_name = "package-lock.json"
             if needed:
+                workspace = workspace_kind == "NPM_WORKSPACES"
+                if workspace != ("workspaces" in manifest):
+                    raise ValueError("Workspace context changed")
+                checked = npm_inputs(lock, manifest, needed, workspace)
+                if workspace:
+                    from .workspace_inventory import observe_npm_workspace
+                    verified = observe_npm_workspace(project)
+                    hashes = verified["identity"]["manifestInputs"]
+                    if any(hashes.get(name) != hashlib.sha256(raw).hexdigest() for name, raw in captured.items()):
+                        raise ValueError("Workspace changed")
                 dependencies, ambiguous_selections = _npm_lock_dependencies(
-                    lock.get("packages", {}), needed, lock_name, hashlib.sha256(captured[lock_name]).hexdigest(),
+                    checked, needed, lock_name, hashlib.sha256(captured[lock_name]).hexdigest(),
                 )
                 if ambiguous_selections:
                     result["_ambiguousDependencySelections"] = sorted(ambiguous_selections)
@@ -240,9 +251,12 @@ def _typed_observation(observation, project_path, predicates, *, syntax, selecte
         for name, raw in captured.items():
             if _read_bytes(project / name, len(raw), root=project) != raw:
                 raise GoalContractError("KNOWLEDGE_PROJECT_INPUT_CHANGED")
-        if result.get("manager") == "yarn":
-            # A newly created/removed linker file invalidates the observation as well.
+        if result.get("manager") in ("npm", "yarn"):
+            # A newly created/removed lock or linker file invalidates the observation too.
+            from .knowledge_lock_diagnostics import _canonical
             from .project_capabilities import _inputs
+            if _canonical(project) not in captured:
+                raise ValueError("Conflicting lockfiles")
             with selected_root(project, _safe(project, directory=True)) as handle:
                 current, _ = _inputs(project, handle)
             if canonical_digest({name: hashlib.sha256(raw).hexdigest() for name, raw in current.items()}) != result["inputDigest"]:
@@ -254,7 +268,8 @@ def _typed_observation(observation, project_path, predicates, *, syntax, selecte
             result["contextDigest"] = result["inputDigest"]
         return result
     except (OSError, ValueError, TypeError, KeyError, GoalContractError, RecursionError, AttributeError):
-        return {"status": "UNAVAILABLE", "reason": "PROJECT_INPUT_UNAVAILABLE_OR_CHANGED"}
+        return {"status": "UNAVAILABLE", "reason": "PROJECT_INPUT_UNAVAILABLE_OR_CHANGED",
+                "_resolutionPolicy": result.get("_resolutionPolicy", {})}
 
 
 def public_observation(observation):

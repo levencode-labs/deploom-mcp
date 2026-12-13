@@ -241,15 +241,15 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
                        truncation={"maxBytes": batch.MAX_OUTPUT_BYTES, "bytes": batch.MAX_OUTPUT_BYTES,
                                    "truncated": False, "omittedRecords": 0})
     response.update({key: snapshot[key] for key in ("freshness", "issuedAt", "expiresAt") if key in snapshot})
-    missing = batch.diagnostic(query, records, observation)
-    if missing:
-        response["diagnostic"] = missing
     response["evidenceRequest"] = {**query, "snapshot_schema": snapshot["schema"],
                                    "snapshot_revision": snapshot["revision"], "snapshot_sha256": snapshot["sha256"]}
     for key, value in (("record_id", record_id), ("recommendation_id", recommendation_id)):
         if value is not None:
             response["evidenceRequest"][key] = value
     response["knowledge"] = [_details(card, query, observation, originals[card["recordId"]]) for card in findings[offset:offset + limit]]
+    missing = batch.diagnostic(query, records, observation, response["knowledge"])
+    if missing:
+        response["diagnostic"] = missing
     for card in response["knowledge"]:
         related = [other for other in groups[card["recommendationId"]] if other["recordId"] != card["recordId"]]
         card.update(relatedRecordCount=len(related), relatedRecordIds=[other["recordId"] for other in related[:8]],
