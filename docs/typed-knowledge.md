@@ -73,6 +73,58 @@ and a v9 lock with one root importer. A competing lock, workspace marker or
 oversized lock leaves this observation unknown. It establishes neither the
 installed pnpm version nor permission to execute a pnpm plan.
 
+### Recipient checks in the development candidate
+
+The batch and the pinned evidence detail both check the original lock version
+when evaluating typed v4 cards. A source mismatch returns `NOT_APPLICABLE`.
+A missing source, ambiguous owner or unresolved override keeps the result
+`UNKNOWN`. A contradictory manager now returns `NOT_APPLICABLE` for legacy
+records too. Legacy records without machine-readable conditions still cannot
+become `APPLICABLE`.
+
+The supported observations are the npm owning slot, a pnpm v9 root importer
+with matching package and snapshot keys, ordinary Yarn Classic registry
+descriptors, and Yarn Berry npm descriptors with explicit local `nodeLinker`.
+The native non-npm lock inspection is bounded to 2 MiB and one root. Berry
+installation claims require a signed specific mode. An absent or ambiguous
+linker cannot confirm either Berry installation profile. These observations
+describe declarations and locked resolutions. They do not establish that
+an installation succeeded.
+
+Where the full workspace cannot be inventoried, a separate diagnostic can
+read the root manifest and one canonical lock (up to 8 MiB) twice. It can
+compare npm root slots, pnpm v6/v9 importer entries and catalog selectors,
+and Yarn descriptors. The pnpm and Berry portions parsed as YAML are limited
+to 1 MiB. The client never follows a workspace path from the lock. A profile
+reported with `managerBasis=LOCAL_LOCK_SELECTOR_ONLY` has
+`typedContextStatus=UNAVAILABLE`. It cannot make a signed predicate true.
+`matchingOwnerCount` counts matching lock issuers. A section identified by
+`declarationBasis=LOCK_IMPORTER` comes from the pnpm importer and still
+requires checking its owning manifest.
+
+On a verified edition, a missing exact pair produces a separate `diagnostic`
+on the result row. Its reason identifies a missing package, transition, or
+manager profile. When available, `observedVersion` and `targetInDeclaredRange`
+show the source version and whether the target fits the owning declaration.
+The proposed check describes which selector to revisit and how to check the
+candidate lock. A record from another manager is only an investigation lead.
+A reduced transport summary can require a single-query replay for full details.
+A skipped private scope or unavailable edition has no coverage verdict.
+
+To replay the signed synthetic matrix, install the wheel in a fresh environment
+with the release lock. Run the following from outside the checkout, replacing
+the path with the repository root.
+
+```sh
+python /path/to/deploom-mcp/scripts/measure_recipient_controls.py controls.json
+```
+
+The script writes all 137 cases and exits nonzero for any wrong outcome.
+The sample contains 110 contradictions, 22 missing observations and five
+positive controls. An ephemeral test signer and a controlled Node observation
+isolate reader semantics. The matrix does not establish production signatures,
+recipient usefulness, or successful installs. The same test module runs in CI.
+
 ### Versioned rollout
 
 Legacy `/v2/` and `/v3/` outputs keep their exact closed schema. Typed records use
@@ -138,6 +190,32 @@ the integrity and current validity of the retained local edition.
 лимита оставляют версию неизвестной. Декларация не подтверждает установленную
 версию pnpm и не даёт разрешения выполнить план.
 
+
+### Проверки получателя в кандидате
+
+Для типизированной записи v4 ридер сопоставляет исходную версию запроса
+с записью владельца в lock-файле. При расхождении версий или менеджера
+он возвращает `NOT_APPLICABLE`. Это касается и несовпадения менеджера
+в старых редакциях. При отсутствии данных или неоднозначности владельца
+решение остаётся `UNKNOWN`. Для Yarn Berry настройка `nodeLinker` должна
+явно указывать `node-modules` или `pnp`. Для выводов об установке требуется
+соответствующий подписанный профиль. Для pnpm и Yarn анализ ограничен
+одним корнем и размером lock-файла до 2 МиБ при проверке предикатов.
+
+Если инвентаризация workspace недоступна, отдельная диагностика может
+сопоставить декларации с корневым lock-файлом до 8 МиБ. Она проверяет
+слоты npm, импортёры и каталоги pnpm, дескрипторы Yarn. Ридер дважды
+сверяет входы и не переходит по путям из lock-файла. Если в ответе
+`managerBasis=LOCAL_LOCK_SELECTOR_ONLY`, профиль подтверждён только для
+поиска по lock-файлу. Условия карточки остаются непроверенными.
+
+Если в проверенной редакции нет точного перехода для менеджера,
+поле `diagnostic` поясняет причину. При наличии локальных данных поля
+`observedVersion` и `targetInDeclaredRange` показывают версию в lock-файле
+и соответствие цели диапазону из манифеста. В `nextProjectCheck` указано,
+какую декларацию и какой режим установки проверить. Чужой профиль годится
+только для расследования. Недоступный снимок и пропуск приватного пакета
+не дают основания судить о покрытии.
 
 Карточка миграции в `get_upgrade_plan` (режим EDITS) и пакетный запрос
 `get_shared_migration_knowledge_batch` используют один механизм проверки применимости.

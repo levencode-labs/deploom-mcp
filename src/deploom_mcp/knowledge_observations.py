@@ -51,6 +51,12 @@ def _pnpm_declaration(project, needed):
             if match is None:
                 return None
             lock_raw = _read_bytes(project / "pnpm-lock.yaml", _PNPM_LOCK_LIMIT, root=project, root_handle=handle)
+            # Multiple documents or non-root importers can only supply advisory
+            # selector diagnostics. Avoid building the entire package graph here.
+            normalized = lock_raw.replace(b"\r\n", b"\n")
+            importers_prefix = normalized.partition(b"\nimporters:\n")[2].partition(b"\npackages:\n")[0]
+            if b"\n---\n" in normalized or len(re.findall(rb"(?m)^  [^ \n].*:$", importers_prefix)) > 1:
+                return None
             lock = _yaml(lock_raw)
             if not isinstance(lock, dict) or str(lock.get("lockfileVersion")) != "9.0":
                 return None
@@ -133,6 +139,17 @@ def _npm_lock_dependencies(packages, needed, lock_name, lock_digest):
 
 
 def enrich(observation, project_path, predicates, *, syntax=None, selected_packages=None, packages=()):
+    observed = _typed_observation(observation, project_path, predicates, syntax=syntax,
+                                  selected_packages=selected_packages, packages=packages)
+    # Isolate diagnostic-only hints from the signed applicability evaluator.
+    missing = set(packages) - observed.get("dependencies", {}).keys()
+    if project_path and missing and observed.get("reason") != "PROJECT_INPUT_UNAVAILABLE_OR_CHANGED":
+        from .knowledge_lock_diagnostics import lock_hints
+        return {**observed, "_lockHints": lock_hints(project_path, missing)}
+    return observed
+
+
+def _typed_observation(observation, project_path, predicates, *, syntax, selected_packages, packages):
     if not project_path or not (predicates or packages):
         return observation
     needed = set(packages) | {p["package"] for p in predicates if p["kind"] in {"PEER_VERSION", "TOOLCHAIN_VERSION"}}
@@ -242,5 +259,12 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
 
 def public_observation(observation):
     """Keep source observations on their cards; never emit manifests or private source bodies."""
+    # A manager is observable from a verified local lock even when the entire
+    # workspace cannot be inventoried. Keep it separate from predicate inputs.
+    hints = observation.get("_lockHints")
+    if hints and observation.get("status") != "OBSERVED":
+        profile = next(iter(hints.values()))[3]
+        if profile["manager"] in ("pnpm", "npm"):
+            return {**profile, "capabilityReason": observation.get("reason")}
     return {key: value for key, value in observation.items()
             if not key.startswith("_") and key not in {"syntax", "dependencies", "selectedPackages"}}

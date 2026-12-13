@@ -190,6 +190,13 @@ def diagnostic(query, records, observation):
     if source["status"] == "NOT_APPLICABLE":
         return dict(answer, status=source["status"], reason=source["reason"],
                     observedVersion=source["observed"], nextProjectCheck=source["nextCheck"])
+    if observation.get("_lockHints"):
+        from .knowledge_lock_diagnostics import selector_check
+        hint = selector_check(query, observation)
+        if hint:
+            mode = observation.get("managerMode") or manager
+            hint["nextProjectCheck"] += _CHECKS.get(mode, _CHECKS[manager])
+            return dict(answer, **hint)
     if source["reason"] in {"RESOLUTION_OVERRIDE", "NON_REGISTRY_OR_UNSUPPORTED_SPEC", "DECLARATION_LOCK_MISMATCH"}:
         return dict(answer, sourceReason=source["reason"], nextProjectCheck=source["nextCheck"])
     mode = observation.get("managerMode") or manager
