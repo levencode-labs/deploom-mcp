@@ -37,6 +37,16 @@ def observation(**fields):
 
 
 class PredicateMatrixTests(unittest.TestCase):
+    def test_missing_manager_points_to_the_owning_lock_without_assuming_a_manager(self):
+        for manager, lock in (("npm", "package-lock.json or npm-shrinkwrap.json"), ("pnpm", "pnpm-lock.yaml")):
+            with self.subTest(manager=manager):
+                rule = predicate("PACKAGE_MANAGER", names=[manager])
+                result = predicates.evaluate(rule, {"status": "NOT_REQUESTED"}, "react-dom")
+                self.assertEqual("UNKNOWN", result["status"])
+                self.assertEqual("PROJECT_OBSERVATION_UNAVAILABLE", result["reason"])
+                self.assertIn(lock, result["nextCheck"])
+                self.assertNotIn("nodeLinker", result["nextCheck"])
+
     def test_manager_absence_is_unknown_but_explicit_mismatch_is_negative(self):
         rule = predicate("PACKAGE_MANAGER", names=["npm"])
         card = {"package": "react-dom", "packageManagers": ["npm"], "conditions": ["Use npm"],
@@ -204,6 +214,29 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
 
     def lookup(self):
         return batch.lookup_batch(self.fx.root, [query()], project_path=str(self.project))
+
+    def test_unavailable_project_keeps_the_manager_check_in_batch_summary_and_detail(self):
+        self.record["packageManagers"] = ["yarn"]
+        self.record["applicability"]["predicates"].append(
+            predicate("PACKAGE_MANAGER", id="manager", names=["yarn"], modes=["yarn-berry-pnp"]))
+        self.publish()
+        path = str(self.project / "missing")
+        response = batch.lookup_batch(self.fx.root, [query(manager="yarn")], project_path=path)
+        self.assertEqual("UNAVAILABLE", response["projectObservation"]["status"])
+        row = response["results"][0]
+        card = row["knowledge"][0]
+        app = card["applicability"]
+        self.assertEqual("UNKNOWN", app["status"])
+        manager = app["predicateResults"][1]
+        self.assertEqual("PROJECT_OBSERVATION_UNAVAILABLE", manager["reason"])
+        check = manager["nextCheck"]
+        for term in ("project_path", "package.json", "packageManager", "yarn.lock", "Classic", "Berry",
+                     ".yarnrc.yml", "nodeLinker", "node-modules", "pnp"):
+            self.assertIn(term, check)
+        self.assertEqual(check, app["nextProjectCheck"])
+        self.assertEqual(check, batch._summary(card)["applicability"]["nextProjectCheck"])
+        detail = evidence.lookup_evidence(self.fx.root, **row["evidenceRequest"], project_path=path)
+        self.assertEqual(check, detail["knowledge"][0]["nextProjectCheck"])
 
     def test_new_reader_prefers_typed_and_legacy_reader_keeps_original_bytes(self):
         before = (self.fx.root / batch.signed.DB).read_bytes()

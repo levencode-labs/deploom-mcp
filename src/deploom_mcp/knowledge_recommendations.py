@@ -121,6 +121,9 @@ def applicability(card, query, observation):
         if typed or source["status"] == "NOT_APPLICABLE":
             {"APPLICABLE": confirmed, "NOT_APPLICABLE": contradicted, "UNKNOWN": unknown}[source["status"]].append(source)
     status = "NOT_APPLICABLE" if contradicted else "UNKNOWN" if unknown or not typed else "APPLICABLE"
+    next_check = next((row["nextCheck"] for row in contradicted + unknown if "nextCheck" in row), card["verification"][0])
+    if status == "UNKNOWN" and observation.get("status") != "OBSERVED":
+        next_check = next((row["nextCheck"] for row in typed if row["kind"] == "PACKAGE_MANAGER"), next_check)
     return {"status": status,
             "confirmedConditions": confirmed, "unknownConditions": unknown,
             "semanticConditionsReason": "DECLARATIVE_STATIC_PREDICATES_ONLY" if typed else "SEMANTIC_CONDITION_NOT_MACHINE_VERIFIED",
@@ -131,5 +134,5 @@ def applicability(card, query, observation):
                            "requested": {"from": query["from_version"], "to": query["to_version"]},
                            "tested": card["testedTransition"],
                            "manager": query["package_manager"]},
-            "nextProjectCheck": next((row["nextCheck"] for row in contradicted + unknown if "nextCheck" in row), card["verification"][0]),
+            "nextProjectCheck": next_check,
             "requiresProjectVerification": True}
