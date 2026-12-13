@@ -97,7 +97,7 @@ class RecordedBatchTests(unittest.TestCase):
                 self.assertLessEqual(len(blocked.model_dump_json(by_alias=True, exclude_none=True).encode()), 32768)
                 for row in projected["results"]:
                     app = row["knowledge"][0]["applicability"]
-                    self.assertEqual("CONTRADICTED", app["status"])
+                    self.assertEqual("NOT_APPLICABLE", app["status"])
                     conditions = (app["contradictedConditions"] if "contradictedConditions" in app
                                   else projected["contradictedConditions"][app["contradictionSet"]])
                     self.assertIn("query-manager", [entry["conditionId"] for entry in conditions])

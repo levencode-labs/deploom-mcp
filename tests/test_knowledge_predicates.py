@@ -171,8 +171,11 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
                            applicability={"schema": 1, "predicates": [predicate("WORKSPACE", mode="STANDALONE")]})
         self.project = self.fx.root.resolve() / "project"
         self.project.mkdir()
-        (self.project / "package.json").write_text('{"name":"recipient","version":"1.0.0","packageManager":"npm@11.19.0"}')
-        (self.project / "package-lock.json").write_text('{"name":"recipient","version":"1.0.0","lockfileVersion":3,"packages":{}}')
+        manifest = {"name": "recipient", "version": "1.0.0", "packageManager": "npm@11.19.0",
+                    "dependencies": {"react-dom": "18.2.0"}}
+        (self.project / "package.json").write_text(json.dumps(manifest))
+        (self.project / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+            "": manifest, "node_modules/react-dom": {"version": "18.2.0"}}}))
 
     def publish(self, records=None, *, issued=None):
         records = records or [self.record]

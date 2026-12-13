@@ -10,13 +10,14 @@ import time
 from pathlib import Path
 
 from .goal_contract import GoalContractError, canonical_digest
+from .knowledge_recipient import native_dependencies, observe_declarations
 from .workspace_input_io import selected_root
-from .workspace_inventory import SECTIONS, _read, _read_bytes, _safe
+from .workspace_inventory import SECTIONS, _pairs, _read, _read_bytes, _safe
 
 _PNPM_DECLARATION = re.compile(
     r"pnpm@((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2})(?:\+sha(?:224|256|512)\.[a-f0-9]+)?"
 )
-_PNPM_LOCK_LIMIT = 64 * 1024
+_PNPM_LOCK_LIMIT = 2 * 1024 * 1024
 _PNPM_CONFLICTS = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "bun.lock", "bun.lockb",
                    "deno.lock", "pnpm-workspace.yaml")
 
@@ -31,7 +32,7 @@ def _pnpm_conflict(project):
     return False
 
 
-def _pnpm_declaration(project):
+def _pnpm_declaration(project, needed):
     """Observe an explicit manager declaration for typed cards with one root importer."""
     from .workspace_manager_contract import _yaml
 
@@ -60,11 +61,14 @@ def _pnpm_declaration(project):
             if any(_read_bytes(project / name, len(raw), root=project, root_handle=handle) != raw
                    for name, raw in captured.items()) or _pnpm_conflict(project):
                 return None
-    except (OSError, ValueError, TypeError, GoalContractError):
+    except (OSError, ValueError, TypeError, GoalContractError, RecursionError):
         return None
-    return {"status": "OBSERVED", "manager": "pnpm", "managerMode": "pnpm", "managerVersion": match[1],
+    result = {"status": "OBSERVED", "manager": "pnpm", "managerMode": "pnpm", "managerVersion": match[1],
             "managerBasis": "LOCAL_PNPM_DECLARATION", "continuity": "READ_TWICE_ONLY_NOT_AN_EXECUTION_BINDING",
             "inputDigest": canonical_digest({name: hashlib.sha256(raw).hexdigest() for name, raw in captured.items()})}
+    result["dependencies"] = native_dependencies("pnpm", lock_raw, manifest, needed, lock)
+    observe_declarations(result, manifest, needed)
+    return result
 
 
 def _lock_version(entry, name):
@@ -128,13 +132,16 @@ def _npm_lock_dependencies(packages, needed, lock_name, lock_digest):
     return dependencies, ambiguous_selections
 
 
-def enrich(observation, project_path, predicates, *, syntax=None, selected_packages=None):
-    if not project_path or not predicates:
+def enrich(observation, project_path, predicates, *, syntax=None, selected_packages=None, packages=()):
+    if not project_path or not (predicates or packages):
         return observation
+    needed = set(packages) | {p["package"] for p in predicates if p["kind"] in {"PEER_VERSION", "TOOLCHAIN_VERSION"}}
     if observation.get("status") != "OBSERVED":
-        if observation.get("reason") == "unsupported-manager" and any(p["kind"] == "PACKAGE_MANAGER" for p in predicates):
-            return _pnpm_declaration(Path(project_path)) or observation
-        return observation
+        if observation.get("reason") not in {"unsupported-manager", "WORKSPACE_INPUT_LIMIT"}:
+            return observation
+        observation = _pnpm_declaration(Path(project_path), needed) or observation
+        if observation.get("status") != "OBSERVED":
+            return observation
     result = dict(observation)
     project = Path(project_path)
     captured = {}
@@ -142,10 +149,14 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
     def read(name, limit):
         raw = _read_bytes(project / name, limit, root=project)
         captured[name] = raw
-        return json.loads(raw)
+        return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_pairs)
 
     try:
-        manifest = read("package.json", 2 * 1024 * 1024)
+        if observation.get("managerBasis") == "LOCAL_PNPM_DECLARATION":
+            manifest = None  # Already bound to the pnpm lock and checked twice.
+        else:
+            manifest = read("package.json", 2 * 1024 * 1024)
+            observe_declarations(result, manifest, needed)
         workspace_kind = observation.get("workspaceKind")
         if workspace_kind in {"NPM_WORKSPACES", "OTHER_WORKSPACES"}:
             result["workspaceMode"] = "WORKSPACE"
@@ -153,11 +164,26 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
             result["workspaceMode"] = "STANDALONE"
         else:
             result.pop("workspaceMode", None)
-        declared = manifest.get("packageManager", "")
+        declared = (manifest or {}).get("packageManager", "")
         match = re.fullmatch(r"(?:npm|pnpm|yarn)@(\d+\.\d+\.\d+)(?:\+sha(?:224|256|512)\.[a-f0-9]+)?", declared)
         if match and declared.split("@", 1)[0] == result.get("manager"):
             result["managerVersion"] = match[1]
-        dependencies = {}
+        dependencies = result.get("dependencies", {})
+        if result.get("manager") == "yarn":
+            from .workspace_manager_contract import _yaml
+            if result.get("managerMode") == "yarn-berry":
+                try:
+                    raw = _read_bytes(project / ".yarnrc.yml", 64 * 1024, root=project)
+                    captured[".yarnrc.yml"] = raw
+                    config = _yaml(raw)
+                    linker = config.get("nodeLinker") if isinstance(config, dict) else None
+                    if linker in ("node-modules", "pnp"):
+                        result["managerMode"] = "yarn-berry-" + linker
+                        result["linkerBasis"] = "DECLARED_YARNRC_NODE_LINKER"
+                except FileNotFoundError:
+                    pass
+            captured["yarn.lock"] = _read_bytes(project / "yarn.lock", 2 * 1024 * 1024, root=project)
+            dependencies = native_dependencies(result["managerMode"], captured["yarn.lock"], manifest, needed)
         if result.get("manager") == "npm":
             try:
                 lock = read("npm-shrinkwrap.json", 32 * 1024 * 1024)
@@ -165,7 +191,6 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
             except FileNotFoundError:
                 lock = read("package-lock.json", 32 * 1024 * 1024)
                 lock_name = "package-lock.json"
-            needed = {p["package"] for p in predicates if p["kind"] in {"PEER_VERSION", "TOOLCHAIN_VERSION"}}
             if needed:
                 dependencies, ambiguous_selections = _npm_lock_dependencies(
                     lock.get("packages", {}), needed, lock_name, hashlib.sha256(captured[lock_name]).hexdigest(),
@@ -198,11 +223,21 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
         for name, raw in captured.items():
             if _read_bytes(project / name, len(raw), root=project) != raw:
                 raise GoalContractError("KNOWLEDGE_PROJECT_INPUT_CHANGED")
-        result["contextDigest"] = hashlib.sha256(json.dumps({name: hashlib.sha256(raw).hexdigest()
-                                                for name, raw in sorted(captured.items())}, sort_keys=True).encode()).hexdigest()
+        if result.get("manager") == "yarn":
+            # A newly created/removed linker file invalidates the observation as well.
+            from .project_capabilities import _inputs
+            with selected_root(project, _safe(project, directory=True)) as handle:
+                current, _ = _inputs(project, handle)
+            if canonical_digest({name: hashlib.sha256(raw).hexdigest() for name, raw in current.items()}) != result["inputDigest"]:
+                raise GoalContractError("KNOWLEDGE_PROJECT_INPUT_CHANGED")
+        if captured:
+            result["contextDigest"] = canonical_digest({name: hashlib.sha256(raw).hexdigest()
+                                                        for name, raw in captured.items()})
+        else:
+            result["contextDigest"] = result["inputDigest"]
         return result
-    except (OSError, ValueError, TypeError, KeyError, GoalContractError):
-        return {**observation, "typedContextReason": "PROJECT_INPUT_UNAVAILABLE_OR_CHANGED"}
+    except (OSError, ValueError, TypeError, KeyError, GoalContractError, RecursionError, AttributeError):
+        return {"status": "UNAVAILABLE", "reason": "PROJECT_INPUT_UNAVAILABLE_OR_CHANGED"}
 
 
 def public_observation(observation):

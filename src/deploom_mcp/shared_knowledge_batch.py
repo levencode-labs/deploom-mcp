@@ -20,6 +20,7 @@ from . import shared_records_v2 as signed
 from . import shared_records_v3 as scoped
 from . import shared_records_v4 as typed
 from .knowledge_observations import enrich, public_observation
+from .knowledge_recipient import diagnostic
 from .knowledge_contract_v2 import MANAGERS, PKG, SOURCE, VERSION, projection, query_match
 from .knowledge_recommendations import EVIDENCE_ORDER, MATCH_ORDER, applicability, project_observation, rank, recommendation_id
 
@@ -176,6 +177,8 @@ def compact_tool_payload(response, fits):
     for row in response["results"]:
         item = {key: row[key] for key in (*sorted(REQUIRED), "index", "status", "matchingCount", "duplicateOf",
                 "snapshotSource", "snapshotSchema", "snapshotSha256") if key in row}
+        if "diagnostic" in row:
+            item["diagnostic"] = {key: row["diagnostic"][key] for key in ("status", "reason", "nextProjectCheck")}
         if row.get("snapshotSource") == private.SOURCE:
             item["snapshotRevision"] = None
         if row["matchingRecordCount"] != row["matchingCount"]:
@@ -223,6 +226,10 @@ def compact_tool_payload(response, fits):
                     sources.append(source)
                 card["sourceIndex"] = sources.index(source)
         result["sourceCommits"] = sources
+    if not fits(result):
+        for row in result["results"]:
+            if "diagnostic" in row:
+                row["diagnostic"]["nextProjectCheck"] = "Repeat this one transition with project_path and the same edition."
     if not fits(result):
         return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                 "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
@@ -282,6 +289,9 @@ def _set_findings(row, records, source_pattern, snapshot=None, observation=None)
     row.update(status="found" if findings else "no-matching-record", matchingRecordCount=len(findings),
                matchingCount=len(distinct), deduplicatedCount=len(findings) - len(distinct),
                knowledge=distinct[:MAX_CARDS_PER_QUERY], omittedCount=max(0, len(distinct) - MAX_CARDS_PER_QUERY))
+    missing = diagnostic(row, records, observation or {})
+    if missing:
+        row["diagnostic"] = missing
     if snapshot:
         row["evidenceRequest"] = {
             "package": row["package"], "from_version": row["from_version"], "to_version": row["to_version"],
@@ -398,7 +408,7 @@ def _lookup_edition(root, requests, reader, observation=None):
                           for predicate in record.get("applicability", {}).get("predicates", [])]
             observation = enrich(observation, observation["_projectPath"], predicates,
                                  syntax=observation.get("_observedSyntax"),
-                                 selected_packages=observation.get("_selectedPackages"))
+                                 selected_packages=observation.get("_selectedPackages"), packages=packages)
             response["projectObservation"] = public_observation(observation)
         response.update(snapshotRevision=snapshot["revision"], snapshotSha256=snapshot["sha256"],
                         sourceSha256=snapshot["sourceSha256"], freshness=snapshot["freshness"])

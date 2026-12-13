@@ -1,0 +1,213 @@
+"""Local checks for user-supplied transitions. No network, scripts or inferred installs."""
+from __future__ import annotations
+
+import hashlib
+import re
+
+from semantic_version import NpmSpec, Version
+
+from .knowledge_contract_v2 import VERSION
+from .workspace_inventory import SECTIONS
+
+
+def _spec(manifest, name):
+    entries = [(key, items[name]) for key in SECTIONS
+               if isinstance(items := manifest.get(key), dict) and name in items]
+    if len(entries) == 1 and isinstance(entries[0][1], str) and 0 < len(entries[0][1]) <= 240:
+        return entries[0]
+    return None, None
+
+
+def _matches(version, spec):
+    try:
+        return NpmSpec(spec).match(Version(version))
+    except (ValueError, TypeError):
+        return None
+
+
+def _classic(raw):
+    """Parse only ordinary v1 descriptors. No alias, Git, duplicate or linked resolution."""
+    entries = {}
+    current = None
+    for line in raw.decode("utf-8-sig").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        if not line.startswith(" "):
+            current = {}
+            if not line.endswith(":"):
+                raise ValueError("Invalid Classic entry")
+            for selector in line[:-1].split(", "):
+                if selector.startswith('"') and selector.endswith('"'):
+                    selector = selector[1:-1]
+                if selector in entries:
+                    raise ValueError("Conflicting Classic descriptors")
+                entries[selector] = current
+        elif current is not None and (match := re.fullmatch(r'  (version|resolved) "([^"]+)"', line)):
+            if match[1] in current:
+                raise ValueError("Ambiguous Classic field")
+            current[match[1]] = match[2]
+    return entries
+
+
+def _berry(raw):
+    from .workspace_manager_contract import _yaml
+    data = _yaml(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("__metadata"), dict):
+        raise ValueError("Invalid Berry metadata")
+    entries = {}
+    for group, item in data.items():
+        for selector in group.split(", "):
+            if selector in entries:
+                raise ValueError("Conflicting Berry descriptors")
+            entries[selector] = item
+    return entries
+
+
+def native_dependencies(mode, raw, manifest, needed, lock=None):
+    """Observe an unambiguous direct registry selector in one selected root."""
+    if "workspaces" in manifest or not needed:
+        return {}
+    filename = "pnpm-lock.yaml" if mode == "pnpm" else "yarn.lock"
+    digest = hashlib.sha256(raw).hexdigest()
+    if mode == "pnpm":
+        entries = lock["importers"]["."]
+    elif mode == "yarn-classic":
+        entries = _classic(raw)
+    else:
+        entries = _berry(raw)
+    dependencies = {}
+    for name in sorted(needed):
+        section, spec = _spec(manifest, name)
+        if spec is None or _matches("0.0.0", spec) is None:
+            continue
+        if mode == "pnpm":
+            section_rows = entries.get(section)
+            item = section_rows.get(name) if isinstance(section_rows, dict) else None
+            if not isinstance(item, dict) or item.get("specifier") != spec:
+                continue
+            resolution = item.get("version")
+            if not isinstance(resolution, str):
+                continue
+            version = resolution.partition("(")[0]
+            if (not isinstance(lock.get("packages"), dict) or not isinstance(lock.get("snapshots"), dict)
+                    or f"{name}@{version}" not in lock["packages"]
+                    or f"{name}@{resolution}" not in lock["snapshots"]):
+                continue
+        else:
+            classic = mode == "yarn-classic"
+            descriptor = name + ("@" if classic else "@npm:") + spec
+            item = entries.get(descriptor)
+            if not isinstance(item, dict):
+                continue
+            version = item.get("version")
+            if classic:
+                url = item.get("resolved")
+                if not isinstance(url, str) or not url.startswith("https://") or ".tgz" not in url:
+                    continue
+            elif item.get("resolution") != f"{name}@npm:{version}":
+                continue
+        if isinstance(version, str) and VERSION.fullmatch(version) and _matches(version, spec):
+            dependencies[name] = [{"version": version, "path": filename, "beforeSha256": digest,
+                                   "workspace": ".", "lockEntry": f"{section}/{name}"}]
+    return dependencies
+
+
+def observe_declarations(result, manifest, needed):
+    """Never include a registry URL, Git locator, token or raw resolution in the response."""
+    specs, policy = {}, {}
+    for name in needed:
+        section, spec = _spec(manifest, name)
+        if section:
+            specs[name] = (section, spec)
+            if _matches("0.0.0", spec) is None:
+                policy[name] = "NON_REGISTRY_OR_UNSUPPORTED_SPEC"
+        for key in ("resolutions", "overrides"):
+            entries = manifest.get(key)
+            if isinstance(entries, dict) and any(k == name or k.endswith("/" + name)
+                                                 or k.startswith(name + "@") for k in entries):
+                policy[name] = "RESOLUTION_OVERRIDE"
+    result.update(_declarations=specs, _resolutionPolicy=policy)
+
+
+def source_condition(query, observation):
+    """A requested version is not an observation of the receiving lock."""
+    name, start = query["package"], query["from_version"]
+    entries = observation.get("dependencies", {}).get(name, ())
+    result = {"conditionId": "locked-source", "expected": start,
+              "nextCheck": f"Locate the owning lock entry for {name}@{start} and repeat the query with its exact version."}
+    policy = observation.get("_resolutionPolicy", {}).get(name)
+    if policy:
+        check = ("Inspect the owning resolutions/overrides selector and its effective lock version"
+                 if policy == "RESOLUTION_OVERRIDE" else "Verify the resolved commit or protocol and package identity")
+        return dict(result, status="UNKNOWN", reason=policy, nextCheck=f"{check} for {name} before using registry guidance.")
+    if not entries or any(not row.get("version") for row in entries):
+        reason = next((row["reason"] for row in entries if row.get("reason")), "SOURCE_LOCK_UNOBSERVED")
+        return dict(result, status="UNKNOWN", reason=reason)
+    versions = {row["version"] for row in entries}
+    if len(versions) != 1 or not VERSION.fullmatch(next(iter(versions))):
+        return dict(result, status="UNKNOWN", reason="SOURCE_OWNER_AMBIGUOUS")
+    version = next(iter(versions))
+    if version != start:
+        return dict(result, status="NOT_APPLICABLE", reason="LOCKED_SOURCE_MISMATCH", observed=version)
+    if any(row.get("workspace") == "." for row in entries):
+        section, spec = observation.get("_declarations", {}).get(name, (None, None))
+        if not section or _matches(version, spec) is not True:
+            return dict(result, status="UNKNOWN", reason="DECLARATION_LOCK_MISMATCH",
+                        nextCheck=f"Reconcile the root package.json declaration of {name} with its lock entry {version}.")
+    return dict(result, status="APPLICABLE", reason="LOCKED_SOURCE_OBSERVED", observed=version)
+
+
+_CHECKS = {
+    "npm": "Verify the owning node_modules entry in package-lock.json or npm-shrinkwrap.json with npm ci --strict-peer-deps.",
+    "pnpm": "Check the pnpm-lock.yaml importer and peer suffix with pnpm install --frozen-lockfile --strict-peer-dependencies.",
+    "yarn": "Identify Classic or Berry and the nodeLinker before checking the owning yarn.lock descriptor.",
+    "yarn-classic": "Check the yarn.lock v1 descriptor and peer warnings with yarn install --frozen-lockfile.",
+    "yarn-berry": "Confirm nodeLinker in .yarnrc.yml and verify yarn.lock with yarn install --immutable.",
+    "yarn-berry-node-modules": "Check the node-modules linker with yarn install --immutable and yarn explain peer-requirements.",
+    "yarn-berry-pnp": "Check the PnP issuer with yarn install --immutable and yarn explain peer-requirements.",
+}
+
+
+def diagnostic(query, records, observation):
+    """Describe a missing exact pair, never fabricate a verified donor recommendation."""
+    name, before, target = query["package"], query["from_version"], query["to_version"]
+    manager = query["package_manager"]
+    exact = [record for record in records if record["package"] == name
+             and {"from": before, "to": target} in record["verifiedTransitions"]]
+    if any(manager in record["packageManagers"] for record in exact):
+        return None
+    reason = ("MANAGER_PROFILE_NOT_VERIFIED" if exact else
+              "TRANSITION_NOT_VERIFIED" if any(row["package"] == name for row in records) else "PACKAGE_NOT_COVERED")
+    answer = {"status": "UNKNOWN", "reason": reason, "basis": "LOCAL_COVERAGE_DIAGNOSTIC"}
+    if exact:
+        answer["investigationOnly"] = {"managers": sorted({m for row in exact for m in row["packageManagers"]}),
+                                       "recordId": min(row["id"] for row in exact)}
+    observed_manager = observation.get("manager")
+    if observed_manager and observed_manager != manager:
+        return dict(answer, status="NOT_APPLICABLE", reason="QUERY_MANAGER_MISMATCH",
+                    nextProjectCheck=f"Repeat the {name} query with {observed_manager} from the recipient lock.")
+    source = source_condition(query, observation)
+    if source["status"] == "NOT_APPLICABLE":
+        return dict(answer, status=source["status"], reason=source["reason"],
+                    observedVersion=source["observed"], nextProjectCheck=source["nextCheck"])
+    if source["reason"] in {"RESOLUTION_OVERRIDE", "NON_REGISTRY_OR_UNSUPPORTED_SPEC", "DECLARATION_LOCK_MISMATCH"}:
+        return dict(answer, sourceReason=source["reason"], nextProjectCheck=source["nextCheck"])
+    mode = observation.get("managerMode") or manager
+    check = _CHECKS.get(mode, _CHECKS[manager])
+    section, spec = observation.get("_declarations", {}).get(name, (None, None))
+    if section:
+        answer["declarationSection"] = section
+        compatible = _matches(target, spec)
+        if compatible is not None:
+            answer["targetInDeclaredRange"] = compatible
+        if compatible is False:
+            check = f"Review package.json {section}.{name} to admit {target} before regenerating the lock. " + check
+        elif compatible is True:
+            check = f"Check whether updating only the lock for {name} preserves package.json {section}. " + check
+    if source["status"] == "APPLICABLE":
+        answer["observedVersion"] = before
+    else:
+        answer["sourceReason"] = source["reason"]
+        check = f"Confirm the owning {name}@{before} entry. " + check
+    answer["nextProjectCheck"] = f"Compare {name}@{target} peerDependencies and engines.node with the recipient. " + check
+    return answer

@@ -84,7 +84,7 @@ def _details(card, query, observation, original_record):
                                                   "bytesAvailable": False, "origin": "BUNDLED_REVIEWED_REFERENCE_CATALOG"}
         card["jointMigration"] = {**references["jointMigration"], "origin": "BUNDLED_REVIEWED_REFERENCE_CATALOG",
                                    "recipientApplicability": "UNKNOWN"}
-    card["nextProjectCheck"] = card["verification"][0]
+    card["nextProjectCheck"] = card["applicability"]["nextProjectCheck"]
     return card
 
 
@@ -220,7 +220,7 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
     originals = {record["id"]: record for record in records}
     predicates = [{**predicate, "recipientPackage": record["package"]} for record in records if record["package"] == package
                   for predicate in record.get("applicability", {}).get("predicates", [])]
-    observation = enrich(observation, project_path, predicates)
+    observation = enrich(observation, project_path, predicates, packages=(package,) if snapshot["schema"] == 4 else ())
     findings = batch._findings(query, records, source_pattern)
     query_total = len(findings)
     groups = {}
@@ -241,6 +241,9 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
                        truncation={"maxBytes": batch.MAX_OUTPUT_BYTES, "bytes": batch.MAX_OUTPUT_BYTES,
                                    "truncated": False, "omittedRecords": 0})
     response.update({key: snapshot[key] for key in ("freshness", "issuedAt", "expiresAt") if key in snapshot})
+    missing = batch.diagnostic(query, records, observation)
+    if missing:
+        response["diagnostic"] = missing
     response["evidenceRequest"] = {**query, "snapshot_schema": snapshot["schema"],
                                    "snapshot_revision": snapshot["revision"], "snapshot_sha256": snapshot["sha256"]}
     for key, value in (("record_id", record_id), ("recommendation_id", recommendation_id)):

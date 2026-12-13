@@ -260,7 +260,7 @@ class KnowledgeQualityTests(unittest.TestCase):
         (project / "yarn.lock").write_text('# yarn lockfile v1\n')
         b = self.lookup(project_path=str(project.resolve()))
         applicable = b["results"][0]["knowledge"][0]["applicability"]
-        self.assertEqual("CONTRADICTED", applicable["status"])
+        self.assertEqual("NOT_APPLICABLE", applicable["status"])
         self.assertEqual("yarn", applicable["contradictedConditions"][0]["observed"])
         self.assertEqual("yarn-classic", b["projectObservation"]["managerMode"])
         self.assertEqual("no-matching-record", self.lookup(query(manager="yarn"))["results"][0]["status"])

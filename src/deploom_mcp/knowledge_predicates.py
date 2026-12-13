@@ -177,15 +177,20 @@ def evaluate(predicate, observation, package):
         version = observation.get("nodeVersion")
         return boolean(_version_matches(version, predicate["range"]), "OBSERVED_NODE_VERSION" if version else "NODE_VERSION_UNOBSERVED",
                        [{"version": version, "basis": "HOST_PARSER_RUNTIME"}] if version else (),
-                       "Check the Node version used by the recipient's build and deployment jobs.")
+                       f"Check Node {predicate['range']} in the recipient build and deployment jobs.")
     if kind in {"TOOLCHAIN_VERSION", "PEER_VERSION"}:
         dependencies = observation.get("dependencies", {})
         versions = dependencies.get(predicate["package"], [])
         states = observation.get("selectedPackages")
         if predicate["state"] != "ANY" and states is None:
             return finish("UNKNOWN", "SELECTION_CONTEXT_UNAVAILABLE", (), "Inspect the bound plan to determine held and selected dependencies.")
+        policy = observation.get("_resolutionPolicy", {}).get(predicate["package"])
+        if policy:
+            return finish("UNKNOWN", policy, (),
+                          f"Verify the effective selector, protocol and owning version for {predicate['package']}.")
         if not versions:
-            return finish("UNKNOWN", "LOCKED_DEPENDENCY_UNOBSERVED", (), "Inspect the exact owning lock entry and peer version.")
+            return finish("UNKNOWN", "LOCKED_DEPENDENCY_UNOBSERVED", (),
+                          f"Check the owning lock entry for {predicate['package']} against {predicate['range']}.")
         if any(row.get("reason") == "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS" for row in versions):
             return finish("UNKNOWN", "LOCKED_DEPENDENCY_OWNER_AMBIGUOUS", (),
                           "Identify the owning package and inspect its exact lock entry.")
@@ -196,9 +201,10 @@ def evaluate(predicate, observation, package):
         matches = [_version_matches(row.get("version"), predicate["range"]) for row in versions]
         state_matches = (predicate["state"] == "ANY" or
                          (predicate["package"] in states) == (predicate["state"] == "SELECTED"))
-        valid = None if None in matches else all(matches) and state_matches
+        valid = False if not state_matches or False in matches else None if None in matches else True
         return boolean(valid, "BOUND_LOCK_VERSION_AND_SELECTION", versions,
-                       "Verify the target peer range and held dependencies with the project's strict resolver.")
+                       f"Check {predicate['package']} against {predicate['range']} in the owning lock and verify "
+                       f"{predicate['state']} selection with the recipient resolver.")
     if kind == "WORKSPACE":
         observed = observation.get("workspaceMode")
         return boolean(observed == predicate["mode"] if observed else None,
@@ -212,10 +218,11 @@ def evaluate(predicate, observation, package):
         matches = manager in predicate["names"]
         if "modes" in predicate:
             unspecific = mode == "yarn-berry" and any(item.startswith("yarn-berry-") for item in predicate["modes"])
-            matches = None if matches and (not mode or unspecific) else matches and mode in predicate["modes"]
+            family = mode in ("yarn-berry-node-modules", "yarn-berry-pnp") and "yarn-berry" in predicate["modes"]
+            matches = None if matches and (not mode or unspecific) else matches and (mode in predicate["modes"] or family)
         if "range" in predicate and matches is not False:
             version = _version_matches(observation.get("managerVersion"), predicate["range"])
-            matches = None if version is None else matches and version
+            matches = False if version is False else None if version is None else matches
         return boolean(matches, "OBSERVED_MANAGER_CONTEXT" if matches is not None else "MANAGER_VERSION_OR_MODE_UNOBSERVED",
                        [{"name": manager, "mode": mode, "version": observation.get("managerVersion"),
                          "versionBasis": "DECLARED_PACKAGE_MANAGER"}],
