@@ -150,20 +150,28 @@ class LockIdentityReview(unittest.TestCase):
             self.assertIn("pnpm", row["diagnostic"]["nextProjectCheck"])
             self.assertEqual("NOT_APPLICABLE", row["knowledge"][0]["applicability"]["status"])
 
-    def test_unresolved_exact_card_preserves_independent_range_diagnostic_in_summaries(self):
+    def test_exact_card_preserves_independent_range_diagnostic_in_summaries(self):
         from deploom_mcp.shared_knowledge_evidence import lookup_evidence
-        self.fixture.record["applicability"]["predicates"] = [signed.predicate("BROWSER", engines=["firefox"])]
-        self.fixture.publish()
+        cases = (
+            ("UNKNOWN", "APPLICABILITY_UNCONFIRMED", signed.predicate("BROWSER", engines=["firefox"])),
+            ("NOT_APPLICABLE", "APPLICABILITY_CONTRADICTED", signed.predicate("WORKSPACE", mode="WORKSPACE")),
+            ("APPLICABLE", "LOCAL_DECLARATION_CHECK", signed.predicate("WORKSPACE", mode="STANDALONE")),
+        )
         recipient(self.project, "npm")
-        response = batch.lookup_batch(self.fixture.fx.root, [query()], project_path=str(self.project))
-        row = response["results"][0]
-        self.assertEqual("UNKNOWN", row["knowledge"][0]["applicability"]["status"])
-        gap = row["diagnostic"]
-        self.assertEqual("APPLICABILITY_UNCONFIRMED", gap["reason"])
-        self.assertEqual("18.2.0", gap["observedVersion"])
-        self.assertFalse(gap["targetInDeclaredRange"])
-        self.assertIn("package.json dependencies.react-dom", gap["nextProjectCheck"])
-        detail = lookup_evidence(self.fixture.fx.root, **row["evidenceRequest"], project_path=str(self.project))
-        self.assertEqual(gap, detail["diagnostic"])
-        summary = batch.compact_tool_payload(response, lambda result: result.get("detailLevel") == "summary")
-        self.assertEqual(gap, summary["results"][0]["diagnostic"])
+        for state, reason, rule in cases:
+            with self.subTest(state=state):
+                (self.fixture.fx.root / batch.typed.DB).unlink(missing_ok=True)
+                self.fixture.record["applicability"]["predicates"] = [rule]
+                self.fixture.publish()
+                response = batch.lookup_batch(self.fixture.fx.root, [query()], project_path=str(self.project))
+                row = response["results"][0]
+                self.assertEqual(state, row["knowledge"][0]["applicability"]["status"])
+                gap = row["diagnostic"]
+                self.assertEqual(("UNKNOWN", reason), (gap["status"], gap["reason"]))
+                self.assertEqual("18.2.0", gap["observedVersion"])
+                self.assertFalse(gap["targetInDeclaredRange"])
+                self.assertIn("package.json dependencies.react-dom", gap["nextProjectCheck"])
+                detail = lookup_evidence(self.fixture.fx.root, **row["evidenceRequest"], project_path=str(self.project))
+                self.assertEqual(gap, detail["diagnostic"])
+                summary = batch.compact_tool_payload(response, lambda result: result.get("detailLevel") == "summary")
+                self.assertEqual(gap, summary["results"][0]["diagnostic"])

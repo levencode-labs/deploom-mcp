@@ -178,14 +178,40 @@ def source_condition(query, observation):
 
 
 _CHECKS = {
-    "npm": "Verify the owning node_modules entry in package-lock.json or npm-shrinkwrap.json with npm ci --strict-peer-deps.",
-    "pnpm": "Check the pnpm-lock.yaml importer and peer suffix with pnpm install --frozen-lockfile --strict-peer-dependencies.",
-    "yarn": "Identify Classic or Berry and the nodeLinker before checking the owning yarn.lock descriptor.",
-    "yarn-classic": "Check the yarn.lock v1 descriptor and peer warnings with yarn install --frozen-lockfile.",
-    "yarn-berry": "Confirm nodeLinker in .yarnrc.yml and verify yarn.lock with yarn install --immutable.",
-    "yarn-berry-node-modules": "Check the node-modules linker with yarn install --immutable and yarn explain peer-requirements.",
-    "yarn-berry-pnp": "Check the PnP issuer with yarn install --immutable and yarn explain peer-requirements.",
+    "npm": ("Verify the owning node_modules entry in package-lock.json or npm-shrinkwrap.json",
+            "npm ci --strict-peer-deps"),
+    "pnpm": ("Check the pnpm-lock.yaml importer and peer suffix",
+             "pnpm install --frozen-lockfile --strict-peer-dependencies"),
+    "yarn": ("Identify Classic or Berry and the nodeLinker before checking the owning yarn.lock descriptor", None),
+    "yarn-classic": ("Check the yarn.lock v1 descriptor and peer warnings", "yarn install --frozen-lockfile"),
+    "yarn-berry": ("Confirm nodeLinker in .yarnrc.yml and verify yarn.lock", "yarn install --immutable"),
+    "yarn-berry-node-modules": ("Check the node-modules linker",
+                               "yarn install --immutable and yarn explain peer-requirements"),
+    "yarn-berry-pnp": ("Check the PnP issuer", "yarn install --immutable and yarn explain peer-requirements"),
 }
+
+
+def _manager_check(mode, manager):
+    scope, command = _CHECKS.get(mode, _CHECKS[manager])
+    return f"{scope} with {command}." if command else f"{scope}."
+
+
+def compact_diagnostic(row, mode):
+    detail = row["diagnostic"]
+    summary = {key: detail[key] for key in ("status", "reason", "observedVersion", "declarationSection",
+               "declarationBasis", "targetInDeclaredRange", "selectorBasis", "sourceReason") if key in detail}
+    if "targetInDeclaredRange" not in detail:
+        summary["nextProjectCheck"] = detail["nextProjectCheck"]
+        return summary
+    action = "Verify lock-only update" if detail["targetInDeclaredRange"] else "Review excluded target"
+    section = detail.get("declarationSection")
+    scope = f" in package.json {section}" if section else ""
+    if detail.get("selectorBasis") == "PNPM_CATALOG":
+        scope += " and pnpm-workspace.yaml"
+    note, command = _CHECKS.get(mode, _CHECKS[row["package_manager"]])
+    check = f"Run {command}." if command else f"{note}."
+    summary["nextProjectCheck"] = f"{action}{scope} for {row['package']}@{row['to_version']}. {check}"
+    return summary
 
 
 def diagnostic(query, records, observation, cards=()):
@@ -202,16 +228,19 @@ def diagnostic(query, records, observation, cards=()):
     supported = any(manager in record["packageManagers"] for record in exact)
     states = {card["applicability"]["status"] for card in cards
               if card["matchStrength"] == "verified-exact-transition"}
-    if supported and ("APPLICABLE" in states or not (hint or name in observation.get("_declarations", {})
-            or name in observation.get("_resolutionPolicy", {}) or name in observation.get("dependencies", {}))):
+    if supported and not (hint or name in observation.get("_declarations", {})
+            or name in observation.get("_resolutionPolicy", {}) or name in observation.get("dependencies", {})):
         return None
     reason = ("MANAGER_PROFILE_NOT_VERIFIED" if exact else
               "TRANSITION_NOT_VERIFIED" if any(row["package"] == name for row in records) else "PACKAGE_NOT_COVERED")
     answer = {"status": "UNKNOWN", "reason": reason, "basis": "LOCAL_COVERAGE_DIAGNOSTIC"}
     if supported:
-        rejected = states == {"NOT_APPLICABLE"}
-        answer.update(status="NOT_APPLICABLE" if rejected else "UNKNOWN",
-                      reason="APPLICABILITY_CONTRADICTED" if rejected else "APPLICABILITY_UNCONFIRMED")
+        if "APPLICABLE" in states:
+            answer["reason"] = "LOCAL_DECLARATION_CHECK"
+        elif states == {"NOT_APPLICABLE"}:
+            answer["reason"] = "APPLICABILITY_CONTRADICTED"
+        else:
+            answer["reason"] = "APPLICABILITY_UNCONFIRMED"
     elif exact:
         answer["investigationOnly"] = {"managers": sorted({m for row in exact for m in row["packageManagers"]}),
                                        "recordId": min(row["id"] for row in exact)}
@@ -228,12 +257,12 @@ def diagnostic(query, records, observation, cards=()):
         hint = selector_check(query, observation)
         if hint:
             mode = observation.get("managerMode") or manager
-            hint["nextProjectCheck"] += _CHECKS.get(mode, _CHECKS[manager])
+            hint["nextProjectCheck"] += _manager_check(mode, manager)
             return dict(answer, **hint)
     if source["reason"] in {"RESOLUTION_OVERRIDE", "NON_REGISTRY_OR_UNSUPPORTED_SPEC", "DECLARATION_LOCK_MISMATCH"}:
         return dict(answer, sourceReason=source["reason"], nextProjectCheck=source["nextCheck"])
     mode = observation.get("managerMode") or manager
-    check = _CHECKS.get(mode, _CHECKS[manager])
+    check = _manager_check(mode, manager)
     section, spec = observation.get("_declarations", {}).get(name, (None, None))
     if section:
         answer["declarationSection"] = section
@@ -249,5 +278,7 @@ def diagnostic(query, records, observation, cards=()):
     else:
         answer["sourceReason"] = source["reason"]
         check = f"Confirm the owning {name}@{before} entry. " + check
+    if "APPLICABLE" in states and not {"observedVersion", "targetInDeclaredRange"} <= answer.keys():
+        return None
     answer["nextProjectCheck"] = f"Compare {name}@{target} peerDependencies and engines.node with the recipient. " + check
     return answer

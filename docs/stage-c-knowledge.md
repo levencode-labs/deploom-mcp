@@ -10,7 +10,7 @@ Records group by `recommendation-identity.v1`: package, kind, exact tested trans
 
 The Stage B `nodeRef` repair and relative `../reports` route repair have different recommendation IDs even though both cite the same coupled React/DOM/Router fixture. The prepared 1,530-record corpus has 1,530 distinct identities under this conservative definition. Grouping is useful for equivalent future/provenance records; counts do not claim the existing corpus contains duplicates.
 
-Ranking is deterministic: exact transition, same-major candidate, crossed intermediate candidate; then fixture behavior, typecheck, module load, source inspection, pinned metadata, unknown level. Target version, tested pair, kind, recommendation ID and source-record ID break ties. `rankingPolicy` reports this order. Evidence strength never upgrades project applicability.
+Ranking is deterministic. The match order is exact transition, same-major candidate, then crossed intermediate candidate. Within each match, locally applicable records come first. The evidence order is fixture behavior, typecheck, module load, source inspection, pinned metadata, then unknown level. Target version, tested pair, kind, recommendation ID and source-record ID break ties. `rankingPolicy` reports this order. Evidence strength never upgrades project applicability.
 
 | Field | Meaning |
 | --- | --- |

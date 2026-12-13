@@ -102,9 +102,10 @@ reported with `managerBasis=LOCAL_LOCK_SELECTOR_ONLY` has
 `declarationBasis=LOCK_IMPORTER` comes from the pnpm importer and still
 requires checking its owning manifest.
 
-On a verified edition, a missing exact pair produces a separate `diagnostic`
-on the result row. Its reason identifies a missing package, transition, or
-manager profile. When available, `observedVersion` and `targetInDeclaredRange`
+On a verified edition, the result row can carry a separate `diagnostic`
+alongside the signed card. A card can be contradicted or applicable while
+the local diagnostic still calls for recipient verification. When available,
+`observedVersion` and `targetInDeclaredRange`
 show the source version and whether the target fits the owning declaration.
 The proposed check describes which selector to revisit and how to check the
 candidate lock. A record from another manager is only an investigation lead.
@@ -209,8 +210,8 @@ the integrity and current validity of the retained local edition.
 `managerBasis=LOCAL_LOCK_SELECTOR_ONLY`, профиль подтверждён только для
 поиска по lock-файлу. Условия карточки остаются непроверенными.
 
-Если в проверенной редакции нет точного перехода для менеджера,
-поле `diagnostic` поясняет причину. При наличии локальных данных поля
+Для проверенной редакции поле `diagnostic` передаёт локальные наблюдения
+независимо от применимости подписанной карточки. При наличии данных поля
 `observedVersion` и `targetInDeclaredRange` показывают версию в lock-файле
 и соответствие цели диапазону из манифеста. В `nextProjectCheck` указано,
 какую декларацию и какой режим установки проверить. Чужой профиль годится

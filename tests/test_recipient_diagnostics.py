@@ -1,4 +1,5 @@
 """Never turn absent knowledge, an unverified profile or a Git selector into a positive."""
+import copy
 import json
 import unittest
 from unittest.mock import patch
@@ -61,6 +62,25 @@ class RecipientDiagnostics(unittest.TestCase):
         self.assertEqual("LOCKED_SOURCE_MISMATCH", mismatch["diagnostic"]["reason"])
         self.assertEqual("NOT_APPLICABLE", mismatch["diagnostic"]["status"])
         self.assertEqual("NOT_APPLICABLE", mismatch["knowledge"][0]["applicability"]["status"])
+
+    def test_batch_and_transport_compaction_keep_the_target_and_profile_check(self):
+        self.fx.publish()
+        recipient(self.project, "yarn-berry-pnp")
+        response = batch.lookup_batch(self.cache, [query(manager="yarn")], project_path=str(self.project))
+        row = response["results"][0]
+        self.assertIn("yarn install --immutable", row["diagnostic"]["nextProjectCheck"])
+        row["diagnostic"]["nextProjectCheck"] += " " * batch.MAX_BATCH_BYTES
+
+        def fits(value):
+            return batch._wire_size(value) <= batch.MAX_BATCH_BYTES
+
+        for compacted in (batch._bounded(copy.deepcopy(response)), batch.compact_tool_payload(response, fits)):
+            self.assertTrue(compacted["ok"])
+            self.assertTrue(fits(compacted))
+            check = compacted["results"][0]["diagnostic"]["nextProjectCheck"]
+            self.assertIn("react-dom@18.3.1", check)
+            self.assertIn("package.json dependencies", check)
+            self.assertIn("yarn install --immutable", check)
 
     def test_exact_unscoped_yarn_install_uses_no_inferred_linker(self):
         self.fx.record["packageManagers"] = ["yarn"]

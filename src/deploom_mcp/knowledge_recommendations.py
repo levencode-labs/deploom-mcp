@@ -40,7 +40,8 @@ def condition_id(text):
 
 def rank(card):
     tested = card["testedTransition"]
-    return (MATCH_ORDER[card["matchStrength"]], EVIDENCE_ORDER[card["evidenceScope"]["level"]],
+    return (MATCH_ORDER[card["matchStrength"]], card["applicability"]["status"] != "APPLICABLE",
+            EVIDENCE_ORDER[card["evidenceScope"]["level"]],
             tuple(int(part) for part in tested["to"].split("-", 1)[0].split(".")),
             tested["from"], tested["to"], card["kind"], card["recommendationId"], card["recordId"])
 

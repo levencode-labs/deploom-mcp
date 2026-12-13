@@ -20,7 +20,7 @@ from . import shared_records_v2 as signed
 from . import shared_records_v3 as scoped
 from . import shared_records_v4 as typed
 from .knowledge_observations import enrich, public_observation
-from .knowledge_recipient import diagnostic
+from .knowledge_recipient import compact_diagnostic, diagnostic
 from .knowledge_contract_v2 import MANAGERS, PKG, SOURCE, VERSION, projection, query_match
 from .knowledge_recommendations import EVIDENCE_ORDER, MATCH_ORDER, applicability, project_observation, rank, recommendation_id
 
@@ -84,7 +84,8 @@ def _status_only(requests, status, source="none"):
         "truncation": {"truncated": False, "omittedRecords": 0, "maxBytes": MAX_OUTPUT_BYTES},
         "requiresProjectVerification": True,
         "groupingIdentity": "recommendation-identity.v1",
-        "rankingPolicy": {"queryMatchOrder": list(MATCH_ORDER), "evidenceLevelOrder": list(EVIDENCE_ORDER),
+        "rankingPolicy": {"queryMatchOrder": list(MATCH_ORDER), "applicableFirstWithinMatch": True,
+                          "evidenceLevelOrder": list(EVIDENCE_ORDER),
                           "tieBreak": ["tested-target", "tested-transition", "kind", "recommendation-id", "record-id"]},
     }
 
@@ -120,19 +121,6 @@ def _account(response):
     return _wire_size(response)
 
 
-def _compact_diagnostic(row):
-    detail = row["diagnostic"]
-    summary = {key: detail[key] for key in ("status", "reason", "observedVersion", "declarationSection",
-               "targetInDeclaredRange", "selectorBasis", "sourceReason") if key in detail}
-    section = detail.get("declarationSection")
-    if section and "targetInDeclaredRange" in detail:
-        action = "Verify lock-only update" if detail["targetInDeclaredRange"] else "Review excluded target"
-        summary["nextProjectCheck"] = f"{action} in package.json {section}.{row['package']} with {row['package_manager']}."
-    else:
-        summary["nextProjectCheck"] = "Repeat this transition with project_path and the same edition."
-    return summary
-
-
 def _bounded(response):
     limit = MAX_BATCH_BYTES
     truncation = response["truncation"]
@@ -157,9 +145,10 @@ def _bounded(response):
                     row["evidencePin"] = pins.index(pin)
             response["evidencePins"] = pins
         if _account(response) > limit:
+            mode = response.get("projectObservation", {}).get("managerMode")
             for row in rows:
                 if "diagnostic" in row:
-                    row["diagnostic"] = _compact_diagnostic(row)
+                    row["diagnostic"] = compact_diagnostic(row, mode)
         if _account(response) > limit:
             return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                     "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
@@ -244,9 +233,10 @@ def compact_tool_payload(response, fits):
                 card["sourceIndex"] = sources.index(source)
         result["sourceCommits"] = sources
     if not fits(result):
+        mode = result.get("projectObservation", {}).get("managerMode")
         for row in result["results"]:
             if "diagnostic" in row:
-                row["diagnostic"] = _compact_diagnostic(row)
+                row["diagnostic"] = compact_diagnostic(row, mode)
     if not fits(result):
         return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                 "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
@@ -273,7 +263,7 @@ def compact_tool_payload(response, fits):
     return result
 
 
-def _findings(row, records, source_pattern):
+def _findings(row, records, source_pattern, observation):
     findings = []
     for record in records:
         strength = query_match(record, row["package"], row["from_version"],
@@ -283,12 +273,13 @@ def _findings(row, records, source_pattern):
             card.update(recordId=record["id"], recommendationId=recommendation_id(record),
                         packageManagers=sorted(record["packageManagers"]),
                         sourceCommit=source_pattern.fullmatch(card["evidence"]["source"]).group(1))
+            card["applicability"] = applicability(card, row, observation)
             findings.append(card)
     return sorted(findings, key=rank)
 
 
 def _set_findings(row, records, source_pattern, snapshot=None, observation=None):
-    findings = _findings(row, records, source_pattern)
+    findings = _findings(row, records, source_pattern, observation or {"status": "NOT_REQUESTED"})
     groups = {}
     for card in findings:
         groups.setdefault(card["recommendationId"], []).append(card)
@@ -300,13 +291,12 @@ def _set_findings(row, records, source_pattern, snapshot=None, observation=None)
         card["relatedRecordIdsOmitted"] = max(0, len(cards) - 9)
         card["sourceCount"] = len({(other["evidence"]["source"], other["evidence"]["fixtureSha256"])
                                    for other in cards})
-        card["applicability"] = applicability(card, row, observation or {"status": "NOT_REQUESTED"})
         card["evidenceRef"] = {"record_id": card["recordId"], "recommendation_id": card["recommendationId"]}
         distinct.append(card)
     row.update(status="found" if findings else "no-matching-record", matchingRecordCount=len(findings),
                matchingCount=len(distinct), deduplicatedCount=len(findings) - len(distinct),
                knowledge=distinct[:MAX_CARDS_PER_QUERY], omittedCount=max(0, len(distinct) - MAX_CARDS_PER_QUERY))
-    missing = diagnostic(row, records, observation or {}, distinct)
+    missing = diagnostic(row, records, observation or {}, findings)
     if missing:
         row["diagnostic"] = missing
     if snapshot:
