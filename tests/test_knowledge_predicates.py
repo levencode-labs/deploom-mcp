@@ -171,8 +171,11 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
                            applicability={"schema": 1, "predicates": [predicate("WORKSPACE", mode="STANDALONE")]})
         self.project = self.fx.root.resolve() / "project"
         self.project.mkdir()
-        (self.project / "package.json").write_text('{"name":"recipient","version":"1.0.0","packageManager":"npm@11.19.0"}')
-        (self.project / "package-lock.json").write_text('{"name":"recipient","version":"1.0.0","lockfileVersion":3,"packages":{}}')
+        manifest = {"name": "recipient", "version": "1.0.0", "packageManager": "npm@11.19.0",
+                    "dependencies": {"react-dom": "18.2.0"}}
+        (self.project / "package.json").write_text(json.dumps(manifest))
+        (self.project / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+            "": manifest, "node_modules/react-dom": {"version": "18.2.0"}}}))
 
     def publish(self, records=None, *, issued=None):
         records = records or [self.record]
@@ -438,11 +441,13 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         negative = copy.deepcopy(self.record)
         negative["id"] += "-workspace"
         negative["applicability"]["predicates"] = [predicate("WORKSPACE", mode="WORKSPACE")]
+        negative["evidenceScope"]["level"] = "fixture-behavior"
         self.assertEqual(3, len({recommendation_id(row) for row in (self.record, unknown, negative)}))
         self.publish([self.record, unknown, negative])
         response = self.lookup()
         cards = response["results"][0]["knowledge"]
-        self.assertEqual({"APPLICABLE", "NOT_APPLICABLE", "UNKNOWN"}, {card["applicability"]["status"] for card in cards})
+        self.assertEqual(["APPLICABLE", "NOT_APPLICABLE", "UNKNOWN"],
+                         [card["applicability"]["status"] for card in cards])
         for card in cards:
             summary = batch._summary(card)
             self.assertEqual(card["applicability"]["status"], summary["applicability"]["status"])
@@ -452,6 +457,9 @@ class SignedTypedKnowledgeTests(unittest.TestCase):
         pin = response["results"][0]["evidenceRequest"]
         details = evidence.lookup_evidence(self.fx.root, **pin, project_path=str(self.project))
         self.assertEqual([card["applicability"] for card in cards], [card["applicability"] for card in details["knowledge"]])
+        rejected_only = evidence.lookup_evidence(self.fx.root, **pin, project_path=str(self.project),
+                                                 record_id=negative["id"])
+        self.assertEqual(details["diagnostic"], rejected_only["diagnostic"])
         response_for_compaction = copy.deepcopy(response)
         response_for_compaction["results"][0]["knowledge"] = [
             card for card in cards if card["applicability"]["status"] == "UNKNOWN"]

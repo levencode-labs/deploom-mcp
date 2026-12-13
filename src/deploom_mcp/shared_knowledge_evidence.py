@@ -17,7 +17,7 @@ from . import shared_knowledge_batch as batch
 from .host_evidence_policy import cached_knowledge_disabled, mirror_knowledge_only, private_package
 from .knowledge_references import references_for
 from .knowledge_contract_v2 import IDENT, SHA, SOURCE
-from .knowledge_recommendations import applicability, project_observation
+from .knowledge_recommendations import project_observation
 from .knowledge_observations import enrich, public_observation
 
 MAX_DETAIL_RECORDS = 8
@@ -50,11 +50,10 @@ def _validate_snapshot(schema, revision, sha, *, is_private):
     return True
 
 
-def _details(card, query, observation, original_record):
+def _details(card, original_record):
     card = dict(card)
     scope = card["evidenceScope"]
     retained = scope.get("retainedInputSha256")
-    card["applicability"] = applicability(card, query, observation)
     card["evidenceAvailability"] = {
         "record": {"status": "AVAILABLE", "integrity": "VERIFIED_SIGNED_LOCAL_DATA"},
         "fixtureSource": {"status": "REFERENCE_ONLY", "bytesAvailable": False,
@@ -84,7 +83,7 @@ def _details(card, query, observation, original_record):
                                                   "bytesAvailable": False, "origin": "BUNDLED_REVIEWED_REFERENCE_CATALOG"}
         card["jointMigration"] = {**references["jointMigration"], "origin": "BUNDLED_REVIEWED_REFERENCE_CATALOG",
                                    "recipientApplicability": "UNKNOWN"}
-    card["nextProjectCheck"] = card["verification"][0]
+    card["nextProjectCheck"] = card["applicability"]["nextProjectCheck"]
     return card
 
 
@@ -220,8 +219,9 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
     originals = {record["id"]: record for record in records}
     predicates = [{**predicate, "recipientPackage": record["package"]} for record in records if record["package"] == package
                   for predicate in record.get("applicability", {}).get("predicates", [])]
-    observation = enrich(observation, project_path, predicates)
-    findings = batch._findings(query, records, source_pattern)
+    observation = enrich(observation, project_path, predicates, packages=(package,) if snapshot["schema"] == 4 else ())
+    findings = batch._findings(query, records, source_pattern, observation)
+    missing = batch.diagnostic(query, records, observation, findings)
     query_total = len(findings)
     groups = {}
     for card in findings:
@@ -246,7 +246,9 @@ def lookup_evidence(root, package, from_version, to_version, *, package_manager=
     for key, value in (("record_id", record_id), ("recommendation_id", recommendation_id)):
         if value is not None:
             response["evidenceRequest"][key] = value
-    response["knowledge"] = [_details(card, query, observation, originals[card["recordId"]]) for card in findings[offset:offset + limit]]
+    response["knowledge"] = [_details(card, originals[card["recordId"]]) for card in findings[offset:offset + limit]]
+    if missing:
+        response["diagnostic"] = missing
     for card in response["knowledge"]:
         related = [other for other in groups[card["recommendationId"]] if other["recordId"] != card["recordId"]]
         card.update(relatedRecordCount=len(related), relatedRecordIds=[other["recordId"] for other in related[:8]],

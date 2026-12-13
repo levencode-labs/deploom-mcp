@@ -10,6 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 
+from .knowledge_recipient import source_condition
+
 EVIDENCE_ORDER = {level: index for index, level in enumerate((
     "fixture-behavior", "typecheck", "module-load", "source-inspection", "source-pinned-metadata", "UNKNOWN"))}
 MATCH_ORDER = {"verified-exact-transition": 0, "major-line-candidate": 1,
@@ -38,7 +40,8 @@ def condition_id(text):
 
 def rank(card):
     tested = card["testedTransition"]
-    return (MATCH_ORDER[card["matchStrength"]], EVIDENCE_ORDER[card["evidenceScope"]["level"]],
+    return (MATCH_ORDER[card["matchStrength"]], card["applicability"]["status"] != "APPLICABLE",
+            EVIDENCE_ORDER[card["evidenceScope"]["level"]],
             tuple(int(part) for part in tested["to"].split("-", 1)[0].split(".")),
             tested["from"], tested["to"], card["kind"], card["recommendationId"], card["recordId"])
 
@@ -72,7 +75,13 @@ def applicability(card, query, observation):
             contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
                                  "observed": observed_manager, "basis": basis})
     else:
-        unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
+        hint = observation.get("_lockHints", {}).get(query["package"])
+        if hint and hint[0] != query["package_manager"]:
+            contradicted.append({"conditionId": "query-manager", "expected": query["package_manager"],
+                                 "observed": hint[0], "basis": "LOCAL_LOCK_SELECTOR_ONLY",
+                                 "nextCheck": f"Repeat the query with {hint[0]} from the recipient lock."})
+        else:
+            unknown.append({**manager, "reason": "PROJECT_MANAGER_NOT_OBSERVED"})
     typed = []
     if card.get("predicateContract"):
         from .knowledge_predicates import evaluate
@@ -93,9 +102,25 @@ def applicability(card, query, observation):
                             "reason": "PARTIAL_NARRATIVE_COVERAGE",
                             "nextCheck": f"Verify the remaining premise of condition {index + 1} in the receiving project: "
                                          + card["verification"][0]})
-        if card["matchStrength"] != "verified-exact-transition":
-            unknown.append({"conditionId": "transition", "reason": "TYPED_PREDICATES_REQUIRE_EXACT_TESTED_TRANSITION"})
-    status = ("NOT_APPLICABLE" if typed else "CONTRADICTED") if contradicted else "UNKNOWN" if unknown or not typed else "APPLICABLE"
+        if (card["matchStrength"] != "verified-exact-transition"
+                or card["testedTransition"] != {"from": query["from_version"], "to": query["to_version"]}):
+            unknown.append({"conditionId": "transition", "reason": "TYPED_PREDICATES_REQUIRE_EXACT_TESTED_TRANSITION",
+                            "nextCheck": f"Verify {query['package']} {query['from_version']} to {query['to_version']} "
+                                         "on the recipient before applying this donor recipe."})
+        if (query["package_manager"] == "yarn"
+                and card.get("evidence", {}).get("claim", {}).get("check") in {"install", "peer-compatibility"}
+                and not any(rule["kind"] == "PACKAGE_MANAGER"
+                            and set(rule.get("modes", ())) & {"yarn-classic", "yarn-berry-pnp", "yarn-berry-node-modules"}
+                            and "yarn-berry" not in rule["modes"]
+                            for rule in card["predicateContract"]["predicates"])):
+            unknown.append({"conditionId": "install-profile", "reason": "SIGNED_YARN_INSTALL_PROFILE_UNOBSERVED",
+                            "nextCheck": "Verify the exact Yarn Classic, Berry node-modules or Berry PnP profile "
+                                         "in the donor fixture and receiving project."})
+    if observation.get("status") == "OBSERVED" and "dependencies" in observation:
+        source = source_condition(query, observation)
+        if typed or source["status"] == "NOT_APPLICABLE":
+            {"APPLICABLE": confirmed, "NOT_APPLICABLE": contradicted, "UNKNOWN": unknown}[source["status"]].append(source)
+    status = "NOT_APPLICABLE" if contradicted else "UNKNOWN" if unknown or not typed else "APPLICABLE"
     return {"status": status,
             "confirmedConditions": confirmed, "unknownConditions": unknown,
             "semanticConditionsReason": "DECLARATIVE_STATIC_PREDICATES_ONLY" if typed else "SEMANTIC_CONDITION_NOT_MACHINE_VERIFIED",
@@ -106,5 +131,5 @@ def applicability(card, query, observation):
                            "requested": {"from": query["from_version"], "to": query["to_version"]},
                            "tested": card["testedTransition"],
                            "manager": query["package_manager"]},
-            "nextProjectCheck": next((row["nextCheck"] for row in unknown if "nextCheck" in row), card["verification"][0]),
+            "nextProjectCheck": next((row["nextCheck"] for row in contradicted + unknown if "nextCheck" in row), card["verification"][0]),
             "requiresProjectVerification": True}

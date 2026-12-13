@@ -176,7 +176,7 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
         key = (row["package"], row["fromVersion"], row["toVersion"])
         matched = signed.get(key, {})
         records = matched.get("knowledge", [])
-        detail = {key: matched[key] for key in ("evidenceRequest", "evidencePagination") if key in matched}
+        detail = {key: matched[key] for key in ("evidenceRequest", "evidencePagination", "diagnostic") if key in matched}
         if "evidencePin" in matched:
             detail["evidenceRequest"] = {**{key: matched[key] for key in REQUIRED},
                                          **lookup["evidencePins"][matched["evidencePin"]]}
