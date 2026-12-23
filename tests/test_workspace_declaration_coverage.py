@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import stat
 import tempfile
@@ -28,7 +29,9 @@ class WorkspaceDeclarationCoverageTests(unittest.TestCase):
             self.manifest("apps/unit-%s" % i, dependencies={"sample-library": "^1.2.3"})
         self.manifest("unrelated/nested/app", dependencies={"sample-library": "0.1.0"})
         child = self.root / "apps/unit-17"
-        with patch("deploom_mcp.decisions.os.scandir", side_effect=AssertionError("unexpected broad walk")):
+        # Preserve descriptor support while checking that literal members require no scan.
+        with (patch("deploom_mcp.decisions.os.scandir", side_effect=AssertionError("unexpected broad walk")) as scan,
+              patch.object(os, "supports_fd", os.supports_fd | {scan})):
             root_result = workspace_coverage(self.root, max_directories=50, target_packages=["sample-library"])
             child_result = workspace_coverage(child, max_directories=50, target_packages=["sample-library"])
         for result in (root_result, child_result):
@@ -91,10 +94,12 @@ class WorkspaceDeclarationCoverageTests(unittest.TestCase):
             with bound_directory(root, folder) as binding:
                 yield binding
 
-        with patch("deploom_mcp.workspace_input_io.bound_directory", bind), patch(
-                "deploom_mcp.decisions.os.scandir", side_effect=AssertionError("unbound scan")):
+        with (patch("deploom_mcp.workspace_input_io.bound_directory", bind),
+              patch("deploom_mcp.decisions.os.scandir", side_effect=AssertionError("unbound scan")) as scan,
+              patch.object(os, "supports_fd", os.supports_fd | {scan})):
             coverage = workspace_coverage(self.root, target_packages=["lib"])
         self.assertFalse(coverage["discoveryComplete"])
+        self.assertIn(str(self.root / "apps"), coverage["discoveryErrors"])
         self.assertNotIn("unbound-child", json.dumps(coverage))
         self.assertEqual(coverage["targetDeclarations"], [])
 

@@ -311,11 +311,13 @@ class WorkspaceCoverageTests(unittest.TestCase):
             original_scandir = os.scandir
 
             def guarded_scandir(path):
-                if Path(path) == inaccessible:
+                if os.path.samefile(path, inaccessible):
                     raise PermissionError(13, "Permission denied", str(path))
                 return original_scandir(path)
 
-            with patch("deploom_mcp.decisions.os.scandir", side_effect=guarded_scandir):
+            # bound_directory checks descriptor support by function identity on POSIX.
+            with (patch("deploom_mcp.decisions.os.scandir", side_effect=guarded_scandir) as scan,
+                  patch.object(os, "supports_fd", os.supports_fd | {scan})):
                 coverage = workspace_coverage(root)
             self.assertFalse(coverage["discoveryComplete"])
             self.assertTrue(coverage["reconciliationRequired"])
