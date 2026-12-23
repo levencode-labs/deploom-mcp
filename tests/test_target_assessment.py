@@ -188,6 +188,20 @@ class TargetAssessmentTests(unittest.TestCase):
         self.assertFalse(result["dependencies"][0]["needsReview"])
         self.assertGreaterEqual(result["decisionCompleteness"]["blockerCount"], 1)
 
+    def test_feasible_direct_plan_does_not_certify_the_tree_even_without_detail_rows(self):
+        value = blueprint()
+        original = copy.deepcopy(value)
+        result = compact_blueprint(value, max_inline_rows=0, max_inline_evidence=0)
+        self.assertEqual(value, original)
+        self.assertEqual(result["dependencies"], [])
+        assessment = result["targetAssessment"]
+        self.assertEqual(assessment["projects"], {})
+        self.assertEqual(assessment["aggregate"]["postPlanGoal"], "feasible")
+        self.assertTrue(assessment["evidenceComplete"])
+        self.assertEqual(assessment["dependencyScope"], "DIRECT_DECLARATIONS")
+        self.assertEqual(assessment["wholeTreeAudit"], "NOT_PERFORMED")
+        self.assertEqual(result["status"]["verificationStatus"], "NOT_VERIFIED")
+
     def test_target_assessment_is_schema_valid_and_stays_planning_only(self):
         value = blueprint()
         self.assertIsNone(_validate_blueprint_schema(value))

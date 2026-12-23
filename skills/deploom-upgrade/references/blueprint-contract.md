@@ -79,6 +79,15 @@ missing, or a contradiction cannot be resolved. `projectionComplete` does not
 prove planning or evidence completeness. Conversely, a complete compact
 response can be sufficient; do not open every artifact mechanically.
 
+For flat plans, compact `targetAssessment.dependencyScope=DIRECT_DECLARATIONS`
+and `wholeTreeAudit=NOT_PERFORMED` apply even with `postPlanGoal=feasible` and
+`evidenceComplete=true`. These fields describe this projection only. Older
+responses and the full blueprint can omit the labels. Before reporting a
+Yellow or Green result, audit the final lockfile including transitive packages
+and check freshness under the requested policy. Report resolved versions and
+manifest minimums separately when they differ. If whole-tree evidence is
+missing, leave policy attainment NOT_VERIFIED. Preserve any measured failures.
+
 For the V2 exact objective, always distinguish **exact target matches plan**
 from **final health-policy attainment**. A `PROPOSED` `chalk@5.3.0` may carry
 `TARGET_POLICY_BLOCKED` because Core's chosen final versions do not reach the
@@ -114,6 +123,18 @@ Reconcile shared root/child assignments before applying affected targets. Peer
 absence in one child manifest alone does not prove workspace incompatibility.
 
 ## Current-version advisory coverage
+
+For a scoped flat plan, read `evaluatedTargetDeclarationCount` and
+`targetDeclarationCount` in compact `workspaceCoverage` before using its
+inline list. These count declarations in the selected manifest and across
+discovered owners respectively. Inspect `targetDeclarations` in the full
+artifact for each owner, section and declared range. A redacted specification
+requires local inspection. Incomplete discovery gives a lower bound.
+
+A positive `currentSecurityEvidence.malwareIds` or `evidence.targetMalwareIds`
+requires `STOP_BEFORE_INSTALL`, including when the rating is unknown. A public
+match with `LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED` requires an identity check
+before attributing the advisory to the installed artifact.
 
 For a flat plan, report `summary.currentSecurityCoverage` when present. Its
 counts cover all direct declaration rows, including those beyond the compact

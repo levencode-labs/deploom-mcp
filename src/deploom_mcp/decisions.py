@@ -12,10 +12,12 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping, Optional
 
+from deploom_mcp.security_projection import malware_ids
 from deploom_mcp.target_assessment import target_assessment, target_decision_evidence
 
 TARGET_MODES = ("pinned", "advisory")
@@ -111,46 +113,86 @@ def _read_object(path: Path) -> Dict[str, Any]:
         return {}
 
 
-def _patterns(root: Path, errors: Optional[list[str]] = None) -> list[str]:
-    def read_config(path: Path) -> Dict[str, Any]:
-        if not path.exists():
-            return {}
-        try:
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
-            if isinstance(data, dict):
-                return data
-        except (OSError, ValueError):
-            pass
-        if errors is not None:
-            errors.append(str(path))
-        return {}
+_WORKSPACE_PRUNED = {"node_modules", ".git", ".venv"}
+_DECLARATION_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+_WORKSPACE_FILE_LIMIT = 2 * 1024 * 1024
 
-    manifest = read_config(root / "package.json")
+
+def _workspace_safe(path: Path, *, directory: bool, errors: list[str], required: bool = True) -> bool:
+    try:
+        info = path.lstat()
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
+            errors.append(str(path))
+            return False
+    except FileNotFoundError:
+        if required:
+            errors.append(str(path))
+        return False
+    except OSError:
+        errors.append(str(path))
+        return False
+    return True
+
+
+def _workspace_json(path: Path, errors: list[str], *, required: bool = True) -> Dict[str, Any]:
+    from deploom_mcp.goal_contract import GoalContractError
+    from deploom_mcp.workspace_input_io import bound_directory, open_bound_file
+
+    if not _workspace_safe(path, directory=False, errors=errors, required=required):
+        return {}
+    try:
+        with bound_directory(Path(path.anchor), path.parent) as parent:
+            with open_bound_file(path, parent) as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size > _WORKSPACE_FILE_LIMIT:
+                    raise ValueError("unsafe or oversized workspace manifest")
+                raw = stream.read(_WORKSPACE_FILE_LIMIT + 1)
+        if len(raw) > _WORKSPACE_FILE_LIMIT:
+            raise ValueError("oversized workspace manifest")
+        data = json.loads(raw.decode("utf-8-sig"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError, GoalContractError):
+        pass
+    errors.append(str(path))
+    return {}
+
+
+def _patterns(root: Path, errors: list[str]) -> list[str]:
+    manifest = _workspace_json(root / "package.json", errors, required=False)
     workspaces = manifest.get("workspaces")
     declared = workspaces is not None
     if isinstance(workspaces, dict):
         workspaces = workspaces.get("packages")
     if not isinstance(workspaces, list):
-        if declared and errors is not None:
+        if declared:
             errors.append(str(root / "package.json") + "#workspaces")
-        workspaces = read_config(root / "lerna.json").get("packages", [])
+        workspaces = _workspace_json(root / "lerna.json", errors, required=False).get("packages", [])
     if not isinstance(workspaces, list):
-        if errors is not None:
-            errors.append(str(root / "lerna.json") + "#packages")
+        errors.append(str(root / "lerna.json") + "#packages")
         return []
     valid = []
     for pattern in workspaces[:128]:
         if not isinstance(pattern, str) or not pattern.strip() or len(pattern) > 512:
-            if errors is not None:
-                errors.append(str(root / "package.json") + "#workspace-pattern")
+            errors.append(str(root / "package.json") + "#workspace-pattern")
             continue
-        candidate = pattern.lstrip("!")
-        if candidate.startswith("/") or ".." in candidate.split("/") or "{" in candidate or "}" in candidate:
-            if errors is not None:
-                errors.append(str(root / "package.json") + "#unsupported-workspace-pattern")
+        negative = pattern.startswith("!")
+        candidate = pattern[1:] if negative else pattern
+        while candidate.startswith("./"):
+            candidate = candidate[2:]
+        candidate = candidate.rstrip("/")
+        if (not candidate or re.search(r'[\\:{}"<>\x00-\x1f|]', candidate)
+                or candidate.startswith("!") or re.search(r"[@+?!*]\(", candidate)
+                or any(part in {"", ".", ".."} or part.lower() in _WORKSPACE_PRUNED
+                       or part.endswith((".", " "))
+                       or re.fullmatch(r"(?i)(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", part)
+                       for part in candidate.split("/"))):
+            errors.append(str(root / "package.json") + "#unsupported-workspace-pattern")
             continue
-        valid.append(pattern.rstrip("/"))
-    if len(workspaces) > 128 and errors is not None:
+        valid.append(("!" if negative else "") + candidate)
+    if len(workspaces) > 128:
         errors.append(str(root / "package.json") + "#workspace-pattern-limit")
     return valid
 
@@ -172,58 +214,177 @@ def _glob_match(relative: str, pattern: str) -> bool:
     return match(0, 0)
 
 
-def workspace_coverage(project: Path, *, max_directories: int = 2048, max_manifests: int = 256) -> Dict[str, Any]:
+def _workspace_member(relative: str, patterns: list[str]) -> bool:
+    return (any(_glob_match(relative, p) for p in patterns if not p.startswith("!"))
+            and not any(_glob_match(relative, p[1:]) for p in patterns if p.startswith("!")))
+
+
+def _discover_manifests(root: Path, patterns: list[str], discovered: set[Path], errors: list[str],
+                        max_directories: int, max_manifests: int) -> None:
+    from deploom_mcp.goal_contract import GoalContractError
+    from deploom_mcp.workspace_input_io import bound_directory
+
+    visited: set[Path] = set()
+    directory_limit = str(root) + "#workspace-directory-limit"
+    manifest_limit = str(root) + "#workspace-manifest-limit"
+
+    def visit(folder: Path, *, required: bool) -> bool:
+        if folder in visited:
+            return True
+        if len(visited) >= max_directories:
+            if directory_limit not in errors:
+                errors.append(directory_limit)
+            return False
+        if not _workspace_safe(folder, directory=True, errors=errors, required=required):
+            return False
+        visited.add(folder)
+        return True
+
+    def add_manifest(folder: Path, *, required: bool) -> None:
+        member = folder / "package.json"
+        if member in discovered:
+            return
+        if not _workspace_safe(member, directory=False, errors=errors, required=required):
+            return
+        if len(discovered) >= max_manifests:
+            if manifest_limit not in errors:
+                errors.append(manifest_limit)
+            return
+        discovered.add(member)
+
+    if not visit(root, required=True):
+        return
+
+    # Literal members need no walk across unrelated source or artifact trees.
+    literal = [p for p in patterns if not p.startswith("!") and not any(c in p for c in "*?[")]
+    for pattern in sorted(set(literal)):
+        if not _workspace_member(pattern, patterns):
+            continue
+        folder = root
+        for part in pattern.split("/"):
+            folder /= part
+            if not visit(folder, required=True):
+                break
+        else:
+            add_manifest(folder, required=True)
+
+    # Carry only the glob suffixes that can match below the current directory.
+    globs = [tuple(p.split("/")) for p in patterns if not p.startswith("!") and p not in literal]
+    if not globs:
+        return
+    pending = [(root, set(globs))]
+    scanned_entries = 0
+    while pending and directory_limit not in errors and manifest_limit not in errors:
+        folder, suffixes = pending.pop()
+        expanded = set(suffixes)
+        for suffix in suffixes:
+            while suffix and suffix[0] == "**":
+                suffix = suffix[1:]
+                expanded.add(suffix)
+        matches = () in expanded and _workspace_member(folder.relative_to(root).as_posix(), patterns)
+        active = {suffix for suffix in expanded if suffix}
+        if not (active or matches) or not visit(folder, required=False):
+            continue
+        if matches:
+            add_manifest(folder, required=False)
+        if not active:
+            continue
+        if any(any(c in suffix[0] for c in "*?[") for suffix in active):
+            if scanned_entries >= 32768:
+                error = str(root) + "#workspace-directory-entry-limit"
+                if error not in errors:
+                    errors.append(error)
+                continue
+            try:
+                with (bound_directory(Path(folder.anchor), folder) as scan,
+                      os.scandir(scan.path if os.name == "nt" else scan.fd) as children):
+                    names = []
+                    for child in children:
+                        scanned_entries += 1
+                        if scanned_entries > 32768:
+                            errors.append(str(root) + "#workspace-directory-entry-limit")
+                            break
+                        if child.name.lower() in _WORKSPACE_PRUNED:
+                            continue
+                        if any(fnmatch.fnmatchcase(child.name, suffix[0]) for suffix in active):
+                            info = child.stat(follow_symlinks=False)
+                            if (stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+                                    or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                                names.append(child.name)
+            except (OSError, GoalContractError):
+                errors.append(str(folder))
+                continue
+        else:
+            names = list({suffix[0] for suffix in active})
+        for name in sorted(names, reverse=True):
+            remaining = {suffix if suffix[0] == "**" else suffix[1:] for suffix in active
+                         if fnmatch.fnmatchcase(name, suffix[0])}
+            pending.append((folder / name, remaining))
+
+
+def workspace_coverage(project: Path, *, max_directories: int = 2048, max_manifests: int = 256,
+                       target_packages: Iterable[str] = ()) -> Dict[str, Any]:
     """Bounded discovery, explicitly NOT a joint assignment or a peer proof."""
-    project = project.resolve()
+    project = Path(os.path.abspath(project))
     root = project
     errors: list[str] = []
-    if not (project / "package.json").is_file():
-        errors.append(str(project / "package.json"))
-    patterns = _patterns(root, errors)
-    if not patterns:
+    safe_project = all(_workspace_safe(folder, directory=True, errors=errors)
+                       for folder in (*reversed(project.parents), project))
+    manifest = project / "package.json"
+    if safe_project:
+        _workspace_safe(manifest, directory=False, errors=errors)
+    patterns = _patterns(root, errors) if safe_project else []
+    if safe_project and not patterns:
         for parent in project.parents:
             candidate = _patterns(parent, errors)
             relative = project.relative_to(parent).as_posix()
-            if candidate and any(_glob_match(relative, p) for p in candidate if not p.startswith("!")):
+            if candidate and _workspace_member(relative, candidate):
                 root, patterns = parent, candidate
                 break
-    manifest = project / "package.json"
-    discovered = {str(manifest)}
-    complete = not errors and not any("{" in p or "}" in p for p in patterns)
+    discovered = {manifest}
     if patterns:
-        discovered.add(str(root / "package.json"))
-        visited = 0
-
-        def discovery_error(error: OSError) -> None:
-            nonlocal complete
-            complete = False
-            errors.append(str(error.filename or root))
-
-        for directory, dirs, files in os.walk(root, followlinks=False, onerror=discovery_error):
-            eligible = [d for d in dirs if d not in {"node_modules", ".git", ".venv"}]
-            if any((Path(directory) / d).is_symlink() for d in eligible):
-                complete = False
-            dirs[:] = sorted(d for d in eligible if not (Path(directory) / d).is_symlink())
-            visited += 1
-            if visited > max_directories:
-                complete = False
-                break
-            rel = Path(directory).relative_to(root).as_posix()
-            included = any(_glob_match(rel, p) for p in patterns if not p.startswith("!"))
-            excluded = any(_glob_match(rel, p[1:]) for p in patterns if p.startswith("!"))
-            if "package.json" in files and included and not excluded:
-                discovered.add(str(Path(directory) / "package.json"))
-                if len(discovered) >= max_manifests:
-                    complete = False
-                    break
+        root_manifest = root / "package.json"
+        if root_manifest not in discovered and len(discovered) >= max_manifests:
+            errors.append(str(root) + "#workspace-manifest-limit")
+        else:
+            discovered.add(root_manifest)
+            _discover_manifests(root, patterns, discovered, errors, max_directories, max_manifests)
     evaluated = [str(manifest)]
-    missing = sorted(discovered - set(evaluated))
+    from deploom_mcp.workspace_inventory import safe_spec
+
+    targets = sorted(set(target_packages))
+    declarations = []
+    if targets and safe_project:
+        for path in sorted(discovered, key=str):
+            member = str(path)
+            data = _workspace_json(path, errors)
+            owner = path.parent.relative_to(root).as_posix()
+            for section in _DECLARATION_SECTIONS:
+                values = data.get(section, {})
+                if not isinstance(values, dict):
+                    errors.append(member + "#" + section)
+                    continue
+                for package in targets:
+                    if package not in values:
+                        continue
+                    if not isinstance(values[package], str):
+                        errors.append(member + "#" + section)
+                        continue
+                    spec = values[package]
+                    if not safe_spec(spec.removeprefix("workspace:")):
+                        errors.append(member + "#" + section + ":unsupported-spec")
+                        spec = "[redacted]"
+                    declarations.append({"package": package, "owner": owner, "section": section,
+                                         "spec": spec, "evaluated": member in evaluated})
+    complete = not errors
+    missing = sorted(str(path) for path in discovered if str(path) not in evaluated)
     reconciliation = bool(patterns or missing or not complete)
     return {
         "mode": "SINGLE_MANIFEST_PLANNING", "workspaceRoot": str(root),
-        "discoveredManifests": sorted(discovered), "evaluatedManifests": evaluated,
+        "discoveredManifests": sorted(map(str, discovered)), "evaluatedManifests": evaluated,
         "unevaluatedManifests": missing, "discoveryComplete": complete,
         "discoveryErrors": errors,
+        **({"targetDeclarations": declarations} if targets else {}),
         "workspaceGraphCoverage": "PARTIAL" if reconciliation else "SINGLE_PROJECT",
         "jointAssignment": "NOT_COMPUTED", "reconciliationRequired": reconciliation,
         "nextAction": "RECONCILE_WORKSPACE_PLANS" if reconciliation else "VERIFY_SCOPED_PLAN",
@@ -326,8 +487,27 @@ def _evidence_kind(message: str, status: str = "") -> tuple[str, str, str]:
     return "PLANNER_NOTE", "REVIEW", "READ_PLANNER_EVIDENCE"
 
 
+def malware_evidence(blueprint: Mapping[str, Any]) -> list[Dict[str, Any]]:
+    result = []
+    for index, row in enumerate(blueprint.get("dependencies") or []):
+        evidence = row.get("evidence") or {}
+        current = evidence.get("currentSecurityEvidence")
+        for role, raw in (("current", current.get("malwareIds") if isinstance(current, dict) else None),
+                          ("target", evidence.get("targetMalwareIds"))):
+            if ids := malware_ids(raw):
+                if role == "current" and current.get("reason") == "LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED":
+                    role_label = "public version (locked artifact identity unconfirmed)"
+                else:
+                    role_label = role
+                result.append({"code": "MALICIOUS_PACKAGE", "severity": "BLOCKER", "package": row.get("package"),
+                               "message": f"{role_label} {row.get(role)}: {', '.join(ids)}. Do not install or run scripts.",
+                               "nextAction": "STOP_BEFORE_INSTALL", "lifecycle": "CURRENT_ROW",
+                               "evidenceRef": f"#/dependencies/{index}/evidence"})
+    return result
+
+
 def decision_evidence(blueprint: Mapping[str, Any]) -> list[Dict[str, Any]]:
-    result: list[Dict[str, Any]] = target_decision_evidence(target_assessment(blueprint))
+    result: list[Dict[str, Any]] = malware_evidence(blueprint) + target_decision_evidence(target_assessment(blueprint))
     for index, row in enumerate(blueprint.get("dependencies") or []):
         evidence = row.get("evidence") or {}
         status = row.get("status", "UNKNOWN")
@@ -401,10 +581,11 @@ def enrich_decisions(blueprint: Dict[str, Any], *, candidate_cap: int = 3,
         # offending package. Keep that attribution when requiring row review.
         items.extend(item for item in evidence if item.get("scope") == "aggregate"
                      or (item.get("scope") == "project" and item.get("project") == row.get("project")))
-        items.sort(key=lambda item: (0 if item["severity"] == "BLOCKER" else 1 if item["severity"] == "REVIEW" else 2,
+        items.sort(key=lambda item: (item["code"] != "MALICIOUS_PACKAGE",
+                                     0 if item["severity"] == "BLOCKER" else 1 if item["severity"] == "REVIEW" else 2,
                                     str(item.get("evidenceRef") or ""), item["code"]))
         row["decisionReasons"] = items
-        if row.get("status") == "EXCLUDED":
+        if row.get("status") == "EXCLUDED" and not any(item["code"] == "MALICIOUS_PACKAGE" for item in items):
             # The user's scope decision is already resolved. Related peer or
             # unknown evidence still constrains the rest of the plan and stays
             # in decisionReasons/global evidence; it does not reopen this row.
@@ -428,6 +609,8 @@ def enrich_decisions(blueprint: Dict[str, Any], *, candidate_cap: int = 3,
     coverage_identity = {k: coverage.get(k) for k in ("mode", "workspaceGraphCoverage", "jointAssignment", "discoveryComplete", "reconciliationRequired")}
     for field in ("discoveredManifests", "evaluatedManifests", "unevaluatedManifests"):
         coverage_identity[field] = sorted(logical_path(x) for x in coverage.get(field) or [])
+    if "targetDeclarations" in coverage:
+        coverage_identity["targetDeclarations"] = sorted(coverage["targetDeclarations"], key=lambda d: json.dumps(d, sort_keys=True))
     dynamic_paths = {str(v): f"<artifact:{k}>" for k, v in (blueprint.get("artifacts") or {}).items() if v}
     if project_path:
         dynamic_paths[str(project_path)] = "<project>"

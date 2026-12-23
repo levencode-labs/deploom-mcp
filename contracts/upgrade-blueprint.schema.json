@@ -463,6 +463,7 @@
                   "null"
                 ]
               },
+              "targetMalwareIds": { "$ref": "#/definitions/malwareIds" },
               "currentSecurityEvidence": {
                 "type": "object",
                 "description": "Evidence for the current version of this declaration. A findingCount of zero requires an assessed source.",
@@ -475,6 +476,7 @@
                   },
                   "source": {
                     "enum": [
+                      "ONLINE_OSV",
                       "OFFLINE_OSV_NPM",
                       "REGISTRY_BULK_ADVISORY",
                       "OFFLINE_OSV_NPM_AND_REGISTRY"
@@ -491,6 +493,7 @@
                   "reason": {
                     "type": "string"
                   },
+                  "malwareIds": { "$ref": "#/definitions/malwareIds" },
                   "osvReason": {
                     "type": "string"
                   },
@@ -721,6 +724,20 @@
         },
         "discoveryComplete": {
           "type": "boolean"
+        },
+        "targetDeclarations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["package", "owner", "section", "spec", "evaluated"],
+            "properties": {
+              "package": { "type": "string" },
+              "owner": { "type": "string" },
+              "section": { "type": "string" },
+              "spec": { "type": "string" },
+              "evaluated": { "type": "boolean" }
+            }
+          }
         },
         "discoveredManifests": {
           "type": "array",
@@ -1121,6 +1138,10 @@
           }
         }
       ]
+    },
+    "malwareIds": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^MAL-[0-9]{4}-[0-9]{1,12}$" }
     },
     "decisionEvidence": {
       "type": "object",

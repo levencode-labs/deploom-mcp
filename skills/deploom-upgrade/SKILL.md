@@ -5,7 +5,7 @@ description: Plan and execute JavaScript and TypeScript dependency upgrades with
 
 # deploom-upgrade
 
-**Contract version: 2.0.34.** Canonical file hashes are in `contract.json`.
+**Contract version: 2.0.35.** Canonical file hashes are in `contract.json`.
 
 Use `get_upgrade_plan` for health/policy planning evidence. For an explicitly
 agreed functional-maintenance or finite coupled goal, use `get_goal_plan` and
@@ -228,6 +228,20 @@ When the vulnerable copy is transitive, do not pin an unchanged direct
 dependency as the remediation. For npm workspaces follow the scoped override
 workflow in `references/npm-workspaces.md`. Keep a range-crossing candidate
 separate from compatibility evidence.
+
+## Before editing or installing
+
+- For a scoped flat plan, report evaluated/declared counts from
+  `workspaceCoverage.targetDeclarations`. Read the full artifact if clipped.
+  An evaluated owner means its manifest was planned, not that peers were solved.
+  If discovery is incomplete, report a lower bound. Before applying changes,
+  reconcile every owner, peer range and actual provider against the lockfile,
+  even for `DRAFT_READY`. Never infer zero owners from missing evidence.
+- `MALICIOUS_PACKAGE` or `STOP_BEFORE_INSTALL` blocks installation and lifecycle
+  scripts. Report the exact pair and MAL ID even when severity is unknown.
+  Investigate without running package code, remove or replace the affected
+  version within authority, then recheck the full resolved graph before install.
+  A direct plan alone cannot clear transitive findings.
 
 ## Recovery rules
 

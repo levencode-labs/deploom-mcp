@@ -50,7 +50,7 @@ from deploom_mcp.decisions import (
 )
 from deploom_mcp.distribution import resolve_core_dir, blueprint_schema_path
 from deploom_mcp.target_assessment import TARGET_PROJECTION_FIELDS, projected_health
-from deploom_mcp.security_projection import current_security_coverage, project_current_security
+from deploom_mcp.security_projection import current_security_coverage, malware_ids, project_current_security
 from deploom_mcp.registry_projection import (
     project_no_target_code, project_registry_candidate, reconcile_registry_aggregate,
 )
@@ -293,6 +293,8 @@ def transcode_upgrade_blueprint(
                 "scanState": row.get("scanState"),
             },
         })
+        if row.get("target") and (ids := malware_ids(row.get("targetMalwareIds"))):
+            dependencies[-1]["evidence"]["targetMalwareIds"] = ids
         current_security = project_current_security(row.get("currentSecurityEvidence"))
         if current_security is not None:
             dependencies[-1]["evidence"]["currentSecurityEvidence"] = current_security
@@ -1154,7 +1156,11 @@ def _complete_blueprint(
         if file_components:
             components = file_components
     blueprint["solverComponents"] = components
-    blueprint["workspaceCoverage"] = workspace_coverage(prep.purl)
+    contract = blueprint["policy"]["decisionContract"]
+    targets = set(contract.get("mutablePackages") or ()) | set(contract.get("exactTargets", {}))
+    targets.update(name for name, action in ((blueprint["policy"].get("intent") or {}).get("policies") or {}).items()
+                   if action == "required")
+    blueprint["workspaceCoverage"] = workspace_coverage(prep.purl, target_packages=targets)
     blueprint["runtimeProvenance"] = runtime_provenance(prep.generator)
     reported_options = manifest.get("planningOptions") or {}
     effective_cap = reported_options.get("draftMaxCandidates")

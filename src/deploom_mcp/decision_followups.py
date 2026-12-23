@@ -199,6 +199,7 @@ def evaluate_assignment(*, blueprint_path: str, assignment: dict[str, str],
         policy = bp.get("policy") or {}
         contract = policy.get("decisionContract") or {}
         from deploom_mcp.decisions import normalize_decision_contract
+        from deploom_mcp.security_projection import malware_ids
         try:
             contract = normalize_decision_contract(contract)
         except ValueError as exc:
@@ -207,6 +208,7 @@ def evaluate_assignment(*, blueprint_path: str, assignment: dict[str, str],
         mutable = contract.get("mutablePackages")
         approved = contract.get("approvedVersionLines") or {}
         checks = []
+        malware = []
         selected = []
         changes = 0
         replan = False
@@ -229,6 +231,20 @@ def evaluate_assignment(*, blueprint_path: str, assignment: dict[str, str],
             selected.append({"declarationId": identity, "package": name,
                              "current": current, "publishedTarget": baseline,
                              "candidate": selected_version})
+            evidence = row.get("evidence") or {}
+            ids = set()
+            current_evidence = evidence.get("currentSecurityEvidence") or {}
+            if selected_version == current:
+                ids.update(malware_ids(current_evidence.get("malwareIds")))
+            if selected_version == row.get("target"):
+                ids.update(malware_ids(evidence.get("targetMalwareIds")))
+            if ids:
+                malware.append({"code": "MALICIOUS_PACKAGE", "severity": "BLOCKER", "package": name,
+                                "declarationId": identity, "version": selected_version, "malwareIds": sorted(ids),
+                                "nextAction": "STOP_BEFORE_INSTALL"})
+                if selected_version == current and current_evidence.get("reason") == "LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED":
+                    malware[-1]["reason"] = "LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED"
+                hard = True
             # Inspect contractual hard boundaries even when the candidate
             # matches a published target: an inconsistent source plan should
             # not be blindly accepted as authorized.
@@ -271,7 +287,11 @@ def evaluate_assignment(*, blueprint_path: str, assignment: dict[str, str],
                            "note": "A selected-manifest plan is not a jointly solved workspace."})
         if (bp.get("status") or {}).get("draftStatus") != "DRAFT_READY":
             checks.append({"code": "PARTIAL_BLUEPRINT", "severity": "REVIEW"})
+        checks = malware + checks
         evidence = bp.get("decisionEvidence") or []
+        if changes or malware:
+            # Matches are checked against the selected pair above.
+            evidence = [item for item in evidence if item.get("code") != "MALICIOUS_PACKAGE"]
         if changes == 0:
             for item in evidence:
                 if item.get("severity") == "BLOCKER":
@@ -307,7 +327,8 @@ def evaluate_assignment(*, blueprint_path: str, assignment: dict[str, str],
             "selectionClipped": len(selected) > 150,
             "checks": checks[:150], "totalChecks": len(checks),
             "checksClipped": len(checks) > 150,
-            "nextAction": ("REGENERATE_BLUEPRINT" if freshness["status"] == "STALE" else
+            "nextAction": ("STOP_BEFORE_INSTALL" if malware else
+                           "REGENERATE_BLUEPRINT" if freshness["status"] == "STALE" else
                            "RESOLVE_KNOWN_CONSTRAINTS" if hard else
                            "REQUEST_REPLAN" if replan else
                            "VERIFY_ALTERNATIVE_PEERS_SECURITY_POLICY_AND_RUNTIME" if changes else
@@ -337,7 +358,7 @@ def explain_conflict(*, blueprint_path: str, package: str | None = None,
                         or (x.get("scope") == "project" and any(
                             row.get("project") == x.get("project")
                             for row in rows if row.get("package") == package)))]
-        reasons.sort(key=lambda x: (0 if x.get("severity") == "BLOCKER" else 1,
+        reasons.sort(key=lambda x: (x.get("code") != "MALICIOUS_PACKAGE", 0 if x.get("severity") == "BLOCKER" else 1,
                                     str(x.get("evidenceRef") or "")))
         selected_rows = [x for x in rows if package is None or x.get("package") == package]
         packages = sorted({x.get("package") for x in selected_rows if isinstance(x.get("package"), str)})
@@ -375,7 +396,8 @@ def explain_conflict(*, blueprint_path: str, package: str | None = None,
                 for r in selected_rows[:50]
             ],
             "workspaceReconciliationRequired": bool((bp.get("workspaceCoverage") or {}).get("reconciliationRequired")),
-            "nextAction": ("REGENERATE_BLUEPRINT" if freshness["status"] == "STALE" else
+            "nextAction": ("STOP_BEFORE_INSTALL" if reasons and reasons[0]["code"] == "MALICIOUS_PACKAGE" else
+                           "REGENERATE_BLUEPRINT" if freshness["status"] == "STALE" else
                            "FOLLOW_TYPED_EVIDENCE_NEXT_ACTIONS" if reasons else
                            "INSPECT_FULL_BLUEPRINT_AND_VERIFY_EXTERNAL_CONSTRAINTS"),
             "limitations": "Explanations come from published evidence; no new Z3 solve, registry query, npm install or runtime check.",

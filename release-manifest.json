@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "bbfc53fc9ae76486c574d8a4d359cb31777be285e4fadb30696ce1fd410088f8",
+    "contentSha256": "97a068ee16db24ef1c253420e33f7856fcff38b3bfe5f22e4d4f3f238770a3c0",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -38,7 +38,7 @@
       "cohort_conflict_regions.py": "42d5ce8f2b747f3597040156fd34e7eee462abbe0cce84fc93d14efacb44ad97",
       "cohort_size_policy.py": "061791d2c3ae73d3c9958a445985d90083244188cbd7bc72ada81cbcff2ff933",
       "cohort_telemetry_report.py": "55cf93e08076293d151c77701c0ade3d8ee065ec928aefb45b66fbc0c51a9513",
-      "constraint_cache.py": "0370b22dbcb3e1e1b16321935a4e4059b34065ff2d9b01577a476951fb0ab09e",
+      "constraint_cache.py": "d46317f60f1dc164f494d91a521914e13c6c4d0e8fd70a1c65614c4c5edf0533",
       "constraint_verify.py": "66f078011c99dd14acb368d60ec149182092be1f9adeedaa0b5c0992945d454d",
       "cross_process_io.py": "d6edd32c58ac58a69e279ebae1a1cba00139fcdfd61a642433fb201a84645ffd",
       "delivery_audit_recovery.py": "bf5d9f9590ebda2a0ff4325ac256ec6442dc8e1da7cb8d00d0194831d17dd347",
@@ -49,7 +49,7 @@
       "dependency_audit_branch.py": "c556a4ce33f105eb10763e0d874e4f2a03043bb94744ab68336a063a5d779f15",
       "dependency_compatibility_evidence.py": "6233e7d8bedca194fd030fa883aac57d9c3d51e79a342cec21420b04f757d192",
       "dependency_interaction.py": "af9f4e3b2458f2d58e557b3e241aaf4bab4596c6fbf59a0b355d46bb7215196c",
-      "dependency_live_roadmap_generator.py": "76c9e0c778f9aca43f39b459c6eebf7381f729d56ebac768fc8f8cadd07d3274",
+      "dependency_live_roadmap_generator.py": "9f052b7645265cc44eedeb4be0a3c5e9150059356aaf7a0993b414a59c5b6ead",
       "dependency_live_roadmap_worker.py": "1b76e6403c2964a45fd0fbca46031a0baa40bb5c3e4c6afdc943940973359aac",
       "dependency_release_branch.py": "072cec1182cf8d801fb9c727cd1266f0711f5eff49cb8799a304647ff17c87fe",
       "deploom_failure.py": "0f3d75cb02e3440379b736ab709cd916634a60e9f14d03b4be3cd14c162e8687",
@@ -169,16 +169,16 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "d9f6e149994c9587fe4c375d9e801008bf93e69d",
+    "revision": "12abd21424fe7b7ea93b3742a82c01c479dc583d",
     "version": "0.1.23"
   },
   "mcpVersion": "0.2.38",
-  "schemaSha256": "8f34bcc5005ee39c3d43131643216d6ce0ad5cdb1bc9f2447bcd55537481ae43",
+  "schemaSha256": "86ea293498c42a79662127c95133e08d63728704a82c34d780f6515c6f876712",
   "schemaVersion": 1,
   "skill": {
-    "bundleSha256": "8d83db8e60c7cb84f4d9a9be4d57054d6383886cfb3aa886fc9eb457435c405c",
-    "contractVersion": "2.0.34"
+    "bundleSha256": "e0c5de3fcc6374145b8b158a7ca7bf102eee6c06a96a5df2eeb7c44c910db5f6",
+    "contractVersion": "2.0.35"
   },
-  "skillManifestSha256": "37d24dc808f8be55f177226f793f1039d35b10009feab23aa1b07719d28e39b8",
+  "skillManifestSha256": "58978c2285eade98c5dee26f2ebc64e5ebc089cd3871c2fe898d5b1f1710cad2",
   "workspaceSchemaSha256": "055cb0565a2b31e503d269a1ddf8bf0af50aba54f512b6f8cfbeb6b7287b21b8"
 }
