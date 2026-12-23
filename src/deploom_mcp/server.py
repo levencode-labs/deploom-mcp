@@ -514,11 +514,12 @@ def _exact_target_policy_summary(
         ("Exact target(s) are PROPOSED in the published plan; "
          if complete_match else
          "Requested exact target(s) are not all PROPOSED in a complete plan; ")
-        + f"final {policy.get('targetLevel') or 'unknown'} health policy: "
+        + f"projected {policy.get('targetLevel') or 'unknown'} health policy for direct declarations: "
         + f"{goal if goal in ('feasible', 'blocked', 'unknown') else 'unknown'}; "
         + f"lag-OK {show(actual)}/{show(scope)}, required {show(required)}, "
         + f"shortfall {show(shortfall)}. "
-        + "PLANNING_ONLY / NOT_VERIFIED; peer/runtime compatibility is not proven. "
+        + "PLANNING_ONLY / NOT_VERIFIED. Audit the final lockfile including transitive dependencies. "
+        + "Peer/runtime compatibility is not proven. "
         + "Per-package lag thresholds are unavailable from the published Blueprint."
     )
     return {
@@ -633,6 +634,9 @@ def _compact_payload(
     target_clipped = len(visible_projects) != len(target_projects)
     compact_assessment = {
         **assessment,
+        # Keep the boundary next to the verdict even when all detail rows are clipped.
+        "dependencyScope": "DIRECT_DECLARATIONS",
+        "wholeTreeAudit": "NOT_PERFORMED",
         "aggregate": {key: detail(value) for key, value in assessment["aggregate"].items()},
         "projects": {name: {key: detail(value) for key, value in health.items()}
                      for name, health in visible_projects.items()},
@@ -1047,7 +1051,9 @@ def get_upgrade_plan(
         "not exact. For exact stable assignments use objective=explicit-version-targets "
         "with exact_targets; summary.exactTargetPolicy separates feasibility from "
         "final health, shortfall and original blockers; per-row lag proof may be "
-        "unavailable. Inspect decisionCompleteness, decisionEvidence and workspaceCoverage; "
+        "unavailable. Flat postPlanGoal covers direct declarations. Audit the final lockfile "
+        "including transitives before claiming policy success. "
+        "Inspect decisionCompleteness, decisionEvidence and workspaceCoverage; "
         "read artifacts for missing critical evidence. STOP_BEFORE_INSTALL blocks package "
         "installation and scripts. Reconcile all workspace owners before applying. Unknown security/runtime stays "
         "NOT_VERIFIED. draft_max_candidates bounds search. Omit deadline_seconds to use the host's default "

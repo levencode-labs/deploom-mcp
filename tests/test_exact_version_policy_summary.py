@@ -114,6 +114,8 @@ class PolicyAwareExactSummaryTests(unittest.TestCase):
         self.assertEqual(summary["totalBlockers"], 0)
         self.assertEqual(summary["blockers"], [])
         self.assertIn("NOT_VERIFIED", summary["readout"])
+        self.assertIn("direct declarations", summary["readout"])
+        self.assertIn("transitive dependencies", summary["readout"])
         self.assertFalse(any("VERIFIED" == v for v in summary.values()))
 
     def test_legacy_and_v1_no_new_summary_or_status_change(self):

@@ -152,6 +152,8 @@ The source checkout includes Skill **2.0.35**. The published wheel above still u
 
 `MALICIOUS_PACKAGE` takes precedence even with unknown severity. Follow `STOP_BEFORE_INSTALL`, verify the package identity and inspect its dependency path without running scripts. Remove or replace the affected version within the agreed scope and recheck the resolved tree.
 
+In a compact flat plan, `targetAssessment.dependencyScope=DIRECT_DECLARATIONS` and `wholeTreeAudit=NOT_PERFORMED` describe the projection. Transitive packages can still have findings when `postPlanGoal=feasible`. Before reporting Yellow or Green, audit the final lockfile and check freshness against the requested policy. Distinguish locked versions from manifest minimums for ranges.
+
 ## 5. Authorize an upgrade separately
 
 After reviewing the plan, give an explicit scope and authorization. Example:

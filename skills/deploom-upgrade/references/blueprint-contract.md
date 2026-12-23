@@ -79,6 +79,15 @@ missing, or a contradiction cannot be resolved. `projectionComplete` does not
 prove planning or evidence completeness. Conversely, a complete compact
 response can be sufficient; do not open every artifact mechanically.
 
+For flat plans, compact `targetAssessment.dependencyScope=DIRECT_DECLARATIONS`
+and `wholeTreeAudit=NOT_PERFORMED` apply even with `postPlanGoal=feasible` and
+`evidenceComplete=true`. These fields describe this projection only. Older
+responses and the full blueprint can omit the labels. Before reporting a
+Yellow or Green result, audit the final lockfile including transitive packages
+and check freshness under the requested policy. Report resolved versions and
+manifest minimums separately when they differ. If whole-tree evidence is
+missing, leave policy attainment NOT_VERIFIED. Preserve any measured failures.
+
 For the V2 exact objective, always distinguish **exact target matches plan**
 from **final health-policy attainment**. A `PROPOSED` `chalk@5.3.0` may carry
 `TARGET_POLICY_BLOCKED` because Core's chosen final versions do not reach the
