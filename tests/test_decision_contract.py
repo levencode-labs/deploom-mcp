@@ -53,6 +53,68 @@ def blueprint(*, conflict=False, capped=False, migration=False):
 
 
 class DecisionEvidenceTests(unittest.TestCase):
+    def test_malware_stops_before_install_even_with_stale_or_clipped_evidence(self):
+        bp = blueprint(conflict=True)
+        row = bp["dependencies"][0]
+        current_id, target_id = (f"MAL-{year}-{n}" for year, n in [(2025, 21003), (2026, 2)])
+        row["evidence"]["currentSecurityEvidence"] = {
+            "status": "UNKNOWN", "reason": "MISSING_SEVERITY", "malwareIds": [current_id]}
+        row["evidence"]["targetMalwareIds"] = [target_id]
+        row["status"] = "EXCLUDED"
+        enrich_decisions(bp)
+        self.assertIsNone(_validate_blueprint_schema(bp))
+        self.assertEqual(row["nextAction"], "STOP_BEFORE_INSTALL")
+        bp["decisionEvidence"] = []
+        row["evidence"]["targetMalwareIds"].extend([target_id, target_id + "\nsecret", None, {}])
+        result = compact_blueprint(bp, max_inline_evidence=1)
+        self.assertEqual(result["decisionCompleteness"]["nextAction"], "STOP_BEFORE_INSTALL")
+        self.assertFalse(result["decisionCompleteness"]["evidenceComplete"])
+        self.assertIn(current_id, result["decisionEvidence"][0]["message"])
+        self.assertEqual(result["dependencies"][0]["evidence"]["targetMalwareIds"], [target_id])
+        self.assertNotIn("secret", json.dumps(result))
+        result = compact_blueprint(bp, max_inline_rows=0, max_inline_evidence=0)
+        self.assertEqual(result["decisionCompleteness"]["nextAction"], "STOP_BEFORE_INSTALL")
+        self.assertTrue(result["decisionCompleteness"]["requiresArtifactRead"])
+
+    def test_sibling_url_is_not_exported_in_workspace_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / "package.json").write_text(json.dumps({"workspaces": ["ui"]}))
+            (root / "ui").mkdir()
+            (root / "ui/package.json").write_text(json.dumps({
+                "peerDependencies": {"ui-runtime": "https://marker@example.invalid/runtime.tgz"}}))
+            bp = blueprint()
+            bp["workspaceCoverage"] = workspace_coverage(root, target_packages=["ui-runtime"])
+            enrich_decisions(bp)
+            self.assertNotIn("marker@", json.dumps(bp))
+            compact = compact_blueprint(bp)
+            self.assertNotIn("marker@", json.dumps(compact))
+            coverage = compact["workspaceCoverage"]
+            self.assertFalse(coverage["discoveryComplete"])
+            self.assertEqual(coverage["targetDeclarations"][0]["spec"], "[redacted]")
+            self.assertEqual(coverage["targetDeclarationCount"], 1)
+
+    def test_workspace_declarations_count_before_clipping_and_bind_identity(self):
+        bp = blueprint()
+        bp["summary"].update(metadataKnown=1, metadataTotal=1, securityKnown=1, securityTotal=1)
+        declarations = [{"owner": owner, "package": "ui-runtime", "section": "peerDependencies",
+                         "spec": "^1", "evaluated": owner == "app"} for owner in ("app", "ui")]
+        bp["workspaceCoverage"].update(reconciliationRequired=True, workspaceGraphCoverage="PARTIAL",
+                                       targetDeclarations=declarations)
+        enrich_decisions(bp)
+        self.assertIsNone(_validate_blueprint_schema(bp))
+        before = dict(bp["identities"])
+        result = compact_blueprint(bp, max_inline_evidence=1)
+        self.assertIn("workspaceCoverage", result["truncation"]["limitsHit"])
+        coverage = result["workspaceCoverage"]
+        self.assertEqual((coverage["evaluatedTargetDeclarationCount"], coverage["targetDeclarationCount"]), (1, 2))
+        self.assertEqual(coverage["targetDeclarations"], declarations[:1])
+        self.assertFalse(result["decisionCompleteness"]["evidenceComplete"])
+        self.assertEqual(compact_blueprint(bp)["decisionCompleteness"]["nextAction"], "RECONCILE_WORKSPACE_PLANS")
+        declarations[1]["spec"] = "^2"
+        enrich_decisions(bp)
+        self.assertNotEqual(before, bp["identities"])
+
     def test_peer_blocker_visible_even_without_row_truncation(self):
         result = compact_blueprint(blueprint(conflict=True))
         self.assertFalse(result["truncation"]["truncated"])

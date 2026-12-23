@@ -63,10 +63,10 @@ from deploom_mcp.blueprint import (
     resolve_output_outside, temporary_output_roots,
 )
 from deploom_mcp.decisions import (
-    MAX_DRAFT_CANDIDATES, OBJECTIVES, decision_evidence, normalize_decision_contract,
+    MAX_DRAFT_CANDIDATES, OBJECTIVES, decision_evidence, malware_evidence, normalize_decision_contract,
 )
 from deploom_mcp.target_assessment import target_assessment, target_decision_evidence
-from deploom_mcp.security_projection import current_security_coverage, project_current_security
+from deploom_mcp.security_projection import current_security_coverage, malware_ids, project_current_security
 from deploom_mcp.proxy_settings import ProxySettingError, resolve_system_proxy
 from deploom_mcp.decision_followups import evaluate_assignment, explain_conflict
 from deploom_mcp.registry_projection import (
@@ -585,9 +585,16 @@ def _compact_payload(
     all_evidence = [item for item in all_evidence
                     if not str(item.get("code") or "").startswith("TARGET_")]
     all_evidence.extend(target_evidence)
+    malware = malware_evidence(blueprint)
+    all_evidence = malware + [e for e in all_evidence if e.get("code") != "MALICIOUS_PACKAGE"]
     all_rows = []
     for original in blueprint.get("dependencies") or []:
         row = dict(original)
+        if "targetMalwareIds" in (row.get("evidence") or {}):
+            evidence = dict(row["evidence"])
+            if ids := malware_ids(evidence.pop("targetMalwareIds")):
+                evidence["targetMalwareIds"] = ids
+            row["evidence"] = evidence
         if "currentSecurityEvidence" in (row.get("evidence") or {}):
             evidence = dict(row["evidence"])
             current = project_current_security(evidence.pop("currentSecurityEvidence"))
@@ -607,7 +614,7 @@ def _compact_payload(
             row.get("needsReview") for row in all_rows if row.get("package") in names))
     critical_evidence = sorted(
         [e for e in all_evidence if e.get("severity") != "INFO"],
-        key=lambda e: (0 if e.get("severity") == "BLOCKER" else 1,
+        key=lambda e: (e.get("code") != "MALICIOUS_PACKAGE", 0 if e.get("severity") == "BLOCKER" else 1,
                        str(e.get("package") or ""), str(e.get("evidenceRef") or ""), str(e.get("code") or "")),
     )
     details_clipped = bool((blueprint.get("registryDiagnostics") or {}).get("projectionTruncated"))
@@ -676,7 +683,13 @@ def _compact_payload(
         "nextAction": "INSPECT_WORKSPACE_COVERAGE",
     })
     coverage_clipped = False
-    for field in ("discoveredManifests", "evaluatedManifests", "unevaluatedManifests"):
+    declarations = coverage.get("targetDeclarations")
+    if isinstance(declarations, list):
+        coverage["targetDeclarationCount"] = len(declarations)
+        coverage["evaluatedTargetDeclarationCount"] = sum(d["evaluated"] is True for d in declarations)
+        coverage["targetDeclarations"] = [{k: detail(v) for k, v in d.items()} for d in declarations[:max_inline_evidence]]
+        coverage_clipped = len(declarations) > max_inline_evidence
+    for field in ("discoveredManifests", "evaluatedManifests", "unevaluatedManifests", "discoveryErrors"):
         items = coverage.get(field)
         if isinstance(items, list):
             coverage[field + "Count"] = len(items)
@@ -690,10 +703,12 @@ def _compact_payload(
     evidence_complete = (coverage_known and summary["metadataKnown"] == summary["metadataTotal"]
                          and summary["securityKnown"] == summary["securityTotal"]
                          and not summary.get("insufficientData") and not is_partial and not unresolved
+                         and not coverage.get("reconciliationRequired") and not malware
                          and assessment["evidenceComplete"])
     projection_complete = (len(rows) == total_rows and len(visible_evidence) == len(critical_evidence)
                            and not details_clipped and not coverage_clipped and not target_clipped)
-    next_action = ("READ_FULL_DECISION_EVIDENCE" if not projection_complete else
+    next_action = ("STOP_BEFORE_INSTALL" if malware else
+                   "READ_FULL_DECISION_EVIDENCE" if not projection_complete else
                    "RECONCILE_WORKSPACE_PLANS" if coverage.get("reconciliationRequired") else
                    "RESOLVE_PARTIAL_PLAN" if is_partial else
                    "RECONCILE_CONSTRAINTS" if blocker_count else
@@ -1033,7 +1048,8 @@ def get_upgrade_plan(
         "with exact_targets; summary.exactTargetPolicy separates feasibility from "
         "final health, shortfall and original blockers; per-row lag proof may be "
         "unavailable. Inspect decisionCompleteness, decisionEvidence and workspaceCoverage; "
-        "read artifacts for missing critical evidence. Unknown security/runtime stays "
+        "read artifacts for missing critical evidence. STOP_BEFORE_INSTALL blocks package "
+        "installation and scripts. Reconcile all workspace owners before applying. Unknown security/runtime stays "
         "NOT_VERIFIED. draft_max_candidates bounds search. Omit deadline_seconds to use the host's default "
         "planning budget, or set it to a specific duration. "
         "Act only within existing authority. For bounded npm lock-v3 workspaces, "

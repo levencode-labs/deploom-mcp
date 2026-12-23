@@ -146,6 +146,12 @@ Use only the project-approved registry; the `registry` parameter takes a URL **w
 
 For npm workspaces, inventory and joint plans have different scopes. A held dependency, peer provider, or other owner's declaration cannot be changed just to make an independent plan look green. Use the [current execution support matrix](docs/GOAL_EXECUTION_SUPPORT.md) before requesting the host-authorized goal route.
 
+### Pre-install checks in the source checkout
+
+The source checkout includes Skill **2.0.35**. The published wheel above still uses its own bundled Skill. With a scoped flat plan, compare `evaluatedTargetDeclarationCount` with `targetDeclarationCount` in `workspaceCoverage`. A root manifest can cover zero of many declarations. Reconcile all owners and peer providers before applying. If discovery is incomplete, inspect missing manifests locally.
+
+`MALICIOUS_PACKAGE` takes precedence even with unknown severity. Follow `STOP_BEFORE_INSTALL`, verify the package identity and inspect its dependency path without running scripts. Remove or replace the affected version within the agreed scope and recheck the resolved tree.
+
 ## 5. Authorize an upgrade separately
 
 After reviewing the plan, give an explicit scope and authorization. Example:

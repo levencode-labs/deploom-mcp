@@ -68,9 +68,10 @@ class OfflineCoverageEndToEndTests(unittest.TestCase):
 
     def test_fallback_is_limited_to_missing_pairs_and_keeps_coverage(self):
         root, cert = self.root, self.cert
-        packages = ["test-confirmed", "test-unknown", "@inside/test-nexus", "test-overlap"]
+        packages = ["test-confirmed", "test-unknown", "@inside/test-nexus", "test-overlap", "test-malware"]
         version = "1.0.0"
         ghsa = "GHSA-xxxx-2222-3333"
+        malware_id = f"MAL-{2025}-{21003}"
         bodies = []
 
         class Mirror(Handler):
@@ -87,7 +88,8 @@ class OfflineCoverageEndToEndTests(unittest.TestCase):
         registry = f"https://127.0.0.1:{self.start_registry(Mirror)}"
         Mirror.store = PackageStore({"packages": {name: {"versions": [{"version": version,
                                     "time": "2020-01-01T00:00:00Z"}]} for name in packages}}, registry)
-        osv = self.snapshot([("test-overlap", ghsa, "", '["1.0.0"]', "[]")])
+        osv = self.snapshot([("test-overlap", ghsa, "", '["1.0.0"]', "[]"),
+                             ("test-malware", malware_id, "", '["1.0.0"]', "[]")])
         project = root / "project"
         project.mkdir()
         deps = dict.fromkeys(packages, version)
@@ -111,6 +113,8 @@ class OfflineCoverageEndToEndTests(unittest.TestCase):
                             for row in offline.structured_content["dependencies"]}
             self.assertEqual(offline_rows["@inside/test-nexus"]["reason"], "PRIVATE_SCOPE_EXCLUDED")
             self.assertEqual(offline_rows["test-overlap"]["reason"], "MISSING_SEVERITY")
+            self.assertEqual(offline_rows["test-malware"]["malwareIds"], [malware_id])
+            self.assertEqual(offline.structured_content["decisionCompleteness"]["nextAction"], "STOP_BEFORE_INSTALL")
             self.assertEqual(offline_rows["test-unknown"]["reason"], "PUBLIC_PACKAGE_UNCONFIRMED")
             self.assertEqual(bodies, [])
             result = asyncio.run(get_upgrade_plan_tool(str(project), use_system_proxy=True, deadline_seconds=60))
@@ -121,6 +125,10 @@ class OfflineCoverageEndToEndTests(unittest.TestCase):
         rows = {row["package"]: row["evidence"]["currentSecurityEvidence"] for row in payload["dependencies"]}
         self.assertEqual(rows["test-confirmed"], {"status": "ASSESSED", "source": "OFFLINE_OSV_NPM", "findingCount": 0})
         self.assertEqual(rows["test-unknown"]["status"], "ASSESSED")
+        self.assertEqual(rows["test-malware"]["status"], "UNKNOWN")
+        self.assertEqual(payload["decisionEvidence"][0]["code"], "MALICIOUS_PACKAGE")
+        self.assertIn(malware_id, payload["decisionEvidence"][0]["message"])
+        self.assertEqual(payload["decisionCompleteness"]["nextAction"], "STOP_BEFORE_INSTALL")
         self.assertEqual(rows["test-unknown"]["source"], "REGISTRY_BULK_ADVISORY")
         self.assertEqual(rows["test-unknown"]["findingCount"], 0)
         self.assertEqual(rows["test-unknown"]["registryReason"], "REGISTRY_NO_REPORTED_ADVISORIES")
@@ -195,7 +203,9 @@ class OfflineCoverageEndToEndTests(unittest.TestCase):
         denied = self.root / "blocked-requests"
         fixture = Path(__file__).parent / "fixtures" / "loopback_registry_draft.py"
         ordinary = {key: value for key, value in os.environ.items() if not key.startswith("DEPLOOM_")}
-        ordinary.update(DEPLOOM_MCP_OSV_DIR=str(self.snapshot()), DEPLOOM_MCP_STATE_DIR=str(self.root / "state"))
+        malware_id = f"MAL-{2026}-42"
+        snapshot = self.snapshot([("fixture-foreign-lock", malware_id, "high", json.dumps([version]), "[]")])
+        ordinary.update(DEPLOOM_MCP_OSV_DIR=str(snapshot), DEPLOOM_MCP_STATE_DIR=str(self.root / "state"))
         original = blueprint._prepare_argv_full
 
         def isolated(*args):
@@ -215,6 +225,7 @@ class OfflineCoverageEndToEndTests(unittest.TestCase):
             self.assertEqual(cold["@fixture/scoped"], cold["fixture-clean"])
             self.assertEqual(cold["fixture-wrong-name"]["reason"], "PUBLIC_PACKAGE_UNCONFIRMED")
             self.assertEqual(cold["fixture-foreign-lock"]["reason"], "LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED")
+            self.assertEqual(cold["fixture-foreign-lock"]["malwareIds"], [malware_id])
             self.assertCountEqual(requests_seen, [("registry.npmjs.org", "/" + name.replace("/", "%2F")) for name in packages])
             requests_seen.clear()
             self.assertEqual(plan(), cold)

@@ -102,6 +102,32 @@ class FollowupContractTests(unittest.TestCase):
     def explain(self, **options):
         return explain_conflict(blueprint_path=str(self.blueprint_file), **options)
 
+    def test_known_malware_cannot_be_cleared_by_changing_another_declaration(self):
+        router, adapter = self.bp["dependencies"]
+        advisory = f"MAL-{2026}-42"
+        adapter["evidence"]["currentSecurityEvidence"] = {
+            "status": "UNKNOWN", "reason": "MISSING_SEVERITY", "malwareIds": [advisory]}
+        router["evidence"]["targetMalwareIds"] = [advisory]
+        self.publish()
+        for change, affected in (({"router": "1.1.0"}, "adapter"), ({"adapter": "1.1.0"}, "router")):
+            result = self.evaluate(change)
+            self.assertEqual(result["verdict"], "BLOCKED_BY_KNOWN_CONSTRAINTS")
+            self.assertEqual(result["nextAction"], "STOP_BEFORE_INSTALL")
+            self.assertEqual(result["checks"][0]["package"], affected)
+            self.assertEqual(result["checks"][0]["malwareIds"], [advisory])
+        self.assertEqual(self.explain(max_items=1)["nextAction"], "STOP_BEFORE_INSTALL")
+        replaced = self.evaluate({"router": "1.1.0", "adapter": "1.1.0"})
+        self.assertEqual(replaced["verdict"], "REVIEW_REQUIRED")
+
+    def test_public_malware_match_keeps_unconfirmed_lock_identity_in_followups(self):
+        self.bp["dependencies"][1]["evidence"]["currentSecurityEvidence"] = {
+            "status": "UNKNOWN", "reason": "LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED", "malwareIds": [f"MAL-{2026}-42"]}
+        self.publish()
+        result = self.evaluate({"router": "1.1.0"})
+        self.assertEqual(result["nextAction"], "STOP_BEFORE_INSTALL")
+        self.assertEqual(result["checks"][0]["reason"], "LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED")
+        self.assertIn("identity unconfirmed", self.explain(package="adapter")["reasons"][0]["message"])
+
     def test_roundtrip_publication_identity_and_hashes(self):
         saved, digest = load_blueprint(str(self.blueprint_file), expected_decision_digest=self.digest)
         self.assertEqual(saved["identities"]["decisionDigest"], self.digest)

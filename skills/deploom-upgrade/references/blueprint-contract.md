@@ -115,6 +115,18 @@ absence in one child manifest alone does not prove workspace incompatibility.
 
 ## Current-version advisory coverage
 
+For a scoped flat plan, read `evaluatedTargetDeclarationCount` and
+`targetDeclarationCount` in compact `workspaceCoverage` before using its
+inline list. These count declarations in the selected manifest and across
+discovered owners respectively. Inspect `targetDeclarations` in the full
+artifact for each owner, section and declared range. A redacted specification
+requires local inspection. Incomplete discovery gives a lower bound.
+
+A positive `currentSecurityEvidence.malwareIds` or `evidence.targetMalwareIds`
+requires `STOP_BEFORE_INSTALL`, including when the rating is unknown. A public
+match with `LOCKED_PUBLIC_ARTIFACT_UNCONFIRMED` requires an identity check
+before attributing the advisory to the installed artifact.
+
 For a flat plan, report `summary.currentSecurityCoverage` when present. Its
 counts cover all direct declaration rows, including those beyond the compact
 display limit. For an individual row, read `evidence.currentSecurityEvidence`.
