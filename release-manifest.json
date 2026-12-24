@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "97a068ee16db24ef1c253420e33f7856fcff38b3bfe5f22e4d4f3f238770a3c0",
+    "contentSha256": "0f28c503add15a51b24ad96c57131c9044804abcf57b5c7e5419080140c1ceee",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -53,8 +53,8 @@
       "dependency_live_roadmap_worker.py": "1b76e6403c2964a45fd0fbca46031a0baa40bb5c3e4c6afdc943940973359aac",
       "dependency_release_branch.py": "072cec1182cf8d801fb9c727cd1266f0711f5eff49cb8799a304647ff17c87fe",
       "deploom_failure.py": "0f3d75cb02e3440379b736ab709cd916634a60e9f14d03b4be3cd14c162e8687",
-      "document_locales/en.json": "13ad71aa6c1b9363a4868788c021ee3680158034803ee93bd55ebe3dd7ca0d34",
-      "document_locales/ru.json": "138961b2f15433700cf2d99a35a05faba8c69c797d50c2353852d3e38eae5385",
+      "document_locales/en.json": "311e3c0512acf26f7965b24c2ce00a8115c30290e0e851cdfe6d2a70e0716331",
+      "document_locales/ru.json": "9625f5b2fb71550cab8b32b9b460d5315e27aaa544dae538a92cf85913a3a200",
       "draft_decision_contract.py": "45df524a91107f25711a5183dcace378251661ac5bdfe198b6bb5b82e945f692",
       "draft_input_identity.py": "c97d065dc75f99d3d19d7d04cad1dce58e4a4d5b06b8488bc0eff645e228c5f1",
       "draft_npm_preflight.py": "deeee9a503047c816dd78bdde63647f5f70ae86f0dcd09ae0f215366f0025280",
@@ -64,7 +64,7 @@
       "git_identity.py": "574990a240d64a95c36b6d8bdba1a31d1910806884d69f8b390a9ddf6d9bb25a",
       "io_governor.py": "102f547f9a38be58230e606cf710057a7b893fa72d7b946ea2a0f5924bac6e7c",
       "iterative_adaptive_budget.py": "89213a0db3951b14fca4045787a0e176a8c4c085c08ebcef6a0b321c7670fbcc",
-      "iterative_audit_policy.py": "c8ebb6e8c5562b2d918aa565fd117060fbb08f4eb3f6c635f5ab8c75fe7f4bb4",
+      "iterative_audit_policy.py": "401deead88bbc0bedaf94d3dad94f90ef73d504e0c8e5d2de7dbd00847298f5a",
       "iterative_checkpoint_publication.py": "8e12b98e2cdd8c09747a8c2a8263eaaaeb9fa120a0cbe6fe8e166e20c1a3bb3b",
       "iterative_cohort_planner.py": "1353b2cc218e17e29823dd6e5804c44bdf0167f0a530375adeffad67e1a58a51",
       "iterative_cohort_review.py": "070d1b68a54de694d1787d4621294cc6bd632ac11255a6184b08c24327bdf953",
@@ -88,10 +88,10 @@
       "iterative_trial_workspace.py": "d9e140c72553244cfea3a8055faa97ecc85342ffcd73b4d70f45aea0151a09a2",
       "lockfile_consistency.py": "fad44b4f5e04dfb99ad0b1c0d85ef0e28a0e07b2e6136819bee2d96b76e2748d",
       "lockfile_preflight.py": "b13ee58c00905c27223062e872f0c3219239b76249a19b3ea6c15e1fd1238924",
-      "manual_dependency_audit.py": "a59724f654bf2fef4b146226388edfad93f94eeb0c526de568d7e2fdda5b525f",
+      "manual_dependency_audit.py": "7e18d4a6e03df31ff68bad28bbe1b2603b70272a6f9cf064fa553ca24e1cef3d",
       "materialization_retention.py": "9e4c37f073de700ef4a0d0fe2a5225a3b71b7e3e814c1fd48ab59189af5f6abf",
       "materialized_workspace_verifier.py": "3e51cc6673d732d5ed35a7b261c05d552bc9d75a9d4547cd801d5a6f4e7cef44",
-      "migration_documents.py": "8f20583f19aa3bb09454ae3047866f301a50c4b7ab2f3fa8e8d64c0fdda25a19",
+      "migration_documents.py": "c29ed0a01a9e5fcae31c73615c899a50ac79895573c9d2d3b576203919f08484",
       "migration_research.py": "6c98f68a1fa77a3ce9186de638f5f7041981ca14ebab13b7cfd601d1730a4cce",
       "migration_validation.py": "aa8cc3395c242a4d4f0f94affe5901fb36f0af7793fb829e696c97258294175b",
       "npm_bundle_obligations.py": "ce0f0c5508f4a8c1424e81966a65d3c95ca7d421b3e54c68bf085b3cdc0c73e1",
@@ -169,16 +169,16 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "48161ef87d02e06020d89595ec38397b4335a3a0",
-    "version": "0.1.24"
+    "revision": "06b2dfa2662ddf1f2846adebfb7313c59623abdf",
+    "version": "0.1.25"
   },
-  "mcpVersion": "0.2.39",
+  "mcpVersion": "0.2.40",
   "schemaSha256": "86ea293498c42a79662127c95133e08d63728704a82c34d780f6515c6f876712",
   "schemaVersion": 1,
   "skill": {
-    "bundleSha256": "e0c5de3fcc6374145b8b158a7ca7bf102eee6c06a96a5df2eeb7c44c910db5f6",
-    "contractVersion": "2.0.35"
+    "bundleSha256": "e8bec66740d69223c4d8cb2a47d06d2c8a7ff8fd2ce7d928bd35cfec1e3763b1",
+    "contractVersion": "2.0.38"
   },
-  "skillManifestSha256": "58978c2285eade98c5dee26f2ebc64e5ebc089cd3871c2fe898d5b1f1710cad2",
+  "skillManifestSha256": "1b296eea2a5abdfe2bb11008c785713a6d1248cb82a8266e7a9a99c2d27f46cf",
   "workspaceSchemaSha256": "055cb0565a2b31e503d269a1ddf8bf0af50aba54f512b6f8cfbeb6b7287b21b8"
 }

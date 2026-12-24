@@ -1052,7 +1052,7 @@ def get_upgrade_plan(
         "with exact_targets; summary.exactTargetPolicy separates feasibility from "
         "final health, shortfall and original blockers; per-row lag proof may be "
         "unavailable. Flat postPlanGoal covers direct declarations. Audit the final lockfile "
-        "including transitives before claiming policy success. "
+        "including transitives before claiming policy success. Use audit_upgrade for standalone Yarn Classic YELLOW. "
         "Inspect decisionCompleteness, decisionEvidence and workspaceCoverage; "
         "read artifacts for missing critical evidence. STOP_BEFORE_INSTALL blocks package "
         "installation and scripts. Reconcile all workspace owners before applying. Unknown security/runtime stays "
@@ -1150,6 +1150,97 @@ async def get_upgrade_plan_tool(
     )
     return _result(_result_from_planning(result, req["policy"]))
 
+
+
+@server.tool(
+    name="audit_upgrade",
+    title="Check Yarn Classic YELLOW and scope the next upgrade plan",
+    description=(
+        "After a lock refresh, check one standalone Yarn Classic project. Fixed YELLOW: 80% of "
+        "direct declarations within 12 months, no Critical and at most one High package. "
+        "source=live sends inventory and metadata requests to a host-approved registry. "
+        "source=snapshot reads host-pinned Core evidence offline and retains its original age. "
+        "Pass only previously authorized approved_version_lines. Set allow_latest_in_approved_lines=true "
+        "only for packages authorized to move to the latest compatible version, never holds or exact pins. "
+        "On FAIL prefer plan_parent_group for followup.sharedFindings. Otherwise inspect followup.nextCall "
+        "and call get_upgrade_plan within existing authority. Use verify_parent_upgrade on an isolated "
+        "single-parent trial before editing the project. Re-audit the resulting lockfile. "
+        "Never install on STOP_BEFORE_INSTALL. UNKNOWN or a snapshot is not fresh live verification."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True),
+)
+async def audit_upgrade_tool(project_path: str, registry: str, source: Literal["live", "snapshot"],
+                             approved_version_lines: Optional[Dict[str, List[int]]] = None,
+                             deadline_seconds: float = 180,
+                             allow_latest_in_approved_lines: bool = False) -> CallToolResult:
+    from deploom_mcp.post_upgrade import audit_upgrade
+    return _result(await audit_upgrade(project_path, registry, source, approved_version_lines, deadline_seconds,
+                                       allow_latest_in_approved_lines=allow_latest_in_approved_lines))
+
+
+@server.tool(
+    name="plan_parent_group",
+    title="Choose compatible versions for all parents of a shared Yarn Classic finding",
+    description=(
+        "Use an audited High/Critical package name as finding. Give actual node_version and approved "
+        "major lines for its direct parents and permitted companions. Uses the last 24h of get_upgrade_plan "
+        "metadata in the host cache. Unlisted packages stay fixed. Only explicitly approved dev removals "
+        "and exact dev_additions are allowed. Z3 proposals are planning only. Use verify_parent_group "
+        "on a separately resolved copy. Live audit sends inventory and metadata to the authorized registry."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True),
+)
+async def plan_parent_group_tool(project_path: str, finding: str, registry: str, source: Literal["live", "snapshot"],
+                                 node_version: str, approved_version_lines: Dict[str, List[int]],
+                                 approved_dev_removals: Optional[List[str]] = None,
+                                 dev_additions: Optional[Dict[str, str]] = None,
+                                 deadline_seconds: float = 180) -> CallToolResult:
+    from deploom_mcp.parent_group import plan_parent_group
+    return _result(await plan_parent_group(project_path, finding, registry, source, node_version,
+                                           approved_version_lines, approved_dev_removals, dev_additions, deadline_seconds))
+
+
+@server.tool(
+    name="verify_parent_group",
+    title="Verify a joint Yarn Classic parent upgrade in an isolated copy",
+    description=(
+        "Compare two audits after a group trial. Reuse the approved plan's finding, updates, removals "
+        "and devAdditions (as dev_additions). Check targetStatus, remaining paths, new risks and candidate.status "
+        "separately. Live sends both inventories. Snapshot requires two pinned reports. No edits or runtime proof."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True),
+)
+async def verify_parent_group_tool(project_path: str, candidate_project_path: str, finding: str,
+                                   updates: Dict[str, str], removals: List[str], dev_additions: Dict[str, str],
+                                   registry: str, source: Literal["live", "snapshot"],
+                                   deadline_seconds: float = 180,
+                                   expected_source_input_sha256: Optional[str] = None) -> CallToolResult:
+    from deploom_mcp.parent_trial import verify_parent_group
+    return _result(await verify_parent_group(project_path, candidate_project_path, finding, updates, removals,
+                                             dev_additions, registry, source, deadline_seconds,
+                                             expected_source_input_sha256))
+
+
+@server.tool(
+    name="verify_parent_upgrade",
+    title="Compare transitive findings before applying a Yarn Classic parent upgrade",
+    description=(
+        "Compare two standalone Yarn Classic projects using independent YELLOW audits. "
+        "In an isolated copy pin exactly one direct parent to target_version and refresh yarn.lock "
+        "with the approved resolver and scripts disabled. Leave the source untouched. "
+        "source=live sends both inventories and publish queries to the approved HTTPS registry. "
+        "source=snapshot needs separate host-pinned baseline and candidate evidence. "
+        "deadline_seconds applies per audit. Check each affected package, other parents, new risks "
+        "and candidate.status separately. No installation, runtime proof or application authority."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True),
+)
+async def verify_parent_upgrade_tool(project_path: str, candidate_project_path: str, parent: str,
+                                     target_version: str, registry: str, source: Literal["live", "snapshot"],
+                                     deadline_seconds: float = 180) -> CallToolResult:
+    from deploom_mcp.parent_trial import verify_parent_upgrade
+    return _result(await verify_parent_upgrade(project_path, candidate_project_path, parent, target_version,
+                                               registry, source, deadline_seconds))
 
 
 @server.tool(

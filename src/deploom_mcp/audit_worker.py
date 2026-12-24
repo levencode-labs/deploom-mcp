@@ -47,8 +47,14 @@ def load_json(raw: bytes) -> dict:
     return value
 
 
-def collect_inputs(root: Path, requested: Path) -> tuple[dict[str, bytes], list[str], list[str]]:
+def collect_inputs(root: Path, requested: Path, *, standalone: bool = False) -> tuple[dict[str, bytes], list[str], list[str]]:
     from workspace_glob import match_workspace_pattern, unsupported_workspace_pattern
+    if standalone:
+        from deploom_mcp.post_upgrade import standalone_inputs
+        inputs = standalone_inputs(root)
+        if "workspaces" in load_json(inputs["package.json"]) or "lerna.json" in inputs:
+            raise AuditError("audit-upgrade-scope", "Requires a standalone Yarn Classic lock owner")
+        return inputs, ["package.json"], []
     inputs = {"package.json": read_bytes(root / "package.json")}
     package = load_json(inputs["package.json"])
     for name in (*LOCKS, *CONFIG_NAMES):
@@ -258,6 +264,7 @@ class Runner:
         self.yarn_candidate_launcher: list[str] | None = None
         self.scoped_audit_status: Path | None = None
         self._command_count = 0
+        self.view_denied = threading.Event()
         self.secrets = {v for k, v in env.items() if re.search(r"token|password|secret|auth", k, re.I) and len(v) >= 4}
         self._lock = threading.Lock()
 
@@ -293,6 +300,7 @@ class Runner:
             raise AuditError("unsafe-cwd", "subprocess directory is not isolated")
         with self._lock:
             self._command_count += 1
+            sequence = self._command_count
             if self._command_count > 512:
                 raise AuditError("command-budget-exceeded", "audit exceeded 512 native requests")
         executable = shutil.which(command[0], path=self.env.get("PATH"))
@@ -304,7 +312,14 @@ class Runner:
         started = time.monotonic()
         # The worker inherits its parent's process group. Do NOT detach native
         # children into new groups: parent cancellation must kill them as well.
-        proc = subprocess.Popen(argv, cwd=cwd, env=self.env, stdin=subprocess.DEVNULL,
+        native_env = self.env
+        view_status = None
+        if command[:2] == ["npm", "view"] and "DEPLOOM_AUDIT_GUARD_STATUS" in self.env:
+            # check_lag can issue concurrent requests. Each must attest its own route.
+            view_status = self.private / f"view-{sequence}.status"
+            native_env = {**self.env, "DEPLOOM_AUDIT_GUARD_STATUS": str(view_status),
+                          "DEPLOOM_AUDIT_GUARD_VIEW": "1"}
+        proc = subprocess.Popen(argv, cwd=cwd, env=native_env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         output = [bytearray(), bytearray()]
         overflow = [False, False]
@@ -324,6 +339,9 @@ class Runner:
         code = proc.wait()  # bounded by parent's whole-worker deadline
         for thread in threads:
             thread.join()
+        if view_status is not None and (not view_status.is_file() or view_status.read_text("ascii") != "observed"):
+            self.view_denied.set()
+            raise AuditError("standalone-audit-egress-denied", "Metadata route could not be verified")
         out, err = (bytes(raw).decode("utf-8", errors="replace") for raw in output)
         with self._lock:
             self.commands.append({"argv": self.redact(command), "exitCode": code,
@@ -517,6 +535,7 @@ def arm_audit_guard(runner: Runner, registry: str, status: Path, coverage_regist
         "NODE_OPTIONS": "--require=" + json.dumps(str(guard), ensure_ascii=False),
         "DEPLOOM_AUDIT_GUARD_REGISTRY": registry,
         "DEPLOOM_AUDIT_GUARD_STATUS": str(status),
+        "DEPLOOM_AUDIT_GUARD_VIEW": "0",
         "DEPLOOM_AUDIT_GUARD_COVERAGE": "1" if coverage_registry is not None else "0",
     })
 
@@ -557,8 +576,11 @@ def execute(request: dict) -> dict:
         if "candidateAuditEgressConfiguration" in request:
             report["candidateAudit"]["egressConfiguration"] = request["candidateAuditEgressConfiguration"]
     try:
+        if request.get("upgradeSource") == "snapshot":
+            from deploom_mcp.post_upgrade import read_snapshot
+            return runner.redact(read_snapshot(request))
         scopes = audit_private_scopes(candidate=candidate is not None)
-        inputs, manifests, issues = collect_inputs(root, project)
+        inputs, manifests, issues = collect_inputs(root, project, standalone=bool(request.get("upgradeSource")))
         report["sourceFiles"] = {k: digest_bytes(v) for k, v in inputs.items()}
         report["sourceInputSha256"] = _digest(inputs)
         if candidate is not None and (issues or report["sourceFiles"] != candidate["files"]
@@ -566,6 +588,12 @@ def execute(request: dict) -> dict:
             raise AuditError("candidate-audit-input-mismatch", "candidate files changed or audit coverage differs")
         manager = detect_manager(inputs, request["packageManager"])
         report["packageManager"] = manager
+        if request.get("upgradeSource") == "live":
+            from deploom_mcp.post_upgrade import check_project, assess
+            check_project(inputs, manifests, project, root)
+            if (manager != "yarn-classic" or issues or not request["registry"]
+                    or request["registry"] != checked_registry(env.get("DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY"))):
+                raise AuditError("audit-upgrade-scope", "Expected approved Yarn Classic audit")
         validate_lock_paths(inputs, manager, manifests)
         snapshot = private / "project"
         snapshot.mkdir()
@@ -575,6 +603,11 @@ def execute(request: dict) -> dict:
             # Config is rebuilt from declarative allowlists below.
             if yarn_candidate or name not in (".npmrc", ".yarnrc", ".yarnrc.yml"):
                 path.write_bytes(raw)
+        trial = request.get("parentTrial")
+        change = None
+        if trial:
+            from deploom_mcp.parent_trial import prepare_trial
+            change = prepare_trial(manual, request, inputs, snapshot)
         private_scopes = selected_private_scopes(inputs, manager, manifests, scopes, manual)
         classic_inventories = []
         if manager == "yarn-classic" and scopes:
@@ -638,6 +671,12 @@ def execute(request: dict) -> dict:
             "manifestLockConsistency": "NOT_VERIFIED"}
         coverage_registry = checked_registry(runner.env.get("DEPLOOM_AUDIT_COVERAGE_REGISTRY"))
         audit_guard_status = runner.scoped_audit_status
+        if request.get("upgradeSource") == "live":
+            if (registry != request["registry"] or metadata_registry != registry
+                    or any(value for k, value in runner.env.items() if k.lower() in GUARDED_PROXY_ENV)
+                    or re.search(r"(?im)^(?:https-)?proxy=", (snapshot / ".npmrc").read_text("utf-8"))):
+                raise AuditError("audit-upgrade-route", "Live audit needs a direct connection to the approved registry")
+            audit_guard_status = private / "upgrade-audit-status"
         if coverage_registry is not None:
             report["coverage"]["advisoryFeed"] = "UNPROVEN"
             if request["registry"] != coverage_registry or registry != coverage_registry:
@@ -816,7 +855,16 @@ def execute(request: dict) -> dict:
                 "months": request["lagMonths"], "totalDeclarations": len(rows), "unknownDeclarations": len(rows) - known,
                 "okDeclarations": sum(row.get("status") == "ok" for row in rows), "rows": rows,
                 "policyAttainment": "NOT_ASSESSED"}
-        after, _, after_issues = collect_inputs(root, project)
+        if request.get("upgradeSource") == "live":
+            if runner.view_denied.is_set():
+                raise AuditError("standalone-audit-egress-denied", "The metadata route was not verified")
+            result = assess(manual, snapshot, registry, inventory, path_map, stdout, code, rows, report["generatedAt"],
+                            trial=trial, change=change, group=request.get("parentGroup"))
+            report["lag"].update(complete=result["freshness"]["unknown"] == 0,
+                                 unknownDeclarations=result["freshness"]["unknown"],
+                                 okDeclarations=result["freshness"]["confirmed"])
+            report["lag"]["status"] = "COMPLETE" if report["lag"]["complete"] else "INCOMPLETE"
+        after, _, after_issues = collect_inputs(root, project, standalone=bool(request.get("upgradeSource")))
         report["inputIntegrity"] = "UNCHANGED" if _digest(after) == report["sourceInputSha256"] else "CHANGED"
         if report["inputIntegrity"] != "UNCHANGED":
             issues.append("SOURCE_CHANGED_DURING_AUDIT")
@@ -826,6 +874,8 @@ def execute(request: dict) -> dict:
         if issues:
             security["complete"], security["verdict"] = False, "UNKNOWN"
             security["observedFindingsRetained"] = True
+        if request.get("upgradeSource") == "live" and security["complete"]:
+            report["postUpgradeAssessment"] = result
         if candidate is not None and security["complete"]:
             report["candidateAudit"]["status"] = "BOUND_SECURITY_AUDIT_COMPLETE"
             report["candidateAudit"]["sourceInputSha256"] = report["sourceInputSha256"]

@@ -87,11 +87,12 @@ def lock_root(project: Path) -> Path:
 def validate_request(project_path: str, *, package_manager: str = "auto",
                      registry: str | None = None, deadline_seconds: float = 120,
                      include_lag: bool = False, lag_months: int = 12,
-                     use_system_proxy: bool | None = None) -> dict[str, Any]:
+                     use_system_proxy: bool | None = None, standalone: bool = False) -> dict[str, Any]:
     if not isinstance(project_path, str) or not project_path or not Path(project_path).expanduser().is_absolute():
         raise AuditError("invalid-project", "project_path must be an absolute local directory")
-    project = Path(project_path).expanduser().resolve()
-    if not project.is_dir() or not (project / "package.json").is_file():
+    # The standalone caller binds its own manifest and yarn.lock without following links.
+    project = Path(project_path) if standalone else Path(project_path).expanduser().resolve()
+    if not standalone and (not project.is_dir() or not (project / "package.json").is_file()):
         raise AuditError("manifest-missing", "project_path must contain package.json")
     if package_manager not in ("auto", "npm", "yarn-classic", "yarn-berry"):
         raise AuditError("unsupported-manager", "supported managers: npm, yarn-classic, yarn-berry")
@@ -103,7 +104,7 @@ def validate_request(project_path: str, *, package_manager: str = "auto",
         proxy_enabled, proxy_source = resolve_system_proxy(use_system_proxy)
     except ProxySettingError as exc:
         raise AuditError("invalid-system-proxy", str(exc)) from exc
-    return {"project": str(project), "root": str(lock_root(project)),
+    return {"project": str(project), "root": str(project if standalone else lock_root(project)),
             "packageManager": package_manager, "registry": checked_registry(registry),
             "deadlineSeconds": float(deadline_seconds), "includeLag": include_lag,
             "lagMonths": lag_months, "useSystemProxy": proxy_enabled,
@@ -167,7 +168,9 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
                              include_lag: bool = False, lag_months: int = 12,
                              output_dir: str | None = None,
                              use_system_proxy: bool | None = None,
-                             _candidate_binding: dict | None = None) -> dict[str, Any]:
+                             _candidate_binding: dict | None = None,
+                             _upgrade_source: str | None = None, _parent_trial: dict | None = None,
+                             _parent_group: dict | None = None) -> dict[str, Any]:
     """Audit an input snapshot, not the mutable checkout or installed runtime.
 
     Cancellation propagates; the shared async process runner kills the entire
@@ -175,10 +178,18 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
     """
     try:
         restricted_host = external_network_evidence_disabled()
-        audit_private_scopes(candidate=_candidate_binding is not None)
+        if _upgrade_source == "snapshot":
+            if _candidate_binding is not None:
+                raise AuditError("invalid-audit-source", "Snapshot is not a candidate verification")
+        else:
+            audit_private_scopes(candidate=_candidate_binding is not None)
         request = validate_request(project_path, package_manager=package_manager, registry=registry,
             deadline_seconds=deadline_seconds, include_lag=include_lag, lag_months=lag_months,
-            use_system_proxy=use_system_proxy)
+            use_system_proxy=use_system_proxy, standalone=_upgrade_source is not None)
+        if _upgrade_source is not None:
+            request["upgradeSource"] = _upgrade_source
+            if _parent_trial is not None:
+                request["parentTrial"] = _parent_trial
         if _candidate_binding is not None:
             if package_manager not in {"npm", "yarn-berry"} or include_lag or not registry:
                 raise AuditError("candidate-audit-options-invalid", "candidate binding requires a supported security-only audit")
@@ -210,6 +221,9 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
         base = Path(os.path.abspath(os.path.expanduser(output_dir or os.environ.get("DEPLOOM_MCP_STATE_DIR") or str(Path.home() / ".deploom-mcp"))))
         if resolve_output_outside(root, base) is None:
             raise AuditError("output-inside-project", "audit state/output must not overlap the canonical workspace root")
+        if _parent_group is not None:
+            request["parentGroup"] = {**_parent_group, "cache": str(base / "registry-metadata-cache"),
+                                      "allowRedirects": not restricted_host}
         core, provenance = _core_provenance()
         run_id = "audit-" + uuid.uuid4().hex
         run_dir = base / "audits" / run_id
@@ -245,6 +259,9 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
             if outcome.returncode != 0:
                 report["ok"] = False
             report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if _upgrade_source is not None:
+            report["artifacts"] = {"report": str(report_path), "sha256": hashlib.sha256(report_path.read_bytes()).hexdigest()}
+            return report
         return compact_audit(report, str(report_path))
     except ProcessRunnerError as exc:
         return {"ok": False, "protocol": "dependency-audit", "schemaVersion": 1,

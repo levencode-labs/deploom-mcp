@@ -119,6 +119,64 @@ migration report, with removal conditions such as a verified upstream repair.
    install evidence for the final state and re-run the required clean install.
    After source/config changes, refresh affected checks. Retain earlier failures.
 
+### Yarn Classic audit loop
+
+Use `audit_upgrade` only for a standalone Yarn Classic project targeting default
+YELLOW (80% within 12 months, no Critical and at most one High package).
+Provide an absolute `project_path`, the approved `registry` and only major lines
+already authorized for changes in `approved_version_lines`. Omit protected packages.
+Only set `allow_latest_in_approved_lines=true` when the existing intent explicitly
+allows the latest compatible release within those lines. Otherwise review scope.
+Use `source=live` only when authorized to transmit inventory and release metadata.
+Use `source=snapshot` for explicitly host-pinned historical evidence. Preserve its
+timestamp and label. Never switch endpoints or loosen host restrictions on failure.
+
+- Read `postUpgradeAssessment.status`. On FAIL inspect `followup.directParents`,
+  the exact paths and the freshness gap. Prefer an in-range lock refresh when possible.
+  For `followup.sharedFindings`, use the group flow below. For individual roots,
+  when `followup.action=REPLAN`, recheck the inputs and existing authority, then
+  call `get_upgrade_plan` using `followup.nextCall.arguments` for those parents.
+  Preserve exclusions, pins, peer and engine constraints. If the original goal
+  requires an exact target or a hold, do not replace it with a broader objective.
+- For a shared finding, call `plan_parent_group` with its exact package name as
+  `finding`, the source project, registry, audit source, actual `node_version`
+  and approved major lines for the parents and permitted companions. Never
+  translate a hold or exact intent into permission for a whole major line.
+  Only supply `approved_dev_removals` and exact `dev_additions` with explicit
+  authority. Preserve the behavior of any replaced plugins and their licenses.
+  Missing planning cache evidence requires a permitted `get_upgrade_plan` refresh
+  for the same registry and declarations, including proposed additions in a copy.
+  Never relax host policy. Report BLOCKED or UNKNOWN when unresolved.
+- For a PROPOSED group, check all gates including STOP_BEFORE_INSTALL. Review
+  the exact edits. When authorized, resolve them together in an isolated copy
+  with the approved Yarn Classic CLI and scripts disabled. Use
+  `verification.arguments` unchanged plus the copy's `candidate_project_path`
+  with `verify_parent_group`. Preserve the source digest. Inspect `targetStatus`,
+  `newViaParent`, `newOrEscalatedHighCritical`, `remainingFindings` and
+  `candidate.status`. If PLAN_REMAINING_GAPS, start from that trial's evidence
+  after reviewing the migration and checking its behavior. Stop on repeated
+  locks or failed group attempts. Group clearance alone cannot establish YELLOW.
+- Before crediting a single parent update for a transitive High/Critical finding, check
+  the plan and all installation gates, including STOP_BEFORE_INSTALL. When
+  authorized, prepare a separate copy of the original manifest, lock and matching
+  configuration. Pin one permitted parent to the exact proposed stable version.
+  Refresh only that copy with the approved Yarn Classic resolver and scripts
+  disabled. Keep other declarations and resolutions fixed. Never hand-edit the lock.
+- Call `verify_parent_upgrade` with the original `project_path`, isolated
+  `candidate_project_path`, `parent`, `target_version`, `registry` and `source`.
+  Live sends both inventories. Snapshot requires separate host-pinned evidence.
+  Check `findings`, `newViaParent`, `newOrEscalatedHighCritical` and `candidate.status`.
+  Discard an ineffective proposal as a fix for that finding. If other parents
+  remain, plan those paths together. For UNKNOWN obtain better evidence. Even
+  TARGET_FINDINGS_CLEARED covers only the observed locks. It cannot authorize edits.
+- Inspect the new plan and its full evidence. Respect STOP_BEFORE_INSTALL. After an
+  authorized edit, regenerate the lock and audit again. A parent move alone proves
+  no transitive fix. If the same lock or blockers recur, stop retrying and explain
+  the needed migration or authorization. Never widen approved major lines.
+- On UNKNOWN or incomplete coverage, obtain fresh evidence. On PASS verify the
+  install and project checks separately. A historical snapshot cannot certify a
+  current release. The tool does not edit the project or install packages.
+
 For a Yarn Classic transitive advisory, use `lockfileRootAttribution` from
 `audit_dependencies` to identify the exact version and direct declarations
 that reach it. Partial attribution leaves other paths unknown. Preserve the

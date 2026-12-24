@@ -1,7 +1,148 @@
-# Read-only dependency audit (opt-in MCP server)
+# Read-only dependency audit
 
-This feature is developed separately from the frozen 13-session A/B build.
-Neither the default planning server, the pinned Core nor the Skill is changed.
+## YELLOW after a Yarn Classic upgrade
+
+The standard MCP server exposes `audit_upgrade` for one standalone Yarn Classic
+project. The HTTP pilot allowlist is unchanged. The fixed thresholds are no
+Critical packages, at most one High package, and 80% of direct declarations
+within twelve months. Use a separate route for workspaces and custom policies.
+
+```json
+{
+  "project_path": "/absolute/path/to/app",
+  "registry": "https://registry.example.invalid",
+  "source": "live",
+  "approved_version_lines": {"build-tool": [3]},
+  "allow_latest_in_approved_lines": true
+}
+```
+
+Use full local paths for the project and snapshot. Links, reparse points,
+mapped drives and Windows short-name aliases are rejected.
+
+Live mode uses the existing isolated audit worker. The host must opt in with
+`DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY` set to the exact approved HTTPS
+registry. This sends inventory and queries publish dates. Restricted hosts,
+scoped routes without metadata authorization and missing evidence must remain
+unverified. Do not change host policy to obtain a result.
+
+For offline comparisons use `source=snapshot`. The host supplies a trusted,
+read-only Core Yarn inventory audit directory in `DEPLOOM_MCP_AUDIT_SNAPSHOT_DIR`
+and pins its two files with `DEPLOOM_MCP_AUDIT_SNAPSHOT_SHA256`, the lowercase
+SHA-256 of the bytes of `manual-audit.json`, one NUL byte, then the bytes of
+`yarn-inventory-npm-audit.json`. Obtain this pin from a trusted collection process.
+The client cannot select paths. The worker matches project inputs and registry,
+reconstructs lock attribution and preserves the original 24-hour age limit.
+Snapshots are historical evidence. There is no network fallback.
+
+`postUpgradeAssessment` explains the gaps. A FAIL can return a ready
+`followup.nextCall` for the agent to invoke. The call restricts mutable packages
+to relevant direct parents or lagging declarations intersected with explicitly
+approved major lines. The opt-in above is only for latest-compatible intent.
+Keep it false for holds, exact targets or unknown intent. Review the proposed
+assignment, re-audit after a lock change, and stop if there is no progress.
+The tool never installs or edits.
+If inline details are clipped, inspect the referenced full audit first.
+
+## Verify the effect of one direct parent before editing the project
+
+Use `verify_parent_upgrade` on an isolated copy prepared with the approved Yarn
+Classic resolver. Copy the original manifest, lock and matching configuration.
+Pin just the selected declaration to a higher stable release. Refresh the lock
+in the copy with scripts disabled, only when authorized. Never run this step in
+the original project. Do not copy secrets into a shared output directory.
+
+```json
+{
+  "project_path": "/absolute/path/to/app",
+  "candidate_project_path": "/absolute/path/to/trial",
+  "parent": "build-tool",
+  "target_version": "3.2.1",
+  "registry": "https://registry.example.invalid",
+  "source": "live"
+}
+```
+
+The same routing rules and per-audit deadline apply to both inputs. Live mode
+queries both inventories. For offline use set the baseline variables above and
+provide a second trusted Core evidence pair through
+`DEPLOOM_MCP_CANDIDATE_SNAPSHOT_DIR` and `DEPLOOM_MCP_CANDIDATE_SNAPSHOT_SHA256`
+using the same digest format. Both audits must match their respective inputs
+and the registry. Neither input can refresh the age of the other.
+
+The tool compares High/Critical package names, affected versions and direct
+parents. It checks just one manifest change, unchanged configuration and shared
+lock selectors, and consistent metadata for the same package version. Aliases as
+the selected parent, unrelated lock churn and incomplete path evidence require
+manual review. Results apply to the supplied locks. The server does not attest
+how the resolver produced them, run scripts or modify the project.
+
+| Finding status | Meaning |
+| --- | --- |
+| `STILL_VIA_PARENT` | Affected versions are still reachable through this parent. |
+| `OTHER_PARENTS_REMAIN` | This parent no longer leads to the finding. Other paths remain. |
+| `NOT_FOUND_IN_CANDIDATE` | No affected version of this package is reported in the candidate and the original affected versions are absent. |
+| `UNKNOWN` | Evidence is insufficient or disagrees. Do not credit a fix. |
+
+Check `newViaParent` even if global totals are unchanged. Also review
+`newOrEscalatedHighCritical`, the independent YELLOW result in `candidate.status`
+and both audit artifacts. `TARGET_FINDINGS_CLEARED` covers the selected parent's
+transitive findings only. It grants no permission to apply or release.
+
+## Plan and verify a shared finding
+
+For a standalone Yarn Classic lock, `audit_upgrade` lists complete transitive
+groups in `followup.sharedFindings` when the severity exceeds a YELLOW limit.
+Use `plan_parent_group` with a package from that map. The following example
+permits upgrades to the linter and plugin, an optional removal of obsolete
+development types, and one required development addition.
+
+```json
+{
+  "project_path": "/absolute/path/to/app",
+  "registry": "https://registry.example.invalid",
+  "source": "snapshot",
+  "node_version": "22.14.0",
+  "finding": "postcss",
+  "approved_version_lines": {"stylelint": [14, 15], "stylelint-selector-no-empty": [1]},
+  "approved_dev_removals": ["@types/stylelint"],
+  "dev_additions": {"postcss": "8.5.35"}
+}
+```
+
+All affected parents must move or have explicit permission for dev removal.
+Other unlisted declarations stay fixed. Include permitted companion upgrades
+if a held peer blocks the group. The Core Z3 solver minimizes removals, then
+changes, then prefers newer stable releases within approved lines in package
+name order. It checks Node engines on new versions, peers involving the group
+and ordinary and optional dependencies on group providers. Requiring a common
+provider is conservative. Yarn can otherwise select a nested copy. Other
+existing peer conflicts and transitive placement require separate checks.
+
+Planning uses the same host's anonymous `get_upgrade_plan` registry cache
+(up to 24 hours, matching registry and transport context, no implicit fetch).
+Populate it for all current declarations and proposed additions through an
+authorized planning run. For additions use an isolated manifest containing
+those declarations. A missing, stale or mismatched entry requires a refresh.
+The solver supports up to 256 original roots, 16 names in scope and 1024
+version choices in total. BLOCKED refers to the supplied scope and available
+candidates. UNKNOWN is inconclusive. Neither permits widening the scope.
+
+A PROPOSED result includes `verification.arguments`. Review the edits, then
+prepare an isolated trial as above. Pass the arguments with the trial path as
+`candidate_project_path` to `verify_parent_group`. The source digest detects
+a changed baseline. Verification independently audits both locks using the
+live or snapshot settings described above. It checks the supplied edits,
+not the authenticity of a caller's claim that the solver selected them.
+The planning cache never counts as audit evidence.
+
+Read `targetStatus` for the shared finding, `findings` for other affected paths,
+`newViaParent` for regressions and `candidate.status` for YELLOW. A successful
+target fix can leave other High packages. `PLAN_REMAINING_GAPS` returns the
+remaining High/Critical packages and their direct parents in `remainingFindings`.
+Recheck the application and all existing gates before any authorized edit.
+
+## General audit (opt-in server)
 
 Run the audit-enabled server with the same interpreter/environment as MCP:
 
@@ -9,9 +150,8 @@ Run the audit-enabled server with the same interpreter/environment as MCP:
 python -m deploom_mcp.audit_server
 ```
 
-It exposes `get_upgrade_plan`, `evaluate_assignment`, `explain_conflict` and `audit_dependencies`. The ordinary
-`python -m deploom_mcp` remains planning/decision-evidence-only (no native package audit). Do not change the executable,
-tool list or commit midway through the frozen experiment.
+This entry point adds `audit_dependencies` to the standard MCP tools.
+Keep the frozen experiment on its original commit and tool list.
 
 ## Request
 
