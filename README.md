@@ -23,7 +23,7 @@ The published wheel bundles the **exact pinned [Deploom Core](https://github.com
 
 When the scope is right, ask the agent to apply the agreed blueprint in your branch, verify the installation and peer dependencies, and run the project's usual checks. Review the manifest and lockfile diff, the installed version and the check results. Optionally ask for a vulnerability audit with unknown coverage called out.
 
-MCP 0.2.39 bundles Core 0.1.24 at revision `48161ef87d02` and Skill 2.0.35. See [typed applicability](docs/typed-knowledge.md) for the optional v4 knowledge edition and [diagnostics](docs/diagnostics.md) for local checks. Download the [published wheel and release manifest](https://github.com/levencode-labs/deploom-mcp/releases/tag/v0.2.39).
+MCP 0.2.40 bundles Core 0.1.25 at revision `06b2dfa2662d` and Skill 2.0.38. See [typed applicability](docs/typed-knowledge.md) for the optional v4 knowledge edition and [diagnostics](docs/diagnostics.md) for local checks. Download the [published wheel and release manifest](https://github.com/levencode-labs/deploom-mcp/releases/tag/v0.2.40).
 
 ## What you get
 
