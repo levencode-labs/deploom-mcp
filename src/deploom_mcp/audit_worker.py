@@ -603,6 +603,11 @@ def execute(request: dict) -> dict:
             # Config is rebuilt from declarative allowlists below.
             if yarn_candidate or name not in (".npmrc", ".yarnrc", ".yarnrc.yml"):
                 path.write_bytes(raw)
+        trial = request.get("parentTrial")
+        change = None
+        if trial:
+            from deploom_mcp.parent_trial import prepare_trial
+            change = prepare_trial(manual, request, inputs, snapshot)
         private_scopes = selected_private_scopes(inputs, manager, manifests, scopes, manual)
         classic_inventories = []
         if manager == "yarn-classic" and scopes:
@@ -853,7 +858,8 @@ def execute(request: dict) -> dict:
         if request.get("upgradeSource") == "live":
             if runner.view_denied.is_set():
                 raise AuditError("standalone-audit-egress-denied", "The metadata route was not verified")
-            result = assess(manual, snapshot, registry, inventory, path_map, stdout, code, rows, report["generatedAt"])
+            result = assess(manual, snapshot, registry, inventory, path_map, stdout, code, rows, report["generatedAt"],
+                            trial=trial, change=change)
             report["lag"].update(complete=result["freshness"]["unknown"] == 0,
                                  unknownDeclarations=result["freshness"]["unknown"],
                                  okDeclarations=result["freshness"]["confirmed"])

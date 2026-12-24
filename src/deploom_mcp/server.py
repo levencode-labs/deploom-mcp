@@ -1163,7 +1163,8 @@ async def get_upgrade_plan_tool(
         "Pass only previously authorized approved_version_lines. Set allow_latest_in_approved_lines=true "
         "only for packages authorized to move to the latest compatible version, never holds or exact pins. "
         "On FAIL inspect followup.nextCall "
-        "and call get_upgrade_plan within existing authority. Re-audit the resulting lockfile. "
+        "and call get_upgrade_plan within existing authority. Use verify_parent_upgrade on an isolated "
+        "single-parent trial before editing the project. Re-audit the resulting lockfile. "
         "Never install on STOP_BEFORE_INSTALL. UNKNOWN or a snapshot is not fresh live verification."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True),
@@ -1175,6 +1176,28 @@ async def audit_upgrade_tool(project_path: str, registry: str, source: Literal["
     from deploom_mcp.post_upgrade import audit_upgrade
     return _result(await audit_upgrade(project_path, registry, source, approved_version_lines, deadline_seconds,
                                        allow_latest_in_approved_lines=allow_latest_in_approved_lines))
+
+
+@server.tool(
+    name="verify_parent_upgrade",
+    title="Compare transitive findings before applying a Yarn Classic parent upgrade",
+    description=(
+        "Compare two standalone Yarn Classic projects using independent YELLOW audits. "
+        "In an isolated copy pin exactly one direct parent to target_version and refresh yarn.lock "
+        "with the approved resolver and scripts disabled. Leave the source untouched. "
+        "source=live sends both inventories and publish queries to the approved HTTPS registry. "
+        "source=snapshot needs separate host-pinned baseline and candidate evidence. "
+        "deadline_seconds applies per audit. Check each affected package, other parents, new risks "
+        "and candidate.status separately. No installation, runtime proof or application authority."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True),
+)
+async def verify_parent_upgrade_tool(project_path: str, candidate_project_path: str, parent: str,
+                                     target_version: str, registry: str, source: Literal["live", "snapshot"],
+                                     deadline_seconds: float = 180) -> CallToolResult:
+    from deploom_mcp.parent_trial import verify_parent_upgrade
+    return _result(await verify_parent_upgrade(project_path, candidate_project_path, parent, target_version,
+                                               registry, source, deadline_seconds))
 
 
 @server.tool(

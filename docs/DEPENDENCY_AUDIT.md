@@ -44,6 +44,51 @@ assignment, re-audit after a lock change, and stop if there is no progress.
 The tool never installs or edits.
 If inline details are clipped, inspect the referenced full audit first.
 
+## Verify the effect of one direct parent before editing the project
+
+Use `verify_parent_upgrade` on an isolated copy prepared with the approved Yarn
+Classic resolver. Copy the original manifest, lock and matching configuration.
+Pin just the selected declaration to a higher stable release. Refresh the lock
+in the copy with scripts disabled, only when authorized. Never run this step in
+the original project. Do not copy secrets into a shared output directory.
+
+```json
+{
+  "project_path": "/absolute/path/to/app",
+  "candidate_project_path": "/absolute/path/to/trial",
+  "parent": "build-tool",
+  "target_version": "3.2.1",
+  "registry": "https://registry.example.invalid",
+  "source": "live"
+}
+```
+
+The same routing rules and per-audit deadline apply to both inputs. Live mode
+queries both inventories. For offline use set the baseline variables above and
+provide a second trusted Core evidence pair through
+`DEPLOOM_MCP_CANDIDATE_SNAPSHOT_DIR` and `DEPLOOM_MCP_CANDIDATE_SNAPSHOT_SHA256`
+using the same digest format. Both audits must match their respective inputs
+and the registry. Neither input can refresh the age of the other.
+
+The tool compares High/Critical package names, affected versions and direct
+parents. It checks just one manifest change, unchanged configuration and shared
+lock selectors, and consistent metadata for the same package version. Aliases as
+the selected parent, unrelated lock churn and incomplete path evidence require
+manual review. Results apply to the supplied locks. The server does not attest
+how the resolver produced them, run scripts or modify the project.
+
+| Finding status | Meaning |
+| --- | --- |
+| `STILL_VIA_PARENT` | Affected versions are still reachable through this parent. |
+| `OTHER_PARENTS_REMAIN` | This parent no longer leads to the finding. Other paths remain. |
+| `NOT_FOUND_IN_CANDIDATE` | No affected version of this package is reported in the candidate and the original affected versions are absent. |
+| `UNKNOWN` | Evidence is insufficient or disagrees. Do not credit a fix. |
+
+Check `newViaParent` even if global totals are unchanged. Also review
+`newOrEscalatedHighCritical`, the independent YELLOW result in `candidate.status`
+and both audit artifacts. `TARGET_FINDINGS_CLEARED` covers the selected parent's
+transitive findings only. It grants no permission to apply or release.
+
 ## General audit (opt-in server)
 
 Run the audit-enabled server with the same interpreter/environment as MCP:

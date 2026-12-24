@@ -257,6 +257,29 @@ class NativeAuditTests(unittest.TestCase):
         self.assertIn("/sample-dep", mirror.requests)
         self.assert_preserved(before)
 
+    def test_parent_trial_live_compares_two_independent_inventories(self):
+        from deploom_mcp.parent_trial import verify_parent_upgrade
+        tls, cert_path = self.loopback_tls()
+        candidate = self.base / "candidate"
+        candidate.mkdir()
+        with Registry(tls=tls, package="child") as mirror:
+            for folder, version in ((self.project, "1.0.0"), (candidate, "2.0.0")):
+                (folder / "package.json").write_text(json.dumps({"dependencies": {"parent": version}}))
+                (folder / "yarn.lock").write_text(
+                    f'# yarn lockfile v1\nparent@{version}:\n  version "{version}"\n'
+                    f'  resolved "{mirror.url}/parent-{version}.tgz"\n  dependencies:\n    child "{version}"\n'
+                    f'child@{version}:\n  version "{version}"\n  resolved "{mirror.url}/child-{version}.tgz"\n')
+            with patch.dict(os.environ, {"DEPLOOM_MCP_STATE_DIR": str(self.outputs),
+                    "DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY": mirror.url,
+                    "NODE_EXTRA_CA_CERTS": str(cert_path), "NPM_CONFIG_USERCONFIG": str(self.base / "none")}):
+                result = asyncio.run(verify_parent_upgrade(str(self.project), str(candidate), "parent",
+                                                          "2.0.0", mirror.url, "live"))
+        self.assertEqual("TARGET_FINDINGS_CLEARED", result["status"], result)
+        self.assertEqual([["1.0.0"], ["2.0.0"]], [p["child"] for p in mirror.payloads])
+        self.assertEqual("NOT_FOUND_IN_CANDIDATE", result["findings"][0]["status"])
+        self.assertFalse(result["runtimeVerified"])
+        self.assertFalse((candidate / "node_modules").exists())
+
     def test_live_upgrade_rejects_freshness_redirect(self):
         from deploom_mcp.post_upgrade import audit_upgrade
         tls, cert_path = self.loopback_tls()

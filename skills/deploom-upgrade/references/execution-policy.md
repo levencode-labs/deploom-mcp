@@ -137,6 +137,19 @@ timestamp and label. Never switch endpoints or loosen host restrictions on failu
   call `get_upgrade_plan` using `followup.nextCall.arguments` for those parents.
   Preserve exclusions, pins, peer and engine constraints. If the original goal
   requires an exact target or a hold, do not replace it with a broader objective.
+- Before crediting a parent update for a transitive High/Critical finding, check
+  the plan and all installation gates, including STOP_BEFORE_INSTALL. When
+  authorized, prepare a separate copy of the original manifest, lock and matching
+  configuration. Pin one permitted parent to the exact proposed stable version.
+  Refresh only that copy with the approved Yarn Classic resolver and scripts
+  disabled. Keep other declarations and resolutions fixed. Never hand-edit the lock.
+- Call `verify_parent_upgrade` with the original `project_path`, isolated
+  `candidate_project_path`, `parent`, `target_version`, `registry` and `source`.
+  Live sends both inventories. Snapshot requires separate host-pinned evidence.
+  Check `findings`, `newViaParent`, `newOrEscalatedHighCritical` and `candidate.status`.
+  Discard an ineffective proposal as a fix for that finding. If other parents
+  remain, plan those paths together. For UNKNOWN obtain better evidence. Even
+  TARGET_FINDINGS_CLEARED covers only the observed locks. It cannot authorize edits.
 - Inspect the new plan and its full evidence. Respect STOP_BEFORE_INSTALL. After an
   authorized edit, regenerate the lock and audit again. A parent move alone proves
   no transitive fix. If the same lock or blockers recur, stop retrying and explain

@@ -169,7 +169,7 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
                              output_dir: str | None = None,
                              use_system_proxy: bool | None = None,
                              _candidate_binding: dict | None = None,
-                             _upgrade_source: str | None = None) -> dict[str, Any]:
+                             _upgrade_source: str | None = None, _parent_trial: dict | None = None) -> dict[str, Any]:
     """Audit an input snapshot, not the mutable checkout or installed runtime.
 
     Cancellation propagates; the shared async process runner kills the entire
@@ -187,6 +187,8 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
             use_system_proxy=use_system_proxy, standalone=_upgrade_source is not None)
         if _upgrade_source is not None:
             request["upgradeSource"] = _upgrade_source
+            if _parent_trial is not None:
+                request["parentTrial"] = _parent_trial
         if _candidate_binding is not None:
             if package_manager not in {"npm", "yarn-berry"} or include_lag or not registry:
                 raise AuditError("candidate-audit-options-invalid", "candidate binding requires a supported security-only audit")

@@ -52,10 +52,11 @@ def standalone_inputs(project, *, check_only=False):
                          (*LOCKS, *CONFIG_NAMES, ".pnp.cjs", ".pnp.js", ".pnpmfile.cjs"), check_only=check_only)
 
 
-def _snapshot_inputs(manual, snapshot, registry):
+def _snapshot_inputs(manual, snapshot, registry, *, candidate=False):
     """Only the host selects and pins the historical evidence. Never execute a CLI here."""
-    directory = Path(os.environ.get("DEPLOOM_MCP_AUDIT_SNAPSHOT_DIR", ""))
-    pin = os.environ.get("DEPLOOM_MCP_AUDIT_SNAPSHOT_SHA256")
+    prefix = "DEPLOOM_MCP_CANDIDATE_SNAPSHOT" if candidate else "DEPLOOM_MCP_AUDIT_SNAPSHOT"
+    directory = Path(os.environ.get(prefix + "_DIR", ""))
+    pin = os.environ.get(prefix + "_SHA256")
     if not directory.is_absolute() or not pin or not re.fullmatch("[a-f0-9]{64}", pin):
         raise AuditError("audit-snapshot-unconfigured", "Host must select and pin a Core audit snapshot")
     files = _local_inputs(directory, ("manual-audit.json", "yarn-inventory-npm-audit.json"))
@@ -90,7 +91,7 @@ def check_project(inputs, manifests, project, root):
             raise AuditError("audit-invalid-declaration", "Expected named registry declarations")
 
 
-def assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, generated_at, saved=None):
+def assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, generated_at, saved=None, *, trial=None, change=None):
     """Project the captured native evidence through the same gate as the Core CLI."""
     if not inventory["complete"] or not manual._inventory_response_verified(stdout, code, path_map):
         raise AuditError("audit-inventory-unverified", "npm response does not cover the Yarn inventory")
@@ -119,6 +120,11 @@ def assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, g
     result["generatedAt"] = generated_at
     result["inventorySize"] = len(path_map)
     result["lagging"] = sorted({row["name"] for row in lag if row["status"] == "lagging"})
+    if trial and result["status"] in ("PASS", "FAIL"):
+        from deploom_mcp.parent_trial import compare_findings
+        lower = {name for name, row in details["packages"].items() if row["severity"] not in result["limits"]}
+        impact = compare_findings(trial["parent"], trial["baseline"], result, set(inventory["pairs"]), lower)
+        result["parentImpact"] = {**change, **impact}
     return result
 
 
@@ -138,10 +144,16 @@ def read_snapshot(request):
     for name, raw in inputs.items():
         (snapshot / name).write_bytes(raw)
     registry = request["registry"]
-    stdout, code, lag, generated, saved = _snapshot_inputs(manual, snapshot, registry)
+    trial = request.get("parentTrial")
+    change = None
+    if trial:
+        from deploom_mcp.parent_trial import prepare_trial
+        change = prepare_trial(manual, request, inputs, snapshot)
+    stdout, code, lag, generated, saved = _snapshot_inputs(manual, snapshot, registry, candidate=bool(trial))
     inventory = manual.canonical_yarn_inventory(snapshot)
     path_map = manual._write_yarn_inventory_lock(Path(request["privateDir"]), inventory)
-    result = assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, generated, saved)
+    result = assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, generated, saved,
+                    trial=trial, change=change)
     after, _, issues = collect_inputs(root, project, standalone=True)
     if issues or inputs != after:
         raise AuditError("audit-input-changed", "Dependency inputs changed during assessment")
@@ -181,7 +193,7 @@ def followup(assessment, approved, project, registry, *, allow_latest=False):
 
 
 async def audit_upgrade(project_path, registry, source, approved_version_lines=None, deadline_seconds=180,
-                        *, allow_latest_in_approved_lines=False):
+                        *, allow_latest_in_approved_lines=False, _trial=None):
     error = {"ok": False, "status": "UNKNOWN", "runtimeVerified": False, "nextAction": "REPEAT_AUDIT"}
     try:
         if source not in ("live", "snapshot") or not registry:
@@ -193,7 +205,8 @@ async def audit_upgrade(project_path, registry, source, approved_version_lines=N
                 checked_registry(os.environ.get("DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY")) != registry):
             raise AuditError("audit-registry-not-approved", "Host must approve the exact HTTPS audit registry")
         response = await audit_dependencies(project_path=project_path, package_manager="yarn-classic",
-            registry=registry, deadline_seconds=deadline_seconds, include_lag=True, _upgrade_source=source)
+            registry=registry, deadline_seconds=deadline_seconds, include_lag=True, _upgrade_source=source,
+            _parent_trial=_trial)
     except AuditError as exc:
         return {**error, "error": {"code": exc.code, "message": str(exc)}}
     except OSError:
