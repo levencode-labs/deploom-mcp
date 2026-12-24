@@ -89,6 +89,59 @@ Check `newViaParent` even if global totals are unchanged. Also review
 and both audit artifacts. `TARGET_FINDINGS_CLEARED` covers the selected parent's
 transitive findings only. It grants no permission to apply or release.
 
+## Plan and verify a shared finding
+
+For a standalone Yarn Classic lock, `audit_upgrade` lists complete transitive
+groups in `followup.sharedFindings` when the severity exceeds a YELLOW limit.
+Use `plan_parent_group` with a package from that map. The following example
+permits upgrades to the linter and plugin, an optional removal of obsolete
+development types, and one required development addition.
+
+```json
+{
+  "project_path": "/absolute/path/to/app",
+  "registry": "https://registry.example.invalid",
+  "source": "snapshot",
+  "node_version": "22.14.0",
+  "finding": "postcss",
+  "approved_version_lines": {"stylelint": [14, 15], "stylelint-selector-no-empty": [1]},
+  "approved_dev_removals": ["@types/stylelint"],
+  "dev_additions": {"postcss": "8.5.35"}
+}
+```
+
+All affected parents must move or have explicit permission for dev removal.
+Other unlisted declarations stay fixed. Include permitted companion upgrades
+if a held peer blocks the group. The Core Z3 solver minimizes removals, then
+changes, then prefers newer stable releases within approved lines in package
+name order. It checks Node engines on new versions, peers involving the group
+and ordinary and optional dependencies on group providers. Requiring a common
+provider is conservative. Yarn can otherwise select a nested copy. Other
+existing peer conflicts and transitive placement require separate checks.
+
+Planning uses the same host's anonymous `get_upgrade_plan` registry cache
+(up to 24 hours, matching registry and transport context, no implicit fetch).
+Populate it for all current declarations and proposed additions through an
+authorized planning run. For additions use an isolated manifest containing
+those declarations. A missing, stale or mismatched entry requires a refresh.
+The solver supports up to 256 original roots, 16 names in scope and 1024
+version choices in total. BLOCKED refers to the supplied scope and available
+candidates. UNKNOWN is inconclusive. Neither permits widening the scope.
+
+A PROPOSED result includes `verification.arguments`. Review the edits, then
+prepare an isolated trial as above. Pass the arguments with the trial path as
+`candidate_project_path` to `verify_parent_group`. The source digest detects
+a changed baseline. Verification independently audits both locks using the
+live or snapshot settings described above. It checks the supplied edits,
+not the authenticity of a caller's claim that the solver selected them.
+The planning cache never counts as audit evidence.
+
+Read `targetStatus` for the shared finding, `findings` for other affected paths,
+`newViaParent` for regressions and `candidate.status` for YELLOW. A successful
+target fix can leave other High packages. `PLAN_REMAINING_GAPS` returns the
+remaining High/Critical packages and their direct parents in `remainingFindings`.
+Recheck the application and all existing gates before any authorized edit.
+
 ## General audit (opt-in server)
 
 Run the audit-enabled server with the same interpreter/environment as MCP:

@@ -859,7 +859,7 @@ def execute(request: dict) -> dict:
             if runner.view_denied.is_set():
                 raise AuditError("standalone-audit-egress-denied", "The metadata route was not verified")
             result = assess(manual, snapshot, registry, inventory, path_map, stdout, code, rows, report["generatedAt"],
-                            trial=trial, change=change)
+                            trial=trial, change=change, group=request.get("parentGroup"))
             report["lag"].update(complete=result["freshness"]["unknown"] == 0,
                                  unknownDeclarations=result["freshness"]["unknown"],
                                  okDeclarations=result["freshness"]["confirmed"])

@@ -133,11 +133,30 @@ timestamp and label. Never switch endpoints or loosen host restrictions on failu
 
 - Read `postUpgradeAssessment.status`. On FAIL inspect `followup.directParents`,
   the exact paths and the freshness gap. Prefer an in-range lock refresh when possible.
-  When `followup.action=REPLAN`, recheck the inputs and existing authority, then
+  For `followup.sharedFindings`, use the group flow below. For individual roots,
+  when `followup.action=REPLAN`, recheck the inputs and existing authority, then
   call `get_upgrade_plan` using `followup.nextCall.arguments` for those parents.
   Preserve exclusions, pins, peer and engine constraints. If the original goal
   requires an exact target or a hold, do not replace it with a broader objective.
-- Before crediting a parent update for a transitive High/Critical finding, check
+- For a shared finding, call `plan_parent_group` with its exact package name as
+  `finding`, the source project, registry, audit source, actual `node_version`
+  and approved major lines for the parents and permitted companions. Never
+  translate a hold or exact intent into permission for a whole major line.
+  Only supply `approved_dev_removals` and exact `dev_additions` with explicit
+  authority. Preserve the behavior of any replaced plugins and their licenses.
+  Missing planning cache evidence requires a permitted `get_upgrade_plan` refresh
+  for the same registry and declarations, including proposed additions in a copy.
+  Never relax host policy. Report BLOCKED or UNKNOWN when unresolved.
+- For a PROPOSED group, check all gates including STOP_BEFORE_INSTALL. Review
+  the exact edits. When authorized, resolve them together in an isolated copy
+  with the approved Yarn Classic CLI and scripts disabled. Use
+  `verification.arguments` unchanged plus the copy's `candidate_project_path`
+  with `verify_parent_group`. Preserve the source digest. Inspect `targetStatus`,
+  `newViaParent`, `newOrEscalatedHighCritical`, `remainingFindings` and
+  `candidate.status`. If PLAN_REMAINING_GAPS, start from that trial's evidence
+  after reviewing the migration and checking its behavior. Stop on repeated
+  locks or failed group attempts. Group clearance alone cannot establish YELLOW.
+- Before crediting a single parent update for a transitive High/Critical finding, check
   the plan and all installation gates, including STOP_BEFORE_INSTALL. When
   authorized, prepare a separate copy of the original manifest, lock and matching
   configuration. Pin one permitted parent to the exact proposed stable version.

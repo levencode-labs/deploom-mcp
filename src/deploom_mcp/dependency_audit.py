@@ -169,7 +169,8 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
                              output_dir: str | None = None,
                              use_system_proxy: bool | None = None,
                              _candidate_binding: dict | None = None,
-                             _upgrade_source: str | None = None, _parent_trial: dict | None = None) -> dict[str, Any]:
+                             _upgrade_source: str | None = None, _parent_trial: dict | None = None,
+                             _parent_group: dict | None = None) -> dict[str, Any]:
     """Audit an input snapshot, not the mutable checkout or installed runtime.
 
     Cancellation propagates; the shared async process runner kills the entire
@@ -220,6 +221,9 @@ async def audit_dependencies(*, project_path: str, package_manager: str = "auto"
         base = Path(os.path.abspath(os.path.expanduser(output_dir or os.environ.get("DEPLOOM_MCP_STATE_DIR") or str(Path.home() / ".deploom-mcp"))))
         if resolve_output_outside(root, base) is None:
             raise AuditError("output-inside-project", "audit state/output must not overlap the canonical workspace root")
+        if _parent_group is not None:
+            request["parentGroup"] = {**_parent_group, "cache": str(base / "registry-metadata-cache"),
+                                      "allowRedirects": not restricted_host}
         core, provenance = _core_provenance()
         run_id = "audit-" + uuid.uuid4().hex
         run_dir = base / "audits" / run_id

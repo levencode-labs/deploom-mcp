@@ -14,7 +14,7 @@ from deploom_mcp.goal_contract import GoalContractError
 from deploom_mcp.workspace_input_io import bound_directory, open_bound_file
 
 
-def _local_inputs(path, required, optional=(), *, check_only=False):
+def _local_inputs(path, required, optional=(), *, check_only=False, max_file=None):
     from deploom_mcp.audit_worker import MAX_FILE
 
     if not path.is_absolute() or ".." in path.parts or str(path).startswith(("//", "\\\\")):
@@ -37,8 +37,8 @@ def _local_inputs(path, required, optional=(), *, check_only=False):
                 if check_only:
                     continue
                 with open_bound_file(file, parent) as stream:
-                    inputs[name] = stream.read(MAX_FILE + 1)
-                if len(inputs[name]) > MAX_FILE or sum(map(len, inputs.values())) > 64 * 1024 * 1024:
+                    inputs[name] = stream.read((max_file or MAX_FILE) + 1)
+                if len(inputs[name]) > (max_file or MAX_FILE) or sum(map(len, inputs.values())) > 64 * 1024 * 1024:
                     raise AuditError("input-too-large", "Audit input exceeds size limit")
     except (OSError, GoalContractError) as exc:
         raise AuditError("audit-local-path-required", "Could not bind local audit inputs") from exc
@@ -91,7 +91,8 @@ def check_project(inputs, manifests, project, root):
             raise AuditError("audit-invalid-declaration", "Expected named registry declarations")
 
 
-def assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, generated_at, saved=None, *, trial=None, change=None):
+def assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, generated_at, saved=None, *,
+           trial=None, change=None, group=None):
     """Project the captured native evidence through the same gate as the Core CLI."""
     if not inventory["complete"] or not manual._inventory_response_verified(stdout, code, path_map):
         raise AuditError("audit-inventory-unverified", "npm response does not cover the Yarn inventory")
@@ -120,6 +121,14 @@ def assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, g
     result["generatedAt"] = generated_at
     result["inventorySize"] = len(path_map)
     result["lagging"] = sorted({row["name"] for row in lag if row["status"] == "lagging"})
+    if group:
+        from deploom_mcp.parent_group import plan
+        try:
+            result["groupPlan"] = plan(manual, snapshot, registry, result, group)
+        except AuditError:
+            raise
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise AuditError("group-invalid-evidence", "Cannot model these declarations or metadata") from exc
     if trial and result["status"] in ("PASS", "FAIL"):
         from deploom_mcp.parent_trial import compare_findings
         lower = {name for name, row in details["packages"].items() if row["severity"] not in result["limits"]}
@@ -153,7 +162,7 @@ def read_snapshot(request):
     inventory = manual.canonical_yarn_inventory(snapshot)
     path_map = manual._write_yarn_inventory_lock(Path(request["privateDir"]), inventory)
     result = assess(manual, snapshot, registry, inventory, path_map, stdout, code, lag, generated, saved,
-                    trial=trial, change=change)
+                    trial=trial, change=change, group=request.get("parentGroup"))
     after, _, issues = collect_inputs(root, project, standalone=True)
     if issues or inputs != after:
         raise AuditError("audit-input-changed", "Dependency inputs changed during assessment")
@@ -168,20 +177,31 @@ def followup(assessment, approved, project, registry, *, allow_latest=False):
         return {"action": assessment["nextAction"]}
     excess = assessment["overLimit"]
     roots = {}
+    shared = {}
     truncated = False
     for finding in assessment["findings"]:
         if finding["severity"] not in excess:
             continue
+        parents = set()
+        complete = True
         for version in finding["versions"]:
             truncated |= version["rootCount"] > len(version["paths"])
+            complete &= version["rootCount"] == len(version["paths"])
             for path in version["paths"]:
                 roots.setdefault(path["directPackage"], set()).add(finding["package"])
+                parents.add(path["directPackage"])
+                complete &= len(path.get("chain", [])) > 1
+        if complete and 2 <= len(parents) <= 16:
+            shared[finding["package"]] = sorted(parents)
     stale = assessment["lagging"] if assessment["freshness"]["shortfall"] else []
     candidates = set(roots).union(stale)
     allowed = sorted(name for name in candidates if approved.get(name))
     result = {"action": "REVIEW_SCOPE", "rootPathsTruncated": truncated,
               "directParents": {name: sorted(roots[name]) for name in sorted(roots)},
               "outsideApproval": sorted(candidates.difference(allowed))}
+    if shared:
+        result["sharedFindings"] = shared
+        result["groupTool"] = "plan_parent_group"
     if allow_latest is True and allowed and not truncated and len(allowed) <= 1024:
         result.update(action="REPLAN", nextCall={"tool": "get_upgrade_plan", "arguments": {
             "project_path": project, "registry": registry, "target_level": "yellow",
@@ -193,7 +213,7 @@ def followup(assessment, approved, project, registry, *, allow_latest=False):
 
 
 async def audit_upgrade(project_path, registry, source, approved_version_lines=None, deadline_seconds=180,
-                        *, allow_latest_in_approved_lines=False, _trial=None):
+                        *, allow_latest_in_approved_lines=False, _trial=None, _group=None):
     error = {"ok": False, "status": "UNKNOWN", "runtimeVerified": False, "nextAction": "REPEAT_AUDIT"}
     try:
         if source not in ("live", "snapshot") or not registry:
@@ -206,7 +226,7 @@ async def audit_upgrade(project_path, registry, source, approved_version_lines=N
             raise AuditError("audit-registry-not-approved", "Host must approve the exact HTTPS audit registry")
         response = await audit_dependencies(project_path=project_path, package_manager="yarn-classic",
             registry=registry, deadline_seconds=deadline_seconds, include_lag=True, _upgrade_source=source,
-            _parent_trial=_trial)
+            _parent_trial=_trial, _parent_group=_group)
     except AuditError as exc:
         return {**error, "error": {"code": exc.code, "message": str(exc)}}
     except OSError:

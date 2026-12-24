@@ -176,9 +176,9 @@
   "schemaSha256": "86ea293498c42a79662127c95133e08d63728704a82c34d780f6515c6f876712",
   "schemaVersion": 1,
   "skill": {
-    "bundleSha256": "51c913eb75fcbc0b4e1cc6fc407b7e7875a527b5f922ab341004ec14f2fab296",
-    "contractVersion": "2.0.37"
+    "bundleSha256": "e8bec66740d69223c4d8cb2a47d06d2c8a7ff8fd2ce7d928bd35cfec1e3763b1",
+    "contractVersion": "2.0.38"
   },
-  "skillManifestSha256": "bee9492d9653b4e5aa5a4360811337c6656cd053d2b6c1363b3e776bdaed6b62",
+  "skillManifestSha256": "1b296eea2a5abdfe2bb11008c785713a6d1248cb82a8266e7a9a99c2d27f46cf",
   "workspaceSchemaSha256": "055cb0565a2b31e503d269a1ddf8bf0af50aba54f512b6f8cfbeb6b7287b21b8"
 }
