@@ -29,6 +29,7 @@ class Registry:
         self.covered, self.package, self.tls = covered, package, tls
         self.findings, self.fail, self.redirect = findings, fail, redirect
         self.requests, self.payloads = [], []
+        self.metadata_redirect = None
 
     def __enter__(self):
         outer = self
@@ -63,6 +64,11 @@ class Registry:
                 self.emit(404, {"error": "unsupported test endpoint"})
             def do_GET(self):
                 outer.requests.append(self.path)
+                if outer.metadata_redirect:
+                    self.send_response(307)
+                    self.send_header("Location", outer.metadata_redirect + self.path)
+                    self.end_headers()
+                    return
                 name = unquote(self.path.lstrip("/").split("?")[0])
                 self.emit(200, {"name": name, "dist-tags": {"latest": "2.0.0"}, "time": {"created": "2023-01-01T00:00:00Z", "modified": "2026-01-01T00:00:00Z", "1.0.0": "2023-01-01T00:00:00Z", "2.0.0": "2026-01-01T00:00:00Z"}, "versions": {version: {"name": name, "version": version, "dist": {"tarball": outer.url + "/never-download.tgz"}} for version in ("1.0.0", "2.0.0")}})
             def log_message(self, *args):
@@ -122,7 +128,8 @@ class NativeAuditTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.base = Path(self.temp.name)
+        # Windows TEMP can be an 8.3 alias. Bound reads require the canonical directory name.
+        self.base = Path(self.temp.name).resolve()
         self.project = self.base / "project"
         self.project.mkdir()
         self.outputs = self.base / "evidence"
@@ -210,7 +217,7 @@ class NativeAuditTests(unittest.TestCase):
         self.assertEqual("HOST_APPROVED_EXPLICIT", report["registry"]["auditSource"])
         self.assert_preserved(before)
 
-    def test_private_npm_finding_can_fetch_packument_from_approved_tls_mirror(self):
+    def loopback_tls(self):
         from cryptography import x509
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import ec
@@ -231,7 +238,57 @@ class NativeAuditTests(unittest.TestCase):
         ))
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert_path, key_path)
+        return tls, cert_path
 
+    def test_upgrade_uses_one_approved_tls_registry_for_inventory_and_freshness(self):
+        from deploom_mcp.post_upgrade import audit_upgrade
+        tls, cert_path = self.loopback_tls()
+        with Registry(tls=tls) as mirror:
+            before = self.fixture("yarn-classic", mirror.url)
+            with patch.dict(os.environ, {"DEPLOOM_MCP_STATE_DIR": str(self.outputs),
+                    "DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY": mirror.url,
+                    "NODE_EXTRA_CA_CERTS": str(cert_path), "NPM_CONFIG_USERCONFIG": str(self.base / "none")}):
+                result = asyncio.run(audit_upgrade(str(self.project), mirror.url, "live", {"sample-dep": [1]},
+                                                   allow_latest_in_approved_lines=True))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual("FAIL", result["postUpgradeAssessment"]["status"])
+        self.assertEqual(1, result["postUpgradeAssessment"]["freshness"]["shortfall"])
+        self.assertEqual(["sample-dep"], result["followup"]["nextCall"]["arguments"]["mutable_packages"])
+        self.assertIn("/sample-dep", mirror.requests)
+        self.assert_preserved(before)
+
+    def test_live_upgrade_rejects_freshness_redirect(self):
+        from deploom_mcp.post_upgrade import audit_upgrade
+        tls, cert_path = self.loopback_tls()
+        with Registry(tls=tls) as other, Registry(tls=tls, findings=False) as mirror:
+            mirror.metadata_redirect = other.url
+            before = self.fixture("yarn-classic", mirror.url)
+            with patch.dict(os.environ, {"DEPLOOM_MCP_STATE_DIR": str(self.outputs),
+                    "DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY": mirror.url,
+                    "NODE_EXTRA_CA_CERTS": str(cert_path), "NPM_CONFIG_USERCONFIG": str(self.base / "none")}):
+                result = asyncio.run(audit_upgrade(str(self.project), mirror.url, "live"))
+        self.assertEqual("UNKNOWN", result["status"])
+        self.assertEqual("standalone-audit-egress-denied", result["error"]["code"])
+        self.assertIn("/sample-dep", mirror.requests)
+        self.assertEqual([], other.requests)
+        self.assert_preserved(before)
+
+    def test_live_upgrade_rejects_inventory_redirect(self):
+        from deploom_mcp.post_upgrade import audit_upgrade
+        tls, cert_path = self.loopback_tls()
+        with Registry(tls=tls) as other, Registry(tls=tls, redirect=other.url) as mirror:
+            before = self.fixture("yarn-classic", mirror.url)
+            with patch.dict(os.environ, {"DEPLOOM_MCP_STATE_DIR": str(self.outputs),
+                    "DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY": mirror.url,
+                    "NODE_EXTRA_CA_CERTS": str(cert_path), "NPM_CONFIG_USERCONFIG": str(self.base / "none")}):
+                result = asyncio.run(audit_upgrade(str(self.project), mirror.url, "live"))
+        self.assertEqual("UNKNOWN", result["status"])
+        self.assertEqual("standalone-audit-egress-denied", result["error"]["code"])
+        self.assertEqual([], other.requests)
+        self.assert_preserved(before)
+
+    def test_private_npm_finding_can_fetch_packument_from_approved_tls_mirror(self):
+        tls, cert_path = self.loopback_tls()
         package = "@fixture/sample"
         with Registry(package=package, tls=tls) as mirror:
             before = self.scoped_fixture(mirror.url)

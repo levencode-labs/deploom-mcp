@@ -19,6 +19,7 @@ const port = protocol => protocol === 'https:' ? '443' : '80';
 const hostname = value => String(value || '').toLowerCase().replace(/^\[|\]$/g, '');
 let denied = false;
 let coverageMissing = false;
+const viewOnly = process.env.DEPLOOM_AUDIT_GUARD_VIEW === '1';
 let bulkResponseSeen = false;
 fs.writeFileSync(statusFile, 'ready');
 
@@ -36,12 +37,12 @@ function restrict(transport, protocol) {
         const method = String(options.method || 'GET').toUpperCase();
         const path = String(options.path || '');
         // npm may fetch package metadata to calculate the impact of a finding.
-        const metadata = bulkResponseSeen && method === 'GET' && path.startsWith(base + '/')
+        const metadata = (bulkResponseSeen || viewOnly) && method === 'GET' && path.startsWith(base + '/')
             && /^(?:(?:@|%40)[A-Za-z0-9_.~-]+(?:\/|%2f))?[A-Za-z0-9_~-][A-Za-z0-9_.~-]*$/i.test(path.slice(base.length + 1));
         if (denied || protocol !== registry.protocol || (options.protocol && options.protocol !== protocol)
             || hostname(options.hostname || options.host) !== hostname(registry.hostname)
             || String(options.port || port(protocol)) !== (registry.port || port(protocol))
-            || options.socketPath || (!metadata && (method !== 'POST' || !allowedPaths.has(path)))) {
+            || options.socketPath || (!metadata && (viewOnly || method !== 'POST' || !allowedPaths.has(path)))) {
             deny();
             throw Object.assign(new Error('Scoped audit request denied'), { code: 'DEPLOOM_AUDIT_EGRESS_DENIED' });
         }
@@ -49,6 +50,8 @@ function restrict(transport, protocol) {
         request.prependListener('response', response => {
             if (response.statusCode >= 300 && response.statusCode < 400) {
                 deny();
+            } else if (!denied && viewOnly && metadata) {
+                fs.writeFileSync(statusFile, 'observed');
             } else if (!denied && !metadata) {
                 const successfulBulk = path === bulkPath && response.statusCode >= 200 && response.statusCode < 300;
                 bulkResponseSeen ||= successfulBulk;

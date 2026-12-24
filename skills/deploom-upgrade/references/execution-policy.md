@@ -119,6 +119,32 @@ migration report, with removal conditions such as a verified upstream repair.
    install evidence for the final state and re-run the required clean install.
    After source/config changes, refresh affected checks. Retain earlier failures.
 
+### Yarn Classic audit loop
+
+Use `audit_upgrade` only for a standalone Yarn Classic project targeting default
+YELLOW (80% within 12 months, no Critical and at most one High package).
+Provide an absolute `project_path`, the approved `registry` and only major lines
+already authorized for changes in `approved_version_lines`. Omit protected packages.
+Only set `allow_latest_in_approved_lines=true` when the existing intent explicitly
+allows the latest compatible release within those lines. Otherwise review scope.
+Use `source=live` only when authorized to transmit inventory and release metadata.
+Use `source=snapshot` for explicitly host-pinned historical evidence. Preserve its
+timestamp and label. Never switch endpoints or loosen host restrictions on failure.
+
+- Read `postUpgradeAssessment.status`. On FAIL inspect `followup.directParents`,
+  the exact paths and the freshness gap. Prefer an in-range lock refresh when possible.
+  When `followup.action=REPLAN`, recheck the inputs and existing authority, then
+  call `get_upgrade_plan` using `followup.nextCall.arguments` for those parents.
+  Preserve exclusions, pins, peer and engine constraints. If the original goal
+  requires an exact target or a hold, do not replace it with a broader objective.
+- Inspect the new plan and its full evidence. Respect STOP_BEFORE_INSTALL. After an
+  authorized edit, regenerate the lock and audit again. A parent move alone proves
+  no transitive fix. If the same lock or blockers recur, stop retrying and explain
+  the needed migration or authorization. Never widen approved major lines.
+- On UNKNOWN or incomplete coverage, obtain fresh evidence. On PASS verify the
+  install and project checks separately. A historical snapshot cannot certify a
+  current release. The tool does not edit the project or install packages.
+
 For a Yarn Classic transitive advisory, use `lockfileRootAttribution` from
 `audit_dependencies` to identify the exact version and direct declarations
 that reach it. Partial attribution leaves other paths unknown. Preserve the

@@ -5,7 +5,7 @@ description: Plan and execute JavaScript and TypeScript dependency upgrades with
 
 # deploom-upgrade
 
-**Contract version: 2.0.35.** Canonical file hashes are in `contract.json`.
+**Contract version: 2.0.36.** Canonical file hashes are in `contract.json`.
 
 Use `get_upgrade_plan` for health/policy planning evidence. For an explicitly
 agreed functional-maintenance or finite coupled goal, use `get_goal_plan` and
@@ -155,6 +155,8 @@ compatibility. Preserve peer/engine/scope constraints and final-state checks.
    After each executed cohort, compare the current audit and freshness with the
    original goal. Continue independent in-scope cohorts while a gap remains.
    A partial reduction is a checkpoint.
+   For standalone Yarn Classic and default YELLOW, use `audit_upgrade` when
+   available. Follow the audit loop in `references/execution-policy.md`.
    For a flat `get_upgrade_plan` request, send the objective, `target_mode`
    and scope. Use the user's explicit registry or let the host select its
    approved project route. If the MCP cannot resolve the project registry,

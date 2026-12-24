@@ -7,7 +7,7 @@ This repository is the **headless planning boundary** of the DepLoom ecosystem.
 ```text
 ┌──────────────────────────────────────────────────────────────┐
 │ MCP client (OpenCode / other)                                 │
-│   get_upgrade_plan (one tool, stdio transport)                │
+│   get_upgrade_plan, audit_upgrade (stdio transport)           │
 └───────────────────────────┬──────────────────────────────────┘
                             │
 ┌───────────────────────────▼──────────────────────────────────┐

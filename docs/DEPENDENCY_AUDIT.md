@@ -1,7 +1,50 @@
-# Read-only dependency audit (opt-in MCP server)
+# Read-only dependency audit
 
-This feature is developed separately from the frozen 13-session A/B build.
-Neither the default planning server, the pinned Core nor the Skill is changed.
+## YELLOW after a Yarn Classic upgrade
+
+The standard MCP server exposes `audit_upgrade` for one standalone Yarn Classic
+project. The HTTP pilot allowlist is unchanged. The fixed thresholds are no
+Critical packages, at most one High package, and 80% of direct declarations
+within twelve months. Use a separate route for workspaces and custom policies.
+
+```json
+{
+  "project_path": "/absolute/path/to/app",
+  "registry": "https://registry.example.invalid",
+  "source": "live",
+  "approved_version_lines": {"build-tool": [3]},
+  "allow_latest_in_approved_lines": true
+}
+```
+
+Use full local paths for the project and snapshot. Links, reparse points,
+mapped drives and Windows short-name aliases are rejected.
+
+Live mode uses the existing isolated audit worker. The host must opt in with
+`DEPLOOM_STANDALONE_AUDIT_EGRESS_REGISTRY` set to the exact approved HTTPS
+registry. This sends inventory and queries publish dates. Restricted hosts,
+scoped routes without metadata authorization and missing evidence must remain
+unverified. Do not change host policy to obtain a result.
+
+For offline comparisons use `source=snapshot`. The host supplies a trusted,
+read-only Core Yarn inventory audit directory in `DEPLOOM_MCP_AUDIT_SNAPSHOT_DIR`
+and pins its two files with `DEPLOOM_MCP_AUDIT_SNAPSHOT_SHA256`, the lowercase
+SHA-256 of the bytes of `manual-audit.json`, one NUL byte, then the bytes of
+`yarn-inventory-npm-audit.json`. Obtain this pin from a trusted collection process.
+The client cannot select paths. The worker matches project inputs and registry,
+reconstructs lock attribution and preserves the original 24-hour age limit.
+Snapshots are historical evidence. There is no network fallback.
+
+`postUpgradeAssessment` explains the gaps. A FAIL can return a ready
+`followup.nextCall` for the agent to invoke. The call restricts mutable packages
+to relevant direct parents or lagging declarations intersected with explicitly
+approved major lines. The opt-in above is only for latest-compatible intent.
+Keep it false for holds, exact targets or unknown intent. Review the proposed
+assignment, re-audit after a lock change, and stop if there is no progress.
+The tool never installs or edits.
+If inline details are clipped, inspect the referenced full audit first.
+
+## General audit (opt-in server)
 
 Run the audit-enabled server with the same interpreter/environment as MCP:
 
@@ -9,9 +52,8 @@ Run the audit-enabled server with the same interpreter/environment as MCP:
 python -m deploom_mcp.audit_server
 ```
 
-It exposes `get_upgrade_plan`, `evaluate_assignment`, `explain_conflict` and `audit_dependencies`. The ordinary
-`python -m deploom_mcp` remains planning/decision-evidence-only (no native package audit). Do not change the executable,
-tool list or commit midway through the frozen experiment.
+This entry point adds `audit_dependencies` to the standard MCP tools.
+Keep the frozen experiment on its original commit and tool list.
 
 ## Request
 

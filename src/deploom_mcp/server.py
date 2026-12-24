@@ -1052,7 +1052,7 @@ def get_upgrade_plan(
         "with exact_targets; summary.exactTargetPolicy separates feasibility from "
         "final health, shortfall and original blockers; per-row lag proof may be "
         "unavailable. Flat postPlanGoal covers direct declarations. Audit the final lockfile "
-        "including transitives before claiming policy success. "
+        "including transitives before claiming policy success. Use audit_upgrade for standalone Yarn Classic YELLOW. "
         "Inspect decisionCompleteness, decisionEvidence and workspaceCoverage; "
         "read artifacts for missing critical evidence. STOP_BEFORE_INSTALL blocks package "
         "installation and scripts. Reconcile all workspace owners before applying. Unknown security/runtime stays "
@@ -1150,6 +1150,31 @@ async def get_upgrade_plan_tool(
     )
     return _result(_result_from_planning(result, req["policy"]))
 
+
+
+@server.tool(
+    name="audit_upgrade",
+    title="Check Yarn Classic YELLOW and scope the next upgrade plan",
+    description=(
+        "After a lock refresh, check one standalone Yarn Classic project. Fixed YELLOW: 80% of "
+        "direct declarations within 12 months, no Critical and at most one High package. "
+        "source=live sends inventory and metadata requests to a host-approved registry. "
+        "source=snapshot reads host-pinned Core evidence offline and retains its original age. "
+        "Pass only previously authorized approved_version_lines. Set allow_latest_in_approved_lines=true "
+        "only for packages authorized to move to the latest compatible version, never holds or exact pins. "
+        "On FAIL inspect followup.nextCall "
+        "and call get_upgrade_plan within existing authority. Re-audit the resulting lockfile. "
+        "Never install on STOP_BEFORE_INSTALL. UNKNOWN or a snapshot is not fresh live verification."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=True),
+)
+async def audit_upgrade_tool(project_path: str, registry: str, source: Literal["live", "snapshot"],
+                             approved_version_lines: Optional[Dict[str, List[int]]] = None,
+                             deadline_seconds: float = 180,
+                             allow_latest_in_approved_lines: bool = False) -> CallToolResult:
+    from deploom_mcp.post_upgrade import audit_upgrade
+    return _result(await audit_upgrade(project_path, registry, source, approved_version_lines, deadline_seconds,
+                                       allow_latest_in_approved_lines=allow_latest_in_approved_lines))
 
 
 @server.tool(
