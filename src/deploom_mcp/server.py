@@ -51,7 +51,7 @@ from deploom_mcp.planning_registry import planning_registry
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, WithJsonSchema
 
 from deploom_mcp import __version__
 from deploom_mcp.blueprint import (
@@ -1298,6 +1298,42 @@ async def explain_conflict_tool(
         expected_decision_digest=expected_decision_digest,
         max_items=max_items,
     ))
+
+
+# Validate in the handler. SDK validation errors can echo the original diagnostic.
+_FailurePhase = Annotated[Any, WithJsonSchema({
+    "type": "string", "enum": ["install", "build", "test", "lint", "typecheck"],
+})]
+_FailureSymptom = Annotated[Any, WithJsonSchema({"type": "string", "minLength": 1, "maxLength": 240})]
+_FailureTransitions = Annotated[Any, WithJsonSchema({
+    "type": "array", "maxItems": 8, "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["package", "from_version", "to_version", "package_manager"],
+        "properties": {key: {"type": "string", "maxLength": 180} for key in
+                       ("package", "from_version", "to_version", "package_manager")},
+    },
+})]
+
+
+@server.tool(
+    name="diagnose_upgrade_failure",
+    title="Check an upgrade failure against local migration knowledge",
+    description=(
+        "Provide phase and symptom (a diagnostic code or one sanitized line only, never raw logs, "
+        "paths or credentials). Optionally send up to eight exact transitions. Returns hypotheses, "
+        "checks and possible plan adjustments with local evidence references. Does not grant approval, "
+        "modify files, run checks or access the network."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+)
+async def diagnose_upgrade_failure_tool(
+    phase: _FailurePhase = None, symptom: _FailureSymptom = None, transitions: _FailureTransitions = None,
+) -> CallToolResult:
+    from deploom_mcp.failure_diagnosis import diagnose_upgrade_failure
+    from deploom_mcp.shared_records import directory
+
+    return _result(await asyncio.to_thread(diagnose_upgrade_failure, directory(), phase, symptom,
+                                           transitions=transitions))
 
 
 @server.tool(

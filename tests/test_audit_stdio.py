@@ -32,10 +32,23 @@ class AuditStdioTests(unittest.TestCase):
                         "get_goal_plan", "get_goal_report", "verify_goal_candidate", "apply_goal_candidate",
                         "get_goal_checkpoint", "observe_workspace_inventory_v1", "plan_workspace_snapshot_v1",
                         "get_workspace_plan_details", "model_workspace_upgrade_v1", "get_shared_migration_evidence",
-                        "get_shared_migration_knowledge_batch", "get_installed_state",
+                        "get_shared_migration_knowledge_batch", "get_installed_state", "diagnose_upgrade_failure",
                         "review_workspace_transitive_overrides_v1",
                     }, {tool.name for tool in tools.tools})
                     self.assertNotIn("preview_public_migration_check", {tool.name for tool in tools.tools})
+                    tool = next(t for t in tools.tools if t.name == "diagnose_upgrade_failure")
+                    self.assertEqual(tool.input_schema["properties"]["symptom"]["maxLength"], 240)
+                    for args, expected in (
+                        ({"phase": "build", "symptom": "ERR_REQUIRE_ESM"}, "MATCHED"),
+                        ({"phase": "install", "symptom": "unrecognized private-input"}, "UNKNOWN"),
+                        ({"phase": ["private-input"], "symptom": "ERESOLVE"}, "INVALID_REQUEST"),
+                        ({"symptom": "private-input"}, "INVALID_REQUEST"),
+                        ({"phase": "test", "symptom": "private-input\nsecond line"}, "INVALID_REQUEST"),
+                    ):
+                        reply = await session.call_tool(tool.name, args)
+                        self.assertEqual(reply.is_error, expected == "INVALID_REQUEST")
+                        self.assertEqual(reply.structured_content["status"], expected)
+                        self.assertNotIn("private-input", reply.model_dump_json())
                     evidence = await session.call_tool("get_shared_migration_evidence", {
                         "package": "react-dom", "from_version": "18.2.0", "to_version": "18.3.1"})
                     self.assertFalse(evidence.is_error)

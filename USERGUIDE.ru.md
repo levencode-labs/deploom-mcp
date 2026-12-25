@@ -4,7 +4,7 @@
 
 Это руководство для установки **опубликованного wheel и подключения локального MCP**. Deploom Desktop, отдельная установка Core и клонирование исходников не нужны. Для первой пробы лучше использовать публичный/синтетический проект; работу с приватными зависимостями и сетевыми источниками нужно разрешать отдельно.
 
-> **Версия в примерах:** Deploom MCP **0.2.40**, канонический Skill **2.0.38**. При переходе на новый релиз берите wheel и суммы из [одного выпуска](https://github.com/levencode-labs/deploom-mcp/releases/latest), не смешивая версии. Используйте эти команды после появления wheel 0.2.40 и списка контрольных сумм на странице релизов.
+> **Версия в примерах:** Deploom MCP **0.2.41**, канонический Skill **2.0.39**. При переходе на новый релиз берите wheel и суммы из [одного выпуска](https://github.com/levencode-labs/deploom-mcp/releases/latest), не смешивая версии. Используйте эти команды после появления wheel 0.2.41 и списка контрольных сумм на странице релизов.
 
 CLI 0.2.31 устанавливается на Windows x64, Linux glibc x64/arm64 и macOS arm64. Для установки wheel в системный Python действуют требования ниже. Планирование, проверка lock-файла, установленного дерева и выполнение команд проекта имеют разные результаты приёмки. Подтверждённые запуски final apply относятся к конкретным standalone npm-проектам на Windows. Исправление с доказательствами на проекте-доноре нужно проверить на проекте-получателе. Восстановление охватывает сохранённые файлы операции. Внешние эффекты установочных скриптов требуют отдельного восстановления.
 
@@ -18,8 +18,8 @@ CLI 0.2.31 устанавливается на Windows x64, Linux glibc x64/arm6
 $deploomHome = Join-Path $env:LOCALAPPDATA 'Deploom'
 python -m venv "$deploomHome\venv"  # Здесь должен вызываться Python 3.12
 $py = Join-Path $deploomHome 'venv\Scripts\python.exe'
-$wheel = 'deploom_mcp-0.2.40-py3-none-any.whl'
-$base = 'https://github.com/levencode-labs/deploom-mcp/releases/download/v0.2.40'
+$wheel = 'deploom_mcp-0.2.41-py3-none-any.whl'
+$base = 'https://github.com/levencode-labs/deploom-mcp/releases/download/v0.2.41'
 New-Item -ItemType Directory -Force "$deploomHome\downloads" | Out-Null
 Invoke-WebRequest "$base/$wheel" -OutFile "$deploomHome\downloads\$wheel"
 Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile "$deploomHome\downloads\SHA256SUMS.txt"
@@ -41,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Ошибка установки' }
 ```bash
 python3.12 -m venv "$HOME/.local/share/deploom/venv"
 PY="$HOME/.local/share/deploom/venv/bin/python"
-"$PY" -m pip install 'https://github.com/levencode-labs/deploom-mcp/releases/download/v0.2.40/deploom_mcp-0.2.40-py3-none-any.whl'
+"$PY" -m pip install 'https://github.com/levencode-labs/deploom-mcp/releases/download/v0.2.41/deploom_mcp-0.2.41-py3-none-any.whl'
 "$PY" -m pip check
 "$PY" -c 'import importlib.metadata as m; print(m.version("deploom-mcp"))'
 ```
@@ -148,7 +148,7 @@ args = ["-m", "deploom_mcp"]
 
 ### Проверки перед установкой в версии из исходников
 
-В исходниках используется Skill **2.0.38**. Опубликованный выше wheel поставляется со своей версией Skill. В плане для одного манифеста сравните `evaluatedTargetDeclarationCount` и `targetDeclarationCount` в разделе `workspaceCoverage`. Корневой план может охватывать ноль из десятков объявлений. Сверьте всех владельцев и поставщиков peer-зависимостей. При неполном поиске проверьте недостающие манифесты вручную.
+В исходниках используется Skill **2.0.39**. Опубликованный выше wheel поставляется со своей версией Skill. В плане для одного манифеста сравните `evaluatedTargetDeclarationCount` и `targetDeclarationCount` в разделе `workspaceCoverage`. Корневой план может охватывать ноль из десятков объявлений. Сверьте всех владельцев и поставщиков peer-зависимостей. При неполном поиске проверьте недостающие манифесты вручную.
 
 При `MALICIOUS_PACKAGE` действует `STOP_BEFORE_INSTALL`, даже если тяжесть неизвестна. Уточните источник пакета и цепочку зависимостей без запуска скриптов. После согласованного удаления или замены затронутой версии заново проверьте разрешённое дерево.
 
