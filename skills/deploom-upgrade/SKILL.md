@@ -5,7 +5,7 @@ description: Plan and execute JavaScript and TypeScript dependency upgrades with
 
 # deploom-upgrade
 
-**Contract version: 2.0.38.** Canonical file hashes are in `contract.json`.
+**Contract version: 2.0.39.** Canonical file hashes are in `contract.json`.
 
 Use `get_upgrade_plan` for health/policy planning evidence. For an explicitly
 agreed functional-maintenance or finite coupled goal, use `get_goal_plan` and
@@ -283,6 +283,14 @@ transitions if the tool is available. Supply up to 32 exact
 `{package, from_version, to_version, package_manager}` tuples established
 by the approved project inventory or plan. Preserve omitted counts and
 continue with the project checks when coverage is unavailable.
+
+When an upgrade check fails, compare with the unchanged baseline. If available,
+call `diagnose_upgrade_failure` with the phase and a diagnostic code or one
+sanitized line. Never send raw logs, paths, credentials or private identifiers.
+Include up to eight relevant exact transitions when allowed. Inspect evidence
+and reproduce the cause before revising a plan. Keep existing scope, exclusions,
+security policy and required checks. Rerun the failed check and affected checks.
+A heuristic match alone cannot authorize an edit or certify a fix.
 
 The collective lookup reads an already-signed edition locally. Skip
 additional lookups for private scopes or unconfirmed public package origins.
