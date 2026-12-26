@@ -43,12 +43,22 @@ def identity(tag):
     if os.environ.get('EXPECTED_TAG_OBJECT',tag_object)!=tag_object:raise ReleaseError('TAG_OBJECT_CHANGED_DURING_RELEASE')
     return {'package':name,'version':version,'tag':tag,'repository':repo,'commit':head,'tagObject':tag_object}
 
+def identify(tag):
+    value = identity(tag)
+    remote_tag_matches(value)
+    with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf8') as stream:
+        for key in ('commit', 'tag', 'version', 'tagObject'):
+            stream.write(f'{key}={value[key]}\n')
+
+
 def wait_main(tag):
+    if not os.environ.get('EXPECTED_TAG_OBJECT'):
+        raise ReleaseError('PREFLIGHT_TAG_OBJECT_MISSING')
     value=identity(tag);workflows=['ci.yml']+(['audit.yml'] if value['package']=='deploom-mcp' else [])
-    deadline=time.monotonic()+1200;completed={}
+    deadline=time.monotonic()+1200
     while time.monotonic()<deadline:
+        completed={}
         for workflow in workflows:
-            if workflow in completed:continue
             endpoint='repos/'+value['repository']+'/actions/workflows/'+workflow+'/runs?event=push&branch=main&head_sha='+value['commit']+'&per_page=10'
             rows=api(endpoint)['workflow_runs']
             rows=[r for r in rows if r['head_sha']==value['commit'] and r['event']=='push' and r['head_branch']=='main']
@@ -58,9 +68,8 @@ def wait_main(tag):
                 if latest['conclusion']!='success':raise ReleaseError('REQUIRED_MAIN_CI_NOT_GREEN: '+latest['html_url'])
                 completed[workflow]=latest['html_url']
         if len(completed)==len(workflows):
-            out=Path(os.environ['GITHUB_OUTPUT'])
-            with out.open('a',encoding='utf8') as stream:
-                for k in ('commit','tag','version','tagObject'):stream.write(k+'='+value[k]+'\n')
+            remote_tag_matches(value)
+            with Path(os.environ['GITHUB_OUTPUT']).open('a',encoding='utf8') as stream:
                 stream.write('ciRuns='+json.dumps(completed,sort_keys=True)+'\n')
             print(json.dumps({'status':'EXACT_MAIN_CI_GREEN','commit':value['commit'],'runs':completed}));return
         time.sleep(min(20,max(0,deadline-time.monotonic())))
@@ -188,9 +197,10 @@ def publish(tag,folder):
     print(json.dumps({'status':'PUBLISHED','tag':tag,'commit':value['commit'],'url':final['html_url']}))
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['wait-main','build','publish']);p.add_argument('--tag',required=True);p.add_argument('--artifacts',default='release-artifacts');args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['identify','wait-main','build','publish']);p.add_argument('--tag',required=True);p.add_argument('--artifacts',default='release-artifacts');args=p.parse_args()
     try:
-        if args.action=='wait-main':wait_main(args.tag)
+        if args.action=='identify':identify(args.tag)
+        elif args.action=='wait-main':wait_main(args.tag)
         elif args.action=='build':build_assets(args.tag)
         else:publish(args.tag,args.artifacts)
         return 0
