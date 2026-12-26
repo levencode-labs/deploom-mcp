@@ -98,7 +98,63 @@ class ReleaseStateTests(unittest.TestCase):
         with patch.object(release,'git',side_effect=transport),self.assertRaisesRegex(release.ReleaseError,'REMOTE_TAG_CONFLICT'):release.push_release(self.root,state)
         self.assertEqual(push,[])
 
+    def test_preflight_handoff_requires_the_same_live_annotated_tag_after_main_ci(self):
+        repo = 'levencode-labs/deploom-mcp'
+        tag = 'v0.1.1'
+        (self.root/'pyproject.toml').write_bytes(self.original.replace(b'deploom-core', b'deploom-mcp'))
+        self.call('commit', '-am', 'MCP source')
+        commit = self.call('rev-parse', 'HEAD')
+        self.call('update-ref', 'refs/remotes/origin/main', commit)
+        self.call('tag', '-a', tag, '-m', 'release')
+        tag_object = self.call('rev-parse', 'refs/tags/'+tag)
+        output = self.root/'outputs.txt'
+        evidence = {'ci.yml': f'https://github.com/{repo}/actions/runs/10',
+                    'audit.yml': f'https://github.com/{repo}/actions/runs/11'}
+        ref = f'repos/{repo}/git/ref/tags/{tag}'
+        original_ref = {'object': {'type': 'tag', 'sha': tag_object}}
+        responses = {
+            ref: original_ref,
+            f'repos/{repo}/git/tags/{tag_object}': {'tag': tag, 'object': {'type': 'commit', 'sha': commit}},
+        }
+        for workflow, url in evidence.items():
+            run = {'id': 10, 'head_sha': commit, 'event': 'push', 'head_branch': 'main',
+                   'status': 'completed', 'conclusion': 'success', 'html_url': url}
+            endpoint = f'repos/{repo}/actions/workflows/{workflow}/runs?event=push&branch=main&head_sha={commit}&per_page=10'
+            responses[endpoint] = {'workflow_runs': [run, {**run, 'id': 12, 'head_sha': self.base, 'conclusion': 'failure'}]}
+
+        env = {'GITHUB_REPOSITORY': repo, 'GITHUB_SHA': commit, 'GITHUB_OUTPUT': str(output), 'EXPECTED_TAG_OBJECT': ''}
+        with patch.object(ci, 'ROOT', self.root), patch.object(ci, 'api', side_effect=responses.__getitem__), patch.dict(os.environ, env):
+            os.environ.pop('EXPECTED_TAG_OBJECT')
+            ci.identify(tag)
+            self.assertEqual(dict(line.split('=', 1) for line in output.read_text().splitlines()),
+                             {'commit': commit, 'tag': tag, 'version': '0.1.1', 'tagObject': tag_object})
+            output.unlink()
+            with self.assertRaisesRegex(release.ReleaseError, 'PREFLIGHT_TAG_OBJECT_MISSING'):
+                ci.wait_main(tag)
+            os.environ['EXPECTED_TAG_OBJECT'] = tag_object
+            responses[ref] = {'object': {'type': 'tag', 'sha': '0'*40}}
+            with self.assertRaisesRegex(release.ReleaseError, 'REMOTE_ANNOTATED_TAG_CHANGED'):
+                ci.wait_main(tag)
+            self.assertFalse(output.exists())
+            responses[ref] = original_ref
+            ci.wait_main(tag)
+            self.assertEqual(json.loads(output.read_text().removeprefix('ciRuns=')), evidence)
+
 class ExactWorkflowIdentityTests(unittest.TestCase):
+    def test_main_ci_rerun_cannot_use_an_earlier_green_poll(self):
+        repo = 'levencode-labs/deploom-mcp'
+        commit = 'a'*40
+        run = {'id': 10, 'head_sha': commit, 'event': 'push', 'head_branch': 'main',
+               'status': 'completed', 'conclusion': 'success', 'html_url': f'https://github.com/{repo}/actions/runs/10'}
+        value = {'package': 'deploom-mcp', 'repository': repo, 'commit': commit, 'tagObject': 'b'*40}
+        first_poll = [{'workflow_runs': [run]}, {'workflow_runs': []}]
+        failed_retry = {'workflow_runs': [{**run, 'conclusion': 'failure'}]}
+        with patch.object(ci, 'identity', return_value=value), patch.object(ci.time, 'sleep'), \
+                patch.object(ci, 'api', side_effect=[*first_poll, failed_retry]), \
+                patch.dict(os.environ, {'EXPECTED_TAG_OBJECT': value['tagObject']}):
+            with self.assertRaisesRegex(release.ReleaseError, 'REQUIRED_MAIN_CI_NOT_GREEN'):
+                ci.wait_main('v0.1.1')
+
     def test_definition_on_moving_main_cannot_release_another_tag_commit(self):
         with patch.object(ci,'package',return_value=('deploom-core','0.1.2')),patch.object(ci,'git',return_value='a'*40),patch.dict(os.environ,{'GITHUB_REPOSITORY':'levencode-labs/deploom-core','GITHUB_SHA':'b'*40}):
             with self.assertRaisesRegex(release.ReleaseError,'DEFINITION_NOT_FROM_TAG'):ci.identity('v0.1.2')

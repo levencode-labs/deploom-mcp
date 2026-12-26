@@ -14,32 +14,57 @@ concurrency:
   group: component-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 jobs:
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.identity.outputs.commit }}
+      tag: ${{ steps.identity.outputs.tag }}
+      tagObject: ${{ steps.identity.outputs.tagObject }}
+      version: ${{ steps.identity.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Verify the annotated release tag and source commit
+        id: identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: python scripts/release_ci.py identify --tag "$RELEASE_TAG"
   qualify:
+    needs: identity
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: read
       actions: read
     outputs:
-      commit: ${{ steps.identity.outputs.commit }}
-      tag: ${{ steps.identity.outputs.tag }}
-      tagObject: ${{ steps.identity.outputs.tagObject }}
-      version: ${{ steps.identity.outputs.version }}
-      ciRuns: ${{ steps.identity.outputs.ciRuns }}
+      commit: ${{ needs.identity.outputs.commit }}
+      tag: ${{ needs.identity.outputs.tag }}
+      tagObject: ${{ needs.identity.outputs.tagObject }}
+      version: ${{ needs.identity.outputs.version }}
+      ciRuns: ${{ steps.main.outputs.ciRuns }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ needs.identity.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
-      - name: Wait for existing full main CI on this exact commit
-        id: identity
+      - name: Wait for full main CI and recheck the annotated tag
+        id: main
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ needs.identity.outputs.tag }}
+          EXPECTED_TAG_OBJECT: ${{ needs.identity.outputs.tagObject }}
         run: python scripts/release_ci.py wait-main --tag "$RELEASE_TAG"
   package:
     needs: qualify
@@ -82,20 +107,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   correctness:
-    needs: qualify
+    needs: identity
     uses: ./.github/workflows/correctness-preflight.yml
     with:
-      release_ref: ${{ needs.qualify.outputs.commit }}
+      release_ref: ${{ needs.identity.outputs.commit }}
   d1:
-    needs: qualify
+    needs: identity
     uses: ./.github/workflows/d1-pilot-preflight.yml
     with:
-      release_ref: ${{ needs.qualify.outputs.commit }}
+      release_ref: ${{ needs.identity.outputs.commit }}
   proxy:
-    needs: qualify
+    needs: identity
     uses: ./.github/workflows/proxy-osv-live.yml
     with:
-      release_ref: ${{ needs.qualify.outputs.commit }}
+      release_ref: ${{ needs.identity.outputs.commit }}
   linux-image:
     name: Linux amd64 image and cache smoke
     needs: [qualify, package, correctness, d1, proxy]
