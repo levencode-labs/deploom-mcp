@@ -75,6 +75,35 @@ dependencies and project checks using npm. A stale inventory rejects the patch.
 
 Set `migrationCard: true` for local project observations and suggested checks
 under `migrationCard.projectImpact`. This includes a local signed-cache lookup.
+For exact npm transitions, check `transitions[].repairReview` if present.
+`REVIEW_REQUIRED` reports a possible repair with source locations, original
+hashes, rationale and a suggested check. Review the current files and lock
+before acting. `UNKNOWN` covers incomplete evidence, including stale input.
+`NOT_OBSERVED_IN_SCOPE` only describes this narrow check. None of these
+statuses proves a build result, authorizes a codemod or changes a plan.
+Older servers omit this field. No rule is added to the signed knowledge format.
+
+- react-dom 18.3.1 to 19.0.0 checks direct imported render calls in the
+  declaring workspace. This is lexical evidence only. Confirm client mounting,
+  root lifetime, callbacks and hydration separately.
+- TypeScript 5.8.3 to 5.9.2 checks a root single-file DOM case. A host may
+  supply `DEPLOOM_MCP_TS59_LIB`, an absolute directory outside the project
+  containing the official 5.9.2 lib files. The helper verifies the pinned
+  digest of the 58 required declarations. No compiler is loaded from there.
+  Use the pinned 6.0.3 parser and checker with the target declarations as a
+  screening step. Rerun the real target compiler to verify a repair.
+  The supported tsconfig.json has only `files` (one relative .ts path)
+  and `compilerOptions` exactly as below. Files with imports, suppressed
+  diagnostics or other errors are outside this check. Declared or locked
+  @typescript/lib-* replacements disable this advice. The check assumes a
+  clean install from the lock. Review whether a copy
+  of the visible bytes may replace live sharing before changing code.
+
+```json
+{"target":"ES2022","module":"ESNext","strict":true,"noEmit":true,
+ "lib":["ES2022","DOM"],"types":[],"skipLibCheck":false}
+```
+
 Set `migrationEvidenceMode: "ON_DEMAND"` only for authorized public-source
 retrieval. See [Official migration evidence](OFFICIAL_MIGRATION_EVIDENCE.md)
 for the bundled parser, source policy and budgets. For the ESLint 8.57.1 to 9.0.0

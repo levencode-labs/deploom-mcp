@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import sysconfig
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
@@ -40,6 +41,14 @@ def _json(path, limit=262_144):
 
 def _version(value):
     return value if isinstance(value, str) and _VERSION.fullmatch(value) else None
+
+
+def _interpreter_slot():
+    """Report the launched interpreter's slot, without opening profiles or resolving symlinks."""
+    directory = Path(sys.executable).parent
+    if directory.name == "bin":
+        directory = directory.parent
+    return _version(directory.name) if directory.parent.name == "versions" else None
 
 
 def _local_editable_path(value):
@@ -354,6 +363,10 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
                         expected_mcp_version=None, expected_core_revision=None, knowledge_query=None):
     """Compose existing status functions. No directory is created, even if absent."""
     runtime = _runtime()
+    runtime["installedSlot"] = _interpreter_slot()
+    # Do not echo a host's arbitrary cross-compilation override.
+    runtime["platformProfile"] = (sysconfig.get_platform() if "_PYTHON_HOST_PLATFORM" not in os.environ
+                                  else "NOT_OBSERVED")
     runtime["expectedPins"] = {"mcp": "NOT_SUPPLIED", "core": "NOT_SUPPLIED"}
     if expected_mcp_version is not None:
         expected = _version(expected_mcp_version)
@@ -387,8 +400,11 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
         if policy_unsafe else _private_source())
     for name, row in state["sources"].items():
         row["scope"] = "LOCAL_CACHE"
-        row["lastRefresh"] = (history["sources"].get(name, {"status": "NOT_RECORDED"}) | {"attemptedAt": history["attemptedAt"]}
-                              if history["status"] == "RECORDED" else {"status": history["status"]})
+        if name in history.get("sources", {}):
+            row["lastRefresh"] = history["sources"][name]
+        else:
+            status = "NOT_RECORDED" if history["status"] == "RECORDED" else history["status"]
+            row["lastRefresh"] = {"status": status}
         source_diagnostics.describe_source(name, row)
     disabled = cached_knowledge_disabled()
     selected = None if disabled else state["preferredKnowledgeSchema"]
@@ -406,6 +422,8 @@ def get_installed_state(*, osv_root=None, records_root=None, cli_version=None,
         if row.get("reason") == "KNOWLEDGE_SNAPSHOT_BUSY":
             actions.append({"code": "RETRY_AFTER_CACHE_UPDATE", "source": name,
                             "action": "Wait for the active cache update to finish, then repeat this diagnostic."})
+        elif row["lastRefresh"].get("reason") == "REFRESH_DISABLED_BY_POLICY":
+            continue
         elif row["status"] != "READY":
             actions.append({"code": "REFRESH_SOURCE_EXPLICITLY", "source": name,
                             "reason": row.get("reason", "SNAPSHOT_UNAVAILABLE"),
@@ -458,6 +476,7 @@ def human_readable(report):
     lines = [f"DepLoom installed state: {report['status']}",
              f"CLI {report['cli']['version'] or 'unknown'}; MCP {runtime['mcpVersion'] or 'unknown'}; Core {runtime['coreVersion'] or 'unknown'}",
              f"Runtime: {runtime['loadingSource']} / {runtime['status']}",
+             f"Interpreter slot {runtime.get('installedSlot') or 'NOT_OBSERVED'} on {runtime.get('platformProfile', 'NOT_OBSERVED')}",
              f"Install origin: {runtime.get('installOrigin', {}).get('kind', 'UNKNOWN')} (installer metadata; publication not checked)",
              f"Core pin: {runtime['coreRevision'] or 'unknown'} ({runtime['coreIntegrity']})"]
     skill = runtime.get("skill", {})
@@ -483,7 +502,16 @@ def human_readable(report):
             lines.append(f"  Coverage: {coverage.get('packages', 'unknown')} packages; declared managers {', '.join(coverage.get('declaredManagers', [])) or 'NOT_DECLARED'}")
             lines.append("  Evidence levels: " + json.dumps(coverage.get("evidenceLevels", {}), sort_keys=True))
             lines.append(f"  Native platform coverage {coverage.get('nativePlatformCoverage', 'NOT_INFERRED')}; browser coverage {coverage.get('browserCoverage', 'NOT_INFERRED')}; recipient verification {coverage.get('recipientVerification', 'REQUIRED')}")
-        failure = row["lastRefresh"].get("observations", {}).get("failure")
+        attempt = row["lastRefresh"]
+        for key in ("attemptedAt", "lastSuccessAt"):
+            if key in attempt:
+                lines.append(f"  {key}: {timestamp(attempt[key])}")
+        if attempt.get("reason"):
+            lines.append(f"  Last refresh reason: {attempt['reason']}")
+        if "lastFailureAt" in attempt and attempt.get("reason") in (None, "REFRESH_DISABLED_BY_POLICY"):
+            http = f" / HTTP {attempt['lastFailureHttpStatus']}" if "lastFailureHttpStatus" in attempt else ""
+            lines.append(f"  Last failure: {attempt['lastFailureReason']}{http} at {timestamp(attempt['lastFailureAt'])}")
+        failure = attempt.get("observations", {}).get("failure")
         if failure:
             lines.append(f"  Last attempt: {failure['category']} / {failure['mechanism']}" +
                          (f" / HTTP {failure['httpStatus']}" if "httpStatus" in failure else ""))

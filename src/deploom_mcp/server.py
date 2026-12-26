@@ -1071,11 +1071,15 @@ def get_upgrade_plan(
         "migrationEvidenceMode defaults to CACHE_ONLY. ON_DEMAND can consult bounded official sources for a verified public npm route. "
         "For an explicitly authorized new companion in an existing dependency section, "
         "use operation=ADD on that exact scope row in NATIVE_INTENT with a real upgrade. "
-        "For explicitly pinned external npm dependencies, editsStrategy=NATIVE_INTENT returns only "
-        "a manifest patch from the observed lock, with no registry lookup by default and no compatibility verdict. "
-        "It requires the host-authorized npm registry. Native resolution and independent checks are required. "
-        "Omit preflight for planning. Ambiguous scope returns validSelectors; held declarations "
-        "and lock versions remain fixed. environment is optional; missing engine facts stay UNKNOWN. "
+        "If all external upgrades in scope have user-authorized exact pins and native verification is available, "
+        "use editsStrategy=NATIVE_INTENT in the v3 TARGETED_UPGRADE EDITS request on a supported npm "
+        "package-lock v3, including standalone projects. Each scope row needs selector {owner, section, name}, "
+        'approvedLines [major] and exactTarget. Use owner "." for the root. '
+        "The host-authorized registry is required. The result is MANIFEST_INTENT_ONLY, with no registry lookup "
+        "by default. Native resolution and independent checks are required. "
+        "Optional environment accepts node and npm string values. NATIVE_INTENT leaves environment unevaluated. "
+        "Omit preflight for planning. Ambiguous modeled scope returns validSelectors. The model fixes held "
+        "declarations and lock versions and reports unknown engine facts. "
         "Legacy workspace_request schemaVersion=2 and goalKind=TARGETED_UPGRADE select "
         "exact owner/section/name declarations and finite domains. Supply packuments for "
         "a caller snapshot, or assert the authorized project registry and omit packuments "
@@ -1416,7 +1420,8 @@ async def get_installed_state_tool(package: Optional[str] = None, from_version: 
     description=("Read one explicit project root to identify npm/Yarn, lock and workspace support, "
                  "inventory binding and missing host configuration. No network, subprocess or project writes. "
                  "Configuration presence is not validated authorization; discovery grants no execution rights. "
-                 "Use the returned route with get_upgrade_plan or the existing host-authorized tools."),
+                 "Use exactPinRoute when the user has authorized all exact pins and its other conditions apply. "
+                 "Use nextAction for general planning."),
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
 )
 async def get_project_capabilities_tool(project_path: str) -> CallToolResult:
@@ -1424,6 +1429,8 @@ async def get_project_capabilities_tool(project_path: str) -> CallToolResult:
     result = await asyncio.to_thread(get_project_capabilities, project_path)
     if server.pilot_project is not None and result.get("ok"):
         result.pop("installedState", None)
+        result.pop("exactPinRoute", None)
+        result.pop("exactPinBlocker", None)
         result["routes"] = [route for route in result["routes"] if route["tool"] == TOOL_NAME]
         result["supportedGoalKinds"] = ["DEPENDENCY_HEALTH_PLAN"]
     return _result(result)

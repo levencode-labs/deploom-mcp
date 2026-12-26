@@ -59,12 +59,26 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
     validate_goal_request(goal, allow_additions=True)
     if "candidateLimit" in goal:
         raise GoalContractError("NATIVE_INTENT_REQUIRES_EXACT_TARGETS")
+    if "environment" in goal:
+        environment = goal["environment"]
+        if (not isinstance(environment, dict) or environment.keys() - {"node", "npm"}
+                or any(not isinstance(value, str) for value in environment.values())):
+            return {"ok": False, "error": {
+                "code": "INVALID_WORKSPACE_PLAN_REQUEST",
+                "field": "workspace_request.environment",
+                "message": "Use only node and npm string values, or omit environment for NATIVE_INTENT.",
+            }}
     targets = {}
-    for row in goal["scope"]:
+    for index, row in enumerate(goal["scope"]):
         selector = row["selector"]
+        if "owner" not in selector:
+            return {"ok": False, "error": {
+                "code": "NATIVE_INTENT_REQUIRES_EXACT_TARGETS",
+                "field": f"workspace_request.scope[{index}].selector.owner",
+                "message": 'Use owner "." for the root or a workspace-relative owner path.',
+            }}
         version = row.get("exactTarget")
-        if (set(selector) != {"owner", "section", "name"}
-                or selector["section"] not in {"dependencies", "devDependencies"} or version is None):
+        if selector.get("section") not in {"dependencies", "devDependencies"} or version is None:
             raise GoalContractError("NATIVE_INTENT_REQUIRES_EXACT_TARGETS")
         key = tuple(selector[field] for field in ("owner", "section", "name"))
         if key in targets:
@@ -166,6 +180,8 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
         },
         "heldDeclarationCount": held, "patch": artifact,
     }
+    if "environment" in goal:
+        response["environmentEvidence"] = {"status": "NOT_EVALUATED", "usedFields": []}
     if len(changes) == 1:
         response["target"] = changes[0]
     else:

@@ -127,6 +127,10 @@ def main(argv=None):
         command.add_argument("--attempt-receipt", required=True, type=Path)
         command.add_argument("--expected-receipt-sha256", required=True)
         command.add_argument("--deadline-seconds", type=int, default=90)
+    for command in (verify, final, delivery, policy_delivery):
+        command.add_argument("--platform-archive-dir", type=Path,
+                             help="Host directory of SRI-pinned optional archives named <sha512 hex>.tgz")
+        command.add_argument("--outcome", action="store_true", help="Emit a separate local outcome on stderr")
     final.add_argument("--require-fresh-install", action="store_true")
     for command in (delivery, policy_delivery):
         command.add_argument("--baseline-project", required=True, type=Path)
@@ -250,13 +254,35 @@ def main(argv=None):
     from materialized_workspace_verifier import verify_current_workspace
     from workspace_npm_obligations import compile_npm_workspace_obligations
 
+    from deploom_mcp.workspace_outcome import emit_outcome, host_runtime
+
     deadline = time.time() + args.deadline_seconds
+    plan = baseline = resolver_version = None
+    policy_pending = False
+    runtime = host_runtime() if args.outcome else None
+
+    def report(**kwargs):
+        if args.outcome:
+            emit_outcome(args, plan, baseline, runtime, resolver_version=resolver_version,
+                         policy_pending=policy_pending, **kwargs)
+
     try:
         resolver = json.loads(read_bytes(args.resolver_dir / "receipt.json"))
+        baseline = read_bytes(args.baseline_lock)
+        candidate = read_bytes(args.resolver_dir / "package-lock.json")
+        # Platform verification may probe Node. Check the host approval before compiling.
+        if (hashlib.sha256(candidate).hexdigest() != args.expected_lock_sha256
+                or resolver["receipt"]["resolverIdentitySha256"] != args.expected_resolver_identity_sha256):
+            raise ValueError("WORKSPACE_VERIFICATION_APPROVAL_MISMATCH")
+        archives = args.platform_archive_dir
+        if archives is not None and (not archives.is_absolute() or archives != archives.resolve(strict=True)
+                                     or not archives.is_dir() or archives.is_relative_to(project)):
+            raise ValueError("WORKSPACE_PLATFORM_ARCHIVE_DIR_INVALID")
         plan = compile_npm_workspace_obligations(
-            read_bytes(args.baseline_lock), read_bytes(args.resolver_dir / "package-lock.json"),
-            _candidate_manifests(project, resolver), resolver,
+            baseline, candidate, _candidate_manifests(project, resolver), resolver,
+            platform_archive_dir=archives,
         )
+        resolver_version = resolver["identity"].get("npmVersion")
         if (plan["approvedLockSha256"] != args.expected_lock_sha256
                 or plan["resolverIdentitySha256"] != args.expected_resolver_identity_sha256):
             raise ValueError("WORKSPACE_VERIFICATION_APPROVAL_MISMATCH")
@@ -267,7 +293,9 @@ def main(argv=None):
             if args.mode == "deliver-policy":
                 from deploom_mcp.workspace_policy_delivery import load_delivery_policy
 
+                policy_pending = True
                 policy_evidence = load_delivery_policy(args.audit_report, args.expected_audit_sha256, args.policy_json, plan)
+                policy_pending = False
             result = deliver_workspace_source(
                 args.destination, args.baseline_project, project,
                 baseline_key=args.expected_baseline_source_key, source_key=args.expected_source_key,
@@ -276,6 +304,7 @@ def main(argv=None):
                 source_repairs=read_source_repairs(args.source_repairs_json), seconds=args.deadline_seconds,
                 policy_evidence=policy_evidence,
             )
+            report(final=result)
             print(json.dumps(result))
             return 0
         if args.mode == "finalize":
@@ -286,23 +315,33 @@ def main(argv=None):
                 commands=args.check, install=args.require_fresh_install,
                 expected_receipt_sha256=args.expected_receipt_sha256, seconds=args.deadline_seconds,
             )
+            report(final=result)
             print(json.dumps(result))
             return 0
-        receipt = run_workspace_attempt(
-            output, project, source_key=args.expected_source_key, plan=plan, commands=args.check,
-            install=args.install, verify=lambda profile_digest: verify_current_workspace(
+
+        def verify_trial(profile_digest):
+            observation = verify_current_workspace(
                 project, expected_source_key=args.expected_source_key, dependency_plan=plan,
                 commands=args.check, cache_dir=args.cache, deadline=deadline, final_profile_digest=profile_digest,
                 materialize=args.install, workspace_registry=args.registry,
-            ),
+            )
+            if args.outcome and runtime and runtime == host_runtime():
+                observation["outcomeRuntime"] = runtime
+            return observation
+
+        receipt = run_workspace_attempt(
+            output, project, source_key=args.expected_source_key, plan=plan, commands=args.check,
+            install=args.install, verify=verify_trial,
         )
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         message = str(exc)
+        report(error=message)
         print(message if re.fullmatch(r"[A-Z_]+", message) else
               {"deliver-targeted": "WORKSPACE_DELIVERY_UNPROVEN", "deliver-policy": "WORKSPACE_DELIVERY_UNPROVEN",
                "finalize": "WORKSPACE_FINALIZATION_UNPROVEN"}
               .get(args.mode, "WORKSPACE_VERIFICATION_ADMISSION_UNPROVEN"), file=sys.stderr)
         return 1
+    report(receipt=receipt)
     print(receipt["status"])
     return 0 if receipt["status"] == "CURRENT_WORKSPACE_PROFILE_OBSERVED" else 1
 

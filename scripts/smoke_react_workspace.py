@@ -306,6 +306,9 @@ def main():
     if held_peer.get("lockDelta") != {
         "status": "RESOLUTION_FAILED", "code": "HELD_LOCK_PROVIDER_CHANGED",
         "path": ui, "dependency": "react", "section": "peerDependencies",
+        "consumerName": "deploom-control-ui", "consumerVersion": "1.0.0",
+        "beforeVersion": "18.3.1", "peerRange": "^18.3.1 || ^19.0.0",
+        "candidateCompatibility": [{"version": "19.0.0", "status": "RANGE_COMPATIBLE_BUT_HELD"}],
     }:
         raise RuntimeError(f"held UI peer control differs: {held_peer.get('lockDelta') or held_peer['code']}")
 

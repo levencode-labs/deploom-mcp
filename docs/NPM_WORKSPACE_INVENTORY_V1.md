@@ -256,6 +256,46 @@ both the approved policy and audit digests. `deliver-targeted` is for a
 separately approved targeted goal and records no final policy result.
 
 
+### Inspect a local upgrade outcome
+
+Add `--outcome` to `verify --install` and to the subsequent `finalize` or
+`deliver-targeted` / `deliver-policy` invocation. Use the same host environment
+and ordered checks. Each invocation writes one JSON object with an
+`upgradeOutcome` field to stderr alongside any existing diagnostics. Read the
+JSON line separately. Stdout, exit codes and the delivery receipt retain their
+existing meanings. An exit code of zero alone does not establish the outcome.
+
+The opt-in verification receipt also records `outcomeRuntime` with the stable npm
+version from the selected CLI's package manifest and Core's fingerprint of the
+host environment. Use the actual receipt digest from `verify-status`. An older
+receipt, an unrecognized runtime or a resolver without a matching identity-bound
+`npmVersion` leaves the outcome incomplete. Use a Core that records this field
+and run preflight again after updating. Switching off
+the view requires no cleanup or replay of the underlying records.
+
+The scope is a single npm lockfile v3 workspace root with supported members.
+The resolver identity covers the assignment, mutable scope, owner manifests,
+registry, tool binaries and install policy. The model stage describes this
+approved resolution only. It makes no claim about solver optimality. Compare
+the original lock and source against their own preimages and the trial against
+its approved postimages. The profile binds the checks in order. A repair needs
+a fresh attempt for its new source key. A policy goal additionally requires the
+approved audit for the exact candidate and normalized policy.
+
+Only a current delivery can return `PROFILE_SATISFIED`. This is a result for the
+specified profile at the observed boundaries. It grants no apply permission,
+payload attestation or general acceptance. A targeted result carries no health
+verdict. Trial checks and finalization alone remain `INCOMPLETE`. On policy
+rejection prior operation results can appear as historical evidence only.
+`evaluatedAt` dates the assessment in UTC. Operation durations come from the
+host. Physical identities are projected from the plan only after Core has
+checked the exact slot set and package identities. If this fails, inspect the
+local tree and rerun. Null observations alone never prove removal.
+
+Share only `prSummary`. Keep the full view local because it contains package
+names, relative slots and fingerprints. No MCP tool consumes this view, accepts
+execution logs as proof or starts commands through it.
+
 ### Reproduce the public React workspace check
 
 Use Node 24.18.0 and npm 11.16.0. Install the built MCP wheel into your

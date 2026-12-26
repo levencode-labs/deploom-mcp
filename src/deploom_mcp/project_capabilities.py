@@ -87,7 +87,7 @@ def get_project_capabilities(project_path: str) -> dict:
                     preconditions=("SUPPORTED_WINDOWS_NTFS_PROFILE", "REGISTERED_CANDIDATE", "CURRENT_BINDING",
                                    "EXPLICIT_HOST_AUTHORIZATION")))
                 goals.append("EXACT_FUNCTIONAL_MAINTENANCE")
-        return {"ok": True, "schemaVersion": 1, "kind": "project-capabilities",
+        result = {"ok": True, "schemaVersion": 1, "kind": "project-capabilities",
                 "authority": "DISCOVERY_ONLY", "executionReady": False, "verification": "NOT_VERIFIED",
                 "manager": manager, "lockKind": lock_name, "lockVersion": lock_version,
                 "workspaceKind": workspace_kind,
@@ -97,6 +97,36 @@ def get_project_capabilities(project_path: str) -> dict:
                 "routes": routes, "supportedGoalKinds": goals, "nextAction": next_action,
                 "installedState": {"tool": "get_installed_state", "readOnly": True,
                                    "scope": "RUNTIME_AND_LOCAL_CACHES", "projectPathRequired": False}}
+        if manager == "npm" and lock_name == "package-lock.json" and lock_version == 3:
+            from deploom_mcp.workspace_plan_snapshot import _project_registry
+            try:
+                # Match native intent's local checks without contacting a registry.
+                if inventory is None:
+                    observe_npm_workspace(project, allow_root_only=True)
+                elif any(path != ".npmrc" for path in inventory["identity"].get("npmConfigInputs", {})):
+                    raise GoalContractError("WORKSPACE_PREFLIGHT_MEMBER_NPMRC_UNSUPPORTED")
+                _project_registry(inputs, native_intent=True)
+                if manifest.get("overrides") not in (None, {}):
+                    raise GoalContractError("NATIVE_INTENT_OVERRIDES_UNSUPPORTED")
+            except GoalContractError as exc:
+                result["exactPinBlocker"] = exc.code
+                return result
+            if "TARGETED_UPGRADE" not in goals:
+                goals.append("TARGETED_UPGRADE")
+            result["exactPinRoute"] = {
+                "tool": "get_upgrade_plan",
+                "when": ("All external upgrades in scope have user-authorized exact pins, the npm registry is "
+                         "approved, and native verification is available. Otherwise follow nextAction."),
+                "workspace_request": {
+                    "schemaVersion": 3, "goalKind": "TARGETED_UPGRADE", "responseMode": "EDITS",
+                    "compactEdits": True, "editsStrategy": "NATIVE_INTENT",
+                },
+                "inputs": ("Pass the absolute project_path and add registry and scope inside workspace_request. "
+                           "Each scope row needs selector {owner, section, name}, approvedLines [major] and exactTarget. "
+                           'Use owner "." for the root or a workspace-relative owner path. '
+                           "Set section to dependencies or devDependencies."),
+            }
+        return result
     except (GoalContractError, AuditError) as exc:
         return {"ok": False, "error": {"code": exc.code}, "authority": "DISCOVERY_ONLY",
                 "executionReady": False, "verification": "NOT_VERIFIED"}

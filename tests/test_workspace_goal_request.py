@@ -190,14 +190,22 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
         receipt = {"status": "RESOLUTION_FAILED", "code": "HELD_LOCK_PROVIDER_CHANGED",
                    "phase": "BASELINE_ROOT_PEER_CHECK", "attempts": [], "conflictCount": 1,
                    "heldConflicts": [{"path": "node_modules/@scope/consumer", "dependency": "typescript",
-                                      "beforeVersion": "5.0.0", "requestedVersion": "5.0.1"}]}
+                                      "beforeVersion": "5.0.0", "requestedVersion": "5.0.1",
+                                      "consumerVersion": "1.0.0", "peerRange": "~5.0.0",
+                                      "candidateCompatibility": [
+                                          {"version": "5.0.1", "status": "RANGE_COMPATIBLE_BUT_HELD"}]}]}
         with patch("deploom_mcp.workspace_plan_snapshot._preflight", return_value=receipt) as preflight:
             result = self.run_plan(request, before_worker=lambda: os.environ.update(DEPLOOM_WORKSPACE_NPM_REGISTRY=REGISTRY))
         self.assertTrue(result["ok"], result)
         preflight.assert_called_once()
-        expected = {"conflictCount": 1, "conflicts": [{"consumer": "@scope/consumer",
-                    "dependency": "typescript", "beforeVersion": "5.0.0", "requestedVersion": "5.0.1"}]}
-        self.assertEqual(result["packageManagerValidation"]["heldRootPeers"], expected)
+        expected = {"conflictCount": 1, "conflicts": [{"consumer": "@scope/consumer", "consumerOwner": ".",
+                    "dependency": "typescript", "beforeVersion": "5.0.0", "requestedVersion": "5.0.1",
+                    "consumerVersion": "1.0.0", "peerRange": "~5.0.0",
+                    "candidateCompatibility": [{"version": "5.0.1", "status": "RANGE_COMPATIBLE_BUT_HELD"}]}]}
+        actual = result["packageManagerValidation"]["heldRootPeers"]
+        self.assertIn("new plan for both packages", actual["conflicts"][0]["replan"])
+        expected["conflicts"][0]["replan"] = actual["conflicts"][0]["replan"]
+        self.assertEqual(actual, expected)
         self.assertEqual(result["action"]["kind"], "INSPECT_BLOCKER")
         details = get_workspace_plan_details(
             plan_id=result["details"]["planId"], request_id=result["requestId"], candidate_id=result["candidateId"],
@@ -217,8 +225,15 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
         receipt = {"status": "RESOLUTION_FAILED", "code": "LOCK_UNRELATED_NODE_DELTA",
                    "lockDelta": {"status": "RESOLUTION_FAILED", "code": "LOCK_UNRELATED_NODE_DELTA",
                                  "heldConflict": {"code": "HELD_LOCK_PROVIDER_CHANGED", "heldConflictCount": 3,
-                                                  "heldConflicts": [{"dependency": "ajv"}, {"dependency": "ajv"},
-                                                                    {"dependency": "terser"}]}}}
+                                                  "heldConflicts": [
+                                                      {"dependency": "ajv"}, {"dependency": "ajv"},
+                                                      {"code": "HELD_LOCK_PROVIDER_CHANGED", "dependency": "terser",
+                                                       "section": "peerDependencies",
+                                                       "path": "packages/local/node_modules/@scope/plugin",
+                                                       "beforeVersion": "5.0.0", "consumerVersion": "1.2.3",
+                                                       "peerRange": "^5", "candidateCompatibility": [
+                                                           {"version": "5.1.0",
+                                                            "status": "RANGE_COMPATIBLE_BUT_HELD"}]}]}}}
         with patch("deploom_mcp.workspace_plan_snapshot._preflight", return_value=receipt) as native:
             result = self.run_plan(request, before_worker=lambda: os.environ.update(DEPLOOM_WORKSPACE_NPM_REGISTRY=REGISTRY))
         self.assertTrue(result["ok"], result)
@@ -231,6 +246,14 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
         for row in (details["packageManagerValidation"], details["candidateReceipts"][0]):
             self.assertEqual(row["lockDelta"]["heldConflictCount"], 3)
             self.assertEqual(row["lockDelta"]["heldDependencies"], ["ajv", "terser"])
+            [peer] = row["lockDelta"]["heldPeerConflicts"]
+            self.assertEqual(peer["consumer"], "@scope/plugin")
+            self.assertEqual(peer["consumerVersion"], "1.2.3")
+            self.assertEqual(peer["beforeVersion"], "5.0.0")
+            self.assertEqual(peer["peerRange"], "^5")
+            self.assertEqual(peer["candidateCompatibility"],
+                             [{"version": "5.1.0", "status": "RANGE_COMPATIBLE_BUT_HELD"}])
+            self.assertNotIn("packages/local", json.dumps(peer))
 
     def test_held_root_version_domain_skips_metadata_and_native_preflight(self):
         target = {"selector": {"owner": ".", "section": "devDependencies", "name": "typescript"},
@@ -254,7 +277,11 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
         self.assertEqual(result["constraintModel"]["reason"], "WORKSPACE_HELD_ROOT_PEER_DOMAIN_BLOCKED")
         self.assertEqual(result["action"], {"kind": "INSPECT_BLOCKER", "code": "HELD_LOCK_PROVIDER_CHANGED"})
         validation = result["packageManagerValidation"]
-        self.assertEqual(validation["heldRootPeers"]["conflicts"][0]["requestedVersions"], ["5.0.1"])
+        [peer] = validation["heldRootPeers"]["conflicts"]
+        self.assertEqual(peer["requestedVersions"], ["5.0.1"])
+        self.assertIsNone(peer["peerRange"])
+        self.assertEqual(peer["candidateCompatibility"], [{"version": "5.0.1", "status": "RANGE_UNKNOWN"}])
+        self.assertIn("published peer requirement", peer["replan"])
         self.assertEqual(validation["search"]["attemptCount"], 0)
         self.assertEqual(result["installation"]["status"], "NOT_RUN")
 
@@ -268,7 +295,9 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
              "approvedLines": [5], "exactTarget": "5.0.1"},
         ]}
         conflicts = [{"path": "node_modules/plugin", "dependency": "typescript",
-                      "beforeVersion": "5.0.0", "requestedVersion": "5.0.1"}]
+                      "beforeVersion": "5.0.0", "requestedVersion": "5.0.1", "peerRange": "5.0.0",
+                      "consumerVersion": "2.0.0",
+                      "candidateCompatibility": [{"version": "5.0.1", "status": "RANGE_INCOMPATIBLE"}]}]
         with patch.dict(os.environ, {"DEPLOOM_WORKSPACE_NPM_REGISTRY": REGISTRY}), patch(
                 "workspace_npm_lock_delta.forced_root_peer_conflicts", create=True, return_value=conflicts) as checker, patch(
                 "deploom_mcp.workspace_edits._save_patch") as save_patch:
@@ -278,7 +307,11 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
         self.assertEqual(checker.call_args.args[1], {"typescript": "5.0.1"})
         self.assertFalse(result["ok"])
         self.assertEqual(result["error"]["code"], "HELD_LOCK_PROVIDER_CHANGED")
-        self.assertEqual(result["error"]["heldRootPeers"]["conflicts"][0]["consumer"], "plugin")
+        [peer] = result["error"]["heldRootPeers"]["conflicts"]
+        self.assertEqual(peer["consumer"], "plugin")
+        self.assertEqual(peer["peerRange"], "5.0.0")
+        self.assertEqual(peer["candidateCompatibility"], [{"version": "5.0.1", "status": "RANGE_INCOMPATIBLE"}])
+        self.assertFalse(result["executionReady"])
         self.assertNotIn("patch", result)
 
     def test_native_intent_uses_bound_lock_without_calling_registry_or_solver(self):
@@ -313,6 +346,28 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
             blocked = asyncio.run(plan_workspace_edits(str(self.root), request))
             self.assertEqual(blocked["error"]["code"], "NATIVE_INTENT_BASELINE_ARTIFACT_UNPROVEN")
             self.assertEqual([path.resolve() for path in Path(directory).glob("*.patch")], [artifact.resolve()])
+
+    def test_native_intent_names_invalid_request_fields_before_saving(self):
+        target = self.request["scope"][0]
+        request = {**self.request, "responseMode": "EDITS", "editsStrategy": "NATIVE_INTENT"}
+        selector = {"name": "kleur", "section": "dependencies"}
+        with patch("deploom_mcp.workspace_edits._save_patch") as save_patch:
+            result = asyncio.run(plan_workspace_edits(str(self.root), {
+                **request, "scope": [{**target, "selector": selector}],
+            }))
+            self.assertEqual(result["error"]["code"], "NATIVE_INTENT_REQUIRES_EXACT_TARGETS")
+            self.assertEqual(result["error"]["field"], "workspace_request.scope[0].selector.owner")
+            self.assertIn('owner "."', result["error"]["message"])
+            for environment in ({"nodeVersion": "24.0.0", "npmVersion": "11.0.0"}, {"node": 24}, []):
+                with self.subTest(environment=environment):
+                    result = asyncio.run(plan_workspace_edits(str(self.root), {
+                        **request, "scope": [{**target, "selector": {**selector, "owner": "packages/a"}}],
+                        "environment": environment,
+                    }))
+                    self.assertFalse(result["ok"], result)
+                    self.assertEqual(result["error"]["code"], "INVALID_WORKSPACE_PLAN_REQUEST")
+                    self.assertEqual(result["error"]["field"], "workspace_request.environment")
+            save_patch.assert_not_called()
 
     def test_native_intent_defaults_only_to_public_registry(self):
         public = "https://registry.npmjs.org"
@@ -361,8 +416,14 @@ class WorkspaceGoalRequestTests(unittest.TestCase):
             with patch.dict(os.environ, {"DEPLOOM_WORKSPACE_NPM_REGISTRY": REGISTRY}), patch(
                     "deploom_mcp.workspace_edits.configured_state_root", return_value=root / "state"):
                 result = asyncio.run(plan_workspace_edits(str(project), request))
+                with_environment = asyncio.run(plan_workspace_edits(
+                    str(project), {**request, "environment": {"node": "24.0.0", "npm": "11.0.0"}},
+                ))
             self.assertTrue(result["ok"], result)
             self.assertEqual(result["authority"], "MANIFEST_INTENT_ONLY")
+            self.assertTrue(with_environment["ok"], with_environment)
+            self.assertEqual(with_environment["environmentEvidence"], {"status": "NOT_EVALUATED", "usedFields": []})
+            self.assertEqual(with_environment["patch"]["sha256"], result["patch"]["sha256"])
             artifact = Path(result["patch"]["path"])
             binding = (project, result["inventoryDigest"], artifact, result["patch"]["sha256"])
             self.assertEqual(result["action"]["argv"], ["deploom-workspace", "apply", *map(str, binding)])
