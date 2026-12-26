@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "0f28c503add15a51b24ad96c57131c9044804abcf57b5c7e5419080140c1ceee",
+    "contentSha256": "27844c7012680830b5f333c6044f06533c91959685d2a76d594b918906499921",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -74,7 +74,7 @@
       "iterative_delivery_preflight.py": "dd27cd2324fa13f1231b9ece2caf17eabf8e02d519e78d3247d629c793848156",
       "iterative_delivery_submodules.py": "da8b7a4b7c1f2f44f795aa7549576f8cd6acaba0bbe50a77242018f0301237e9",
       "iterative_discovery_checkpoint.py": "f34f2942f1ad6ba3a90992a9f968679bce100af9f3e61b8016252edfb0c692c9",
-      "iterative_migration.py": "404bb94cfd1f65a7175b646728079e24c58edb41bcd893dfcdcfa51472d54fea",
+      "iterative_migration.py": "11c7f931b237b0000bb0d7dcb7030c7624f226db7a41259bb8da2869645eb7bf",
       "iterative_progress.py": "fc5360b93b187624e93cc9b7ec5e7bcc84c68857c212f5950da802e577badf8d",
       "iterative_registry_metadata.py": "296af09d69337db744a0bb06ebf90c8f1213cab2a88b755318182007a1f568a0",
       "iterative_registry_yarn.py": "a3678059167ff77225f61560b20bcebc82ab57f9fcfaec24db497a40c928566a",
@@ -95,16 +95,17 @@
       "migration_research.py": "6c98f68a1fa77a3ce9186de638f5f7041981ca14ebab13b7cfd601d1730a4cce",
       "migration_validation.py": "aa8cc3395c242a4d4f0f94affe5901fb36f0af7793fb829e696c97258294175b",
       "npm_bundle_obligations.py": "ce0f0c5508f4a8c1424e81966a65d3c95ca7d421b3e54c68bf085b3cdc0c73e1",
-      "npm_platform_obligations.py": "04a0aa644a833e3acd861f1d836322caef05c08784face7e05c42e86b635f0cf",
+      "npm_platform_obligations.py": "24aabe228f9d14bf698c3b53c4ed08433eb4a648db7c1ffbd4ad02dfa35f686e",
       "npm_semver_batch.py": "d4f648a15fa8a93abc0d9377593266cda0b94f7f591d04851faa71af642863db",
       "npm_shared_transition.py": "98758ee57a3cecb5ea3d2354287fd51ebd7505173caa255cf5222dd0bae3b167",
       "osv_offline.py": "b74c81ced7482fa8154fb3073f4854eb4ab5d1f0d6965b78f404b24ab8bd8024",
       "package_manager_profile.py": "17c0aa5f01cd6d73b5bfee2c468fd36b42696b09e2f1c2d54c54f34a75e74efe",
       "package_manager_telemetry.py": "03dcb08777e3865113e91fdc04058b6298cc2ca165ff1516652e31d989740ec5",
+      "peer_solver_diagnostics.py": "8b0d4d53fade72d5095a0294ee308204085be1f805e2aa3bdbac82a6d2215ba9",
       "peer_solver_goal.py": "2e9dffd7f5da6145a513fc409e804f56e8cabc25c8c63b9bcaf1b2da30daeb7a",
-      "peer_solver_model.py": "7653535756327a2c2e30f7971374e11b9a64e237546af79ea6cbb44a24408b7b",
+      "peer_solver_model.py": "72ac02a0007dc770f8be7442eac300dfea5b5cce55245a0605d2124c5189535f",
       "peer_solver_transition.py": "4e6d7c7cc0ff15ecaa906ee7f71d9445681679d1b8548531da4fa2181ab41df3",
-      "peer_solver_z3.py": "34fbfbdd2441d67ebe0a973f41893d2fff9ef3b3fdf0481901136527e9d70a4d",
+      "peer_solver_z3.py": "340c47428324dcace179eace3d0dbd93e4934edc6bb9a1b449e52339d1afed2f",
       "planning_cache.py": "5b54a50d425ad82c1563a9b7f22f529dcbeee9c423d4092c637061b5fc144cd3",
       "prepared_workspace_fastpath.py": "3e5e788519e473779f235ac84a22e363e8be120ee6d22c6cca3c1134399a6dd6",
       "project_execution_environment.py": "10cabffb0abd73704a305c5ab59ba14600de3343c6ca50e29d6c514ad4e096ac",
@@ -119,8 +120,8 @@
       "registry_request_context.py": "bba7ed0833b5e3183156e4245835d6165c8135ba3e23be553a5b04e0edb5c0af",
       "registry_transport_policy.py": "2b5749887e39ab09e0596c76a830bdfcfd05e9336f7edadc4454cd6249314ebe",
       "reparse_materialization.py": "f617cee356d171ef306d44911f971b3a77b8a8ca00464c4f22a2c056aa24be9a",
-      "resolution_inventory.py": "f0582528ee1336c582efde773ed7b7a9cd1f405856430b60b1b27439c54f57df",
-      "resolved_dependency_state.py": "ae74ade0f5c4f8c39370259eea3be3e156be1205a1be1f8a9afef48cc7b81f50",
+      "resolution_inventory.py": "dc63f8ca51c894f2737562627b5f66224aade0f86ad0540716b0a1633b749702",
+      "resolved_dependency_state.py": "c7222cbddb517ddafe8834a810f90607244f95d13621c28a61559c578060bc97",
       "run_tool_tests.py": "70d3cf1e3b192d4d2f759dbc9583d6b119b0a609be9e283f40f156aa660023e3",
       "run_writer_lock.py": "811ac5cd1157ba021cdd1814c871ff5eca75643ff2c00f9a796e4dc10ed877fe",
       "runtime_metrics.py": "83c002498eae6abc34526a353ff4060e4f3f87b7fc4e07703c500eca5b96a582",
@@ -160,25 +161,25 @@
       "workspace_health_evidence.py": "396437e2514c27bd1ba4c50c5d4880443aab41119c5220f9c7787512c09120b1",
       "workspace_health_policy.py": "6aa0024feb51775e2333f438f84486c18b4fcaaa6d1c7afb0b3d16a24065fe62",
       "workspace_noise.py": "0ed76379a5308cb8a5b053ed92293fdf4bd255c7799c6e77a644db8bac3af27a",
-      "workspace_npm_lock_delta.py": "33b087ed847297a07e97db264688c5239318bb80695e218989e8e4a286ee95a3",
-      "workspace_npm_obligations.py": "c3cc4fa5e3e2319e9d308a812d054161a11ed9f0146f4ce485eeefae272eb1a9",
-      "workspace_npm_preflight.py": "58fe475e0f8d098f655601b4403f83f24c1526a16df55cf55bed5e3d5b0e7684",
+      "workspace_npm_lock_delta.py": "f964c7b7c426289e055b79fc5d4ba5f644c17b6173d1b01fe80698a959b7bdf3",
+      "workspace_npm_obligations.py": "ec11dfc75dedd78d1c8a144bb3a8fc69656d5ee6cbc2baff9a5627b79ce7c227",
+      "workspace_npm_preflight.py": "bdd6d1ea68505443e53c932ba81477d98ee0a436c642863c4481cc8f42f5a2aa",
       "workspace_npm_transitive_override.py": "4e98f646be73b1b6cc58ec05632754602419887601a2475069a688546a56ceba",
       "workspace_peer_model.py": "8e9ef84b6607ad1278df4cbae97c4fc3c03daf40260cd6ef14c49149e5502ec9",
       "workspace_registry_metadata.py": "7ae86791dbe055ac590d3f486af281d32c714d7da224d261cb1c1e28124af75d",
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "06b2dfa2662ddf1f2846adebfb7313c59623abdf",
-    "version": "0.1.25"
+    "revision": "0a276fa5453b5fc760e2cae8a0678c8ac7f6eb24",
+    "version": "0.1.26"
   },
-  "mcpVersion": "0.2.42",
+  "mcpVersion": "0.2.43",
   "schemaSha256": "86ea293498c42a79662127c95133e08d63728704a82c34d780f6515c6f876712",
   "schemaVersion": 1,
   "skill": {
-    "bundleSha256": "aa6ea68188ce7faed68e0883462ea3b0d711d9157c1715680591dea457d474e5",
-    "contractVersion": "2.0.39"
+    "bundleSha256": "a177eb5739a4517940f1f92d35e8378ea21592a6eaaad230f221e0ae691029f9",
+    "contractVersion": "2.0.40"
   },
-  "skillManifestSha256": "9ced55ec05a5e2f3087040c45529dac8a816d25152a2e32863c4d56973a5cbec",
-  "workspaceSchemaSha256": "055cb0565a2b31e503d269a1ddf8bf0af50aba54f512b6f8cfbeb6b7287b21b8"
+  "skillManifestSha256": "860eb2de92a5a4163535224b2302c93a05da845fe6e175c646b891ded88cd5c8",
+  "workspaceSchemaSha256": "be1fe2103d42243a57aa969daf284dc9180e4839bbaf417b934cecb55301b8b3"
 }

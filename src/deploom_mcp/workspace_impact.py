@@ -17,6 +17,7 @@ from deploom_mcp.shared_knowledge_batch import REQUIRED, _private_package, looku
 from deploom_mcp.shared_records import directory as knowledge_directory
 from deploom_mcp.migration_usage import inspect_usage
 from deploom_mcp.workspace_inventory import _read_bytes
+from deploom_mcp.workspace_repair_review import BUFFER, RENDER, current_inputs, repair_review
 from deploom_mcp.workspace_recipes import localize_recipes, preview_recipe_patches, related_recipe_packages
 
 _SCRIPT = r"\.[cm]?[jt]s"
@@ -268,8 +269,11 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
     related = related_recipe_packages(key for key, _ in selected)
     packages = sorted({package for (package, _, _), _ in selected} | related)
     state = configured_state_root()
-    deadline = time.monotonic() + 5
+    pairs = {(package, str(before), str(after)) for (package, before, after), _ in selected}
+    buffer_check = BUFFER in pairs
+    deadline = time.monotonic() + (10 if buffer_check else 5)
     coverage = inspect_usage(project, packages, state, deadline=deadline, source_identity=inventory_digest,
+                             buffer_check=buffer_check,
                              config_keys=[(pattern, package, keys) for package, (pattern, keys) in _CONFIGS.items()
                                           if package in packages])
     findings = coverage["observations"]
@@ -290,6 +294,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             "workspace": owner,
         })
 
+    bindings = current_inputs(project, targets, inventory_digest) if pairs & {RENDER, BUFFER} else {}
     patch_inputs = defaultdict(list)
     related_rows = [row for name in related for row in observations_by_package[name]]
     for (package, before, after), declarations in selected:
@@ -329,12 +334,16 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             unknowns.append("NPM_SCRIPT_SHELL_AND_COMMAND_RESOLUTION")
         if len(command_matches) > 4 or any(row["scriptPatternsLimited"] for _, row in owners_with_scripts):
             unknowns.append("NPM_SCRIPT_SCAN_LIMIT")
+        pair = package, str(before), str(after)
+        review = repair_review(pair, declarations, bindings, rows, coverage, omitted) if pair in (RENDER, BUFFER) else None
         result["transitions"].append({
             "package": package, "fromVersion": str(before), "toVersion": str(after),
+            **({"repairReview": review} if review else {}),
             "dependencyOwners": sorted(declarations),
             "affectedWorkspaces": sorted({row["workspace"] for row in rows}),
             "affectedFiles": sorted({row["path"] for row in rows}),
-            "matchedPatterns": [{key: value for key, value in row.items() if key != "editable"} for row in rows],
+            "matchedPatterns": [{key: value for key, value in row.items()
+                                 if key not in {"editable", "directImport", "endLine", "localReexport"}} for row in rows],
             "omittedPatterns": omitted, "applicableChanges": changes,
             **({"typedRecipes": typed_recipes} if typed_recipes else {}),
             "potentialConsumersOutsideDeclarationOwners": outside_owners,

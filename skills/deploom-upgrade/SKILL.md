@@ -5,7 +5,7 @@ description: Plan and execute JavaScript and TypeScript dependency upgrades with
 
 # deploom-upgrade
 
-**Contract version: 2.0.39.** Canonical file hashes are in `contract.json`.
+**Contract version: 2.0.40.** Canonical file hashes are in `contract.json`.
 
 Use `get_upgrade_plan` for health/policy planning evidence. For an explicitly
 agreed functional-maintenance or finite coupled goal, use `get_goal_plan` and
@@ -15,6 +15,10 @@ authorized edits and verification. A blueprint is `PLANNING_ONLY` and
 `NOT_VERIFIED`; its targets are proposals, not proof of installation, runtime
 compatibility, or policy attainment. An agent-selected alternative never becomes
 a Core verdict. This workflow is client-neutral.
+
+A host `upgradeOutcome` proves at most the reported check profile. Report
+the first incomplete stage and any missing policy evidence separately.
+A verified platform omission is not an installed package.
 
 ## Quick paths
 
@@ -45,13 +49,17 @@ a Core verdict. This workflow is client-neutral.
   to you. A lock-only success can still contain an invalid peer.
   A `HELD_LOCK_PROVIDER_CHANGED` response
   with `heldRootPeers` identifies root peers blocked by the current scope.
+  Report a compatible held range as a scope restriction. Ask for explicit
+  approval to change scope and replan. For incompatible ranges, evaluate
+  companion upgrades. Preserve unknown compatibility as unknown.
   For a single-package project with a prepared npm lockfile v3, use owner "." in
   each selector with this native-intent route.
   Report the listed consumers and versions before staging any patch. Use ordinary
   EDITS for a peer assignment, companion selection, or policy verdict.
 - Set `migrationCard: true` when reviewing migration impact or exact-version
   knowledge. Read `projectImpact` for
-  the selected owners, observed files and review-required change matches. Inspect
+  the selected owners, observed files and review-required change matches.
+  Treat `repairReview` as evidence for manual inspection only. Inspect
   the affected call sites and configuration before making authorized edits. Treat
   missing matches as inconclusive when coverage is incomplete or an effective
   configuration or dependency resolution is unknown. A suggested codemod needs
@@ -138,7 +146,8 @@ compatibility. Preserve peer/engine/scope constraints and final-state checks.
    `references/preflight.md` when project discovery or input identity is unclear.
    If the route is unclear, use
    `get_project_capabilities` when available; skip it when the route is already
-   established. Discovery grants no network or execution authority. Missing MCP
+   established. Respect `exactPinBlocker` before proposing edits.
+   Discovery grants no network or execution authority. Missing MCP
    is an infrastructure limitation; do not fabricate a DepLoom plan.
 2. **Plan.** For supported npm lock-v3 workspaces with a host-approved registry,
    prefer `get_upgrade_plan` with `workspace_request` v3 when the installed tool

@@ -109,6 +109,7 @@ class TransportTests(unittest.TestCase):
                         self.assertFalse(result.is_error)
                         self.assertEqual([route["tool"] for route in result.structured_content["routes"]],
                                          ["get_upgrade_plan"])
+                        self.assertNotIn("exactPinRoute", result.structured_content)
                         valid = {"project_path": str(project)}
                         for tool, arguments, code in (
                             ("get_goal_plan", {**valid, "goal": {}}, "pilot-tool-disabled"),

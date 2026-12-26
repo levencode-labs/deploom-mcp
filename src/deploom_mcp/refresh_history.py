@@ -31,13 +31,28 @@ def _projection(value):
         row = value["sources"][name]
         if not isinstance(row, dict) or row.get("status") not in ("READY", "UNKNOWN"):
             raise ValueError("Invalid refresh history")
-        sources[name] = {"status": row["status"]}
+        at = row.get("attemptedAt", value["attemptedAt"])
+        if type(at) is not int or not 0 <= at <= value["attemptedAt"]:
+            raise ValueError("Invalid source timestamp")
+        sources[name] = {"status": row["status"], "attemptedAt": at}
+        # A legacy READY receipt already witnesses a success at attemptedAt.
+        success = at if row["status"] == "READY" else row.get("lastSuccessAt")
+        if type(success) is int and 0 <= success <= at:
+            sources[name]["lastSuccessAt"] = success
         if row["status"] == "UNKNOWN":
             reason = row.get("reason")
             sources[name]["reason"] = reason if reason in REASONS else "REFRESH_FAILED"
         observed = observation_projection(row.get("observations"))
         if observed is not None:
             sources[name]["observations"] = observed
+        failed = row["status"] == "UNKNOWN" and sources[name]["reason"] != "REFRESH_DISABLED_BY_POLICY"
+        when = at if failed else row.get("lastFailureAt")
+        reason = sources[name]["reason"] if failed else row.get("lastFailureReason")
+        if type(when) is int and 0 <= when <= at and reason in REASONS | {"REFRESH_FAILED"} and reason != "REFRESH_DISABLED_BY_POLICY":
+            sources[name].update(lastFailureAt=when, lastFailureReason=reason)
+            code = (observed or {}).get("failure", {}).get("httpStatus") if failed else row.get("lastFailureHttpStatus")
+            if type(code) is int and 100 <= code <= 599:
+                sources[name]["lastFailureHttpStatus"] = code
     return {"schemaVersion": 1, "attemptedAt": value["attemptedAt"], "sources": sources,
             "cacheRootsSha256": value["cacheRootsSha256"],
             "authority": "OPERATIONAL_HISTORY_ONLY"}
@@ -75,6 +90,22 @@ def record(root, report, records_root=None):
     try:
         value = _projection({"schemaVersion": 1, "attemptedAt": int(time.time()),
                              "sources": report["sources"], "cacheRootsSha256": _binding(root, records_root)})
+        # Carry history only across explicit refreshes of the same cache pair.
+        previous = read(root, records_root).get("sources", {})
+        for name, prior in previous.items():
+            if prior["attemptedAt"] > value["attemptedAt"]:
+                continue
+            row = value["sources"].get(name)
+            if row is None:
+                # A refresh without opt-in must not change the last v4 attempt.
+                value["sources"][name] = prior
+                continue
+            if row["status"] == "UNKNOWN" and "lastSuccessAt" in prior:
+                row["lastSuccessAt"] = prior["lastSuccessAt"]
+            if "lastFailureAt" not in row:
+                for key in ("lastFailureAt", "lastFailureReason", "lastFailureHttpStatus"):
+                    if key in prior:
+                        row[key] = prior[key]
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root,
                                          prefix=".refresh-", delete=False) as stream:
             staged = Path(stream.name)

@@ -318,7 +318,14 @@ for(const file of payload.files){
      viteConfigNames.set(element.name.text,localSymbol(element.name));
   }
  }
+ let localReexport=false;
  function visit(node){
+  if(targets.has('react-dom')&&ts.isIdentifier(node)
+     &&(isLocalExportReference(node)||ts.isExportAssignment(node.parent))){
+   const symbol=localSymbol(node),binding=namedBindings.get(symbol)||moduleBindings.get(symbol);
+   if(binding?.specifier==='react-dom'&&(!binding.name||binding.name==='render'))
+    localReexport=true;
+  }
   if(ts.isImportDeclaration(node)||ts.isExportDeclaration(node)){
    const specifier=literal(node.moduleSpecifier),packageName=specifier&&targetOf(specifier);
    if(packageName){
@@ -406,7 +413,12 @@ for(const file of payload.files){
     else if(binding)aliasLoads++;
    }
    if(api&&api.name.length<=80)add(node,api.packageName,'API_CALL',
-    {specifier:api.specifier,knownImportedSymbols:[api.name],executionOrUseProven:false});
+    {specifier:api.specifier,knownImportedSymbols:[api.name],executionOrUseProven:false,
+     ...(api.specifier==='react-dom'&&api.name==='render'?{
+      endLine:source.getLineAndCharacterOfPosition(node.getEnd()).line+1,
+      directImport:ts.isIdentifier(callee)?namedBindings.has(localSymbol(callee)):
+       ts.isIdentifier(callee.expression)&&moduleBindings.has(localSymbol(callee.expression)),
+     }:{})});
    const unshadowedRequire=isUnshadowedRequire(node);
    if(unshadowedRequire&&globalRequireAssigned)aliasLoads++;
    const isRequire=unshadowedRequire&&!globalRequireAssigned;
@@ -457,7 +469,71 @@ for(const file of payload.files){
   ts.forEachChild(node,visit);
  }
  visit(source);
+ if(localReexport)for(const row of observations)
+  if(row.path===file.path&&row.specifier==='react-dom')row.localReexport=true;
+}
+// Only the audited DOM + ES2022 declaration closure is data. No project module or plugin loading.
+function bufferProbe({lib,entry}){
+ const path=require('node:path');
+ const hash=require('node:crypto').createHash('sha256');
+ const names=('decorators decorators.legacy dom es2015 es2015.collection es2015.core es2015.generator es2015.iterable '+
+  'es2015.promise es2015.proxy es2015.reflect es2015.symbol es2015.symbol.wellknown es2016 es2016.array.include es2016.intl '+
+  'es2017 es2017.arraybuffer es2017.date es2017.intl es2017.object es2017.sharedmemory es2017.string es2017.typedarrays '+
+  'es2018 es2018.asyncgenerator es2018.asynciterable es2018.intl es2018.promise es2018.regexp es2019 es2019.array '+
+  'es2019.intl es2019.object es2019.string es2019.symbol es2020 es2020.bigint es2020.date es2020.intl es2020.number '+
+  'es2020.promise es2020.sharedmemory es2020.string es2020.symbol.wellknown es2021 es2021.intl es2021.promise es2021.string '+
+  'es2021.weakref es2022 es2022.array es2022.error es2022.intl es2022.object es2022.regexp es2022.string es5')
+  .split(' ').map(key=>'lib.'+key+'.d.ts');
+ const files=new Map();
+ let bytes=0;
+ for(const name of names){
+  const filename=path.join(lib,name),stat=fs.lstatSync(filename);
+  if(!stat.isFile()||(bytes+=stat.size)>2346285)return {reason:'LIB_UNVERIFIED'};
+  const raw=fs.readFileSync(filename);
+  hash.update(name+'\0').update(raw);
+  files.set(name,raw.toString('utf8'));
+ }
+ if(hash.digest('hex')!=='c25e04b88a7b918f3e192f52fb67ca74e4b83a6cfefc7046b73364e376ee141c')return {reason:'LIB_UNVERIFIED'};
+ const name='recipient.ts';
+ files.set(name,payload.files.find(file=>file.path===entry).text);
+ const host={
+  getSourceFile:(key,version)=>files.has(key)?ts.createSourceFile(key,files.get(key),version,true):undefined,
+  getDefaultLibFileName:()=>'',getCurrentDirectory:()=>'',getCanonicalFileName:key=>key,
+  fileExists:key=>files.has(key),readFile:key=>files.get(key),useCaseSensitiveFileNames:()=>true,
+  writeFile:()=>{throw Error('READ_ONLY');},getNewLine:()=>'\n',
+ };
+ const options={noResolve:true,noLib:true,noEmit:true,types:[],strict:true,
+  target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext};
+ const program=ts.createProgram([...names,name],options,host);
+ const source=program.getSourceFile(name);
+ if(source.referencedFiles.length||source.libReferenceDirectives.length||source.typeReferenceDirectives.length||
+    source.imports.length||source.parseDiagnostics.length||source.checkJsDirective?.enabled===false||
+    source.commentDirectives?.length||program.getGlobalDiagnostics().length)
+  return {reason:'UNRESOLVED_SOURCE'};
+ const checker=program.getTypeChecker(),locations=[];
+ const errors=program.getSemanticDiagnostics(source);
+ for(const error of errors){
+  if(error.code!==2345||locations.length>=8)return {reason:'OTHER_DIAGNOSTICS'};
+  const argument=ts.getTokenAtPosition(source,error.start),call=argument.parent;
+  if(!ts.isIdentifier(argument)||!ts.isCallExpression(call))return {reason:'UNSUPPORTED_ARGUMENT'};
+  const index=call.arguments.indexOf(argument);
+  const parameter=checker.getResolvedSignature(call)?.getParameters()[index];
+  const type=checker.getTypeAtLocation(argument);
+  const target=parameter&&checker.getTypeOfSymbolAtLocation(parameter,call);
+  if(!target?.aliasSymbol?.declarations?.some(d=>d.name?.text==='BufferSource'&&d.getSourceFile().fileName==='lib.dom.d.ts')||
+     !type.symbol?.declarations?.some(d=>d.name?.text==='Uint8Array'&&d.getSourceFile().fileName==='lib.es5.d.ts')||
+     checker.typeToString(type)!=='Uint8Array<ArrayBufferLike>'||checker.isTypeAssignableTo(type,target))
+   return {reason:'UNSUPPORTED_TYPES'};
+  const pos=source.getLineAndCharacterOfPosition(argument.getStart(source));
+  locations.push({path:entry,line:pos.line+1,column:pos.character+1,endLine:pos.line+1});
+ }
+ return {reason:'DOM_TYPES_CHECKED',locations};
+}
+let bufferResult;
+if(payload.bufferProbe){
+ try{bufferResult=bufferProbe(payload.bufferProbe);}
+ catch{bufferResult={reason:'TYPE_CHECK_INCOMPLETE'};}
 }
 const cpu=process.cpuUsage();
-process.stdout.write(JSON.stringify({parserVersion:ts.version,nodeVersion:process.versions.node,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,unresolvedAliases,
+process.stdout.write(JSON.stringify({bufferResult,parserVersion:ts.version,nodeVersion:process.versions.node,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,unresolvedAliases,
  sourceEvaluationPerformed:false,projectImportsResolved:false}));

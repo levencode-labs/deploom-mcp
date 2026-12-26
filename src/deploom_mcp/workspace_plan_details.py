@@ -16,6 +16,7 @@ _DETAILS_TTL = 900
 _MAX_PLANS = 16
 _HANDLE = re.compile(r"[a-zA-Z0-9_-]{43}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+_PACKAGE_NAME = re.compile(r"(?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+")
 _PLANS: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
 _LOCK = Lock()
 
@@ -24,13 +25,40 @@ def _key(row: dict) -> str:
     return json.dumps(row["declaration"], ensure_ascii=True, separators=(",", ":"))
 
 
+def _peer_explanation(row: dict, *, root: bool) -> dict:
+    compatibility = row.get("candidateCompatibility")
+    if compatibility is None:
+        versions = row.get("requestedVersions", [row.get("requestedVersion")])
+        compatibility = [{"version": version, "status": "RANGE_UNKNOWN"} for version in versions]
+    replan = ("Keep the baseline provider, or explicitly include a compatible consumer version "
+              "in a new plan for both packages." if root else
+              "Keep the baseline provider, or review the declaration that brings in the held consumer "
+              "before replanning.")
+    if any(item["status"] == "RANGE_UNKNOWN" for item in compatibility):
+        replan = "Check the consumer's published peer requirement. " + replan
+    return {"peerRange": row.get("peerRange"), "consumerVersion": row.get("consumerVersion"),
+            "candidateCompatibility": compatibility, "replan": replan}
+
+
+def _held_lock_peer(row: dict) -> dict | None:
+    if row.get("code") != "HELD_LOCK_PROVIDER_CHANGED" or row.get("section") != "peerDependencies":
+        return None
+    consumer = row.get("consumerName") or ("/" + row["path"]).rpartition("/node_modules/")[2]
+    dependency = row["dependency"]
+    if not all(len(name) <= 214 and _PACKAGE_NAME.fullmatch(name) for name in (consumer, dependency)):
+        return None
+    return {"consumer": consumer, "dependency": dependency, "beforeVersion": row.get("beforeVersion"),
+            **_peer_explanation(row, root=False)}
+
+
 def root_peer_evidence(receipt: dict) -> dict:
     if receipt.get("phase") != "BASELINE_ROOT_PEER_CHECK":
         return {}
     return {"heldRootPeers": {
         "conflictCount": receipt["conflictCount"],
         "conflicts": [
-            {"consumer": row["path"].removeprefix("node_modules/"), "dependency": row["dependency"],
+            {"consumer": row["path"].removeprefix("node_modules/"), "consumerOwner": ".",
+             "dependency": row["dependency"], **_peer_explanation(row, root=True),
              "beforeVersion": row["beforeVersion"], "requestedVersion": row["requestedVersion"],
              **({"requestedVersions": row["requestedVersions"]} if "requestedVersions" in row else {})}
             for row in receipt["heldConflicts"][:8]
@@ -55,11 +83,15 @@ def _native_receipt(receipt: dict) -> dict:
         ) if key in delta}
         blocked = delta.get("heldConflict", delta)
         if blocked["code"] in {"HELD_LOCK_PROVIDER_CHANGED", "HELD_LOCK_TRANSITIVE_ARTIFACT_CHANGED"}:
-            names = sorted({row["dependency"] for row in blocked.get("heldConflicts", [blocked])[:8]
-                            if re.fullmatch(r"(?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9._-]+", row["dependency"])
+            rows = blocked.get("heldConflicts", [blocked])[:8]
+            names = sorted({row["dependency"] for row in rows
+                            if _PACKAGE_NAME.fullmatch(row["dependency"])
                             and len(row["dependency"]) <= 214})
             if names:
                 summary.update(heldConflictCount=blocked.get("heldConflictCount", 1), heldDependencies=names)
+            peers = [peer for row in rows if (peer := _held_lock_peer(row)) is not None]
+            if peers:
+                summary["heldPeerConflicts"] = peers
         result["lockDelta"] = summary
     return result
 

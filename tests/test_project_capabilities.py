@@ -33,11 +33,49 @@ class ProjectCapabilitiesTests(unittest.TestCase):
         self.assertEqual(result['manager'], 'npm')
         self.assertEqual(result['workspaceKind'], 'STANDALONE')
         self.assertIsNone(result['inventoryDigest'])
+        self.assertEqual(result["nextAction"], "USE_FLAT_UPGRADE_REQUEST")
+        self.assertIn("TARGETED_UPGRADE", result["supportedGoalKinds"])
+        self.assertEqual(result["exactPinRoute"]["tool"], "get_upgrade_plan")
+        self.assertEqual(result["exactPinRoute"]["workspace_request"], {
+            "schemaVersion": 3, "goalKind": "TARGETED_UPGRADE", "responseMode": "EDITS",
+            "compactEdits": True, "editsStrategy": "NATIVE_INTENT",
+        })
         verify = next(route for route in result['routes'] if route['operation'] == 'VERIFY')
         self.assertEqual(verify['hostConfiguration'], 'MISSING')
         self.assertEqual(verify['authorization'], 'NOT_GRANTED_BY_DISCOVERY')
         self.assertFalse(result['executionReady'])
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.root.iterdir()})
+
+    def test_exact_pins_require_compatible_local_inputs(self):
+        def blocked(reason):
+            result = get_project_capabilities(str(self.root))
+            self.assertTrue(result["ok"], result)
+            self.assertNotIn("exactPinRoute", result)
+            self.assertEqual(result["exactPinBlocker"], reason)
+            self.assertEqual(result["nextAction"], "USE_FLAT_UPGRADE_REQUEST")
+
+        self.manifest["version"] = "1.1.0"
+        self.save()
+        blocked("WORKSPACE_MANIFEST_LOCK_MISMATCH")
+        self.manifest.update(version="1.0.0", overrides={"foo": "2"})
+        self.save()
+        blocked("NATIVE_INTENT_OVERRIDES_UNSUPPORTED")
+        self.manifest.pop("overrides")
+        self.save()
+        config = self.root / ".npmrc"
+        config.write_text("legacy-peer-deps=true")
+        blocked("WORKSPACE_PREFLIGHT_PROJECT_NPMRC_UNSUPPORTED")
+        config.write_text("legacy-peer-deps=false")
+        self.assertIn("exactPinRoute", get_project_capabilities(str(self.root)))
+
+    def test_standalone_lock_v2_does_not_advertise_native_intent(self):
+        self.lock["lockfileVersion"] = 2
+        self.save()
+        result = get_project_capabilities(str(self.root))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["nextAction"], "USE_FLAT_UPGRADE_REQUEST")
+        self.assertNotIn("exactPinRoute", result)
+        self.assertNotIn("TARGETED_UPGRADE", result["supportedGoalKinds"])
 
     def test_shrinkwrap_only_advertises_the_flat_plan(self):
         (self.root / "npm-shrinkwrap.json").write_text(json.dumps(self.lock))
@@ -48,6 +86,7 @@ class ProjectCapabilitiesTests(unittest.TestCase):
                 result = get_project_capabilities(str(self.root))
                 self.assertTrue(result["ok"], result)
                 self.assertEqual([route["operation"] for route in result["routes"]], ["PLAN"])
+                self.assertNotIn("exactPinRoute", result)
 
     def test_workspace_inventory_is_bound_but_settings_do_not_grant_permission(self):
         self.manifest['workspaces'] = ['packages/*']
@@ -68,6 +107,7 @@ class ProjectCapabilitiesTests(unittest.TestCase):
         self.assertEqual(route['authorization'], 'NOT_GRANTED_BY_DISCOVERY')
         self.assertNotIn('registry.example.invalid', json.dumps(result))
         self.assertEqual(result['nextAction'], 'USE_WORKSPACE_REQUEST_V3')
+        self.assertEqual(result["exactPinRoute"]["workspace_request"]["editsStrategy"], "NATIVE_INTENT")
 
     def test_configs_are_digest_bound_without_echoing_credentials(self):
         first = get_project_capabilities(str(self.root))

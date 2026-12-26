@@ -20,7 +20,35 @@ _BUNDLED_PARSER_SHA256='569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d0
 _PARSER_VERSION='6.0.3'
 _PARSER_COUNTS = ('parseErrors', 'dynamicLoads', 'aliasLoads', 'dynamicConfigs', 'omittedObservations', 'omittedSymbols', 'unresolvedAliases')
 
-def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None):
+def _buffer_profile(files, project):
+    """Only opt in for a closed, single-file DOM profile with host-provided declarations."""
+    folder = os.environ.get('DEPLOOM_MCP_TS59_LIB')
+    if not folder or not Path(folder).is_absolute():
+        return None
+    try:
+        lib = Path(folder).resolve(strict=True)
+        if lib.is_relative_to(project) or not lib.is_dir():
+            return None
+        configs = [row for row in files if row['path'].endswith('.json')]
+        if len(configs) != 1 or configs[0]['path'] != 'tsconfig.json':
+            return None
+        config = json.loads(configs[0]['text'])
+        options = {'target': 'ES2022', 'module': 'ESNext', 'strict': True, 'noEmit': True,
+                   'lib': ['ES2022', 'DOM'], 'types': [], 'skipLibCheck': False}
+        if (not isinstance(config, dict) or set(config) != {'compilerOptions', 'files'}
+                or encoded(config['compilerOptions']) != encoded(options)
+                or not isinstance(config['files'], list) or len(config['files']) != 1):
+            return None
+        entry = config['files'][0]
+        if (not isinstance(entry, str) or not entry.endswith('.ts') or entry.endswith('.d.ts')
+                or not any(row['path'] == entry for row in files)):
+            return None
+        return {'lib': str(lib), 'entry': entry}
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None,buffer_check=False):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE');project=Path(project);state=Path(state)
     try:
         project = _plain_under(project.absolute(), project.absolute())
@@ -47,7 +75,7 @@ def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=
     except (OSError,ValueError,AttributeError,RuntimeError):return _app(reason='HOST_PARSER_IDENTITY_UNAVAILABLE')
     try:
         with selected_root(project, _safe(project, directory=True)) as root_handle:
-            return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle)
+            return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check)
     except (OSError, GoalContractError):
         return _app(reason='USAGE_ROOT_UNAVAILABLE')
 
@@ -57,7 +85,7 @@ def _node_digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def _parse_files(payload, state, node, helper, parser, env, deadline):
+def _parse_files(payload, state, node, helper, parser, env, deadline, *, type_check=False):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise GoalContractError('USAGE_DEADLINE')
@@ -72,7 +100,8 @@ def _parse_files(payload, state, node, helper, parser, env, deadline):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise GoalContractError('USAGE_DEADLINE')
-        observed = run_process([str(node), str(helper), str(parser), str(input_path)],
+        flags = ['--max-old-space-size=320'] if type_check else []
+        observed = run_process([str(node), *flags, str(helper), str(parser), str(input_path)],
                                cwd=str(helper.parent), env=env, timeout=min(10, remaining),
                                max_output_bytes=65536, inherit_worker_group=True)
         if observed.timed_out or observed.returncode:
@@ -91,7 +120,7 @@ def _parse_files(payload, state, node, helper, parser, env, deadline):
             input_path.unlink(missing_ok=True)
 
 
-def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle):
+def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE')
     files=[];identities=[];total=0;coverage={'eligible':0,'scanned':0,'excludedDirectories':0,'unreadable':0,'unsupported':0,'limitReached':False}
     def traversal_error(_error):
@@ -164,7 +193,11 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
     except (OSError,RuntimeError):
         return _app(reason='USAGE_NODE_UNAVAILABLE')
     try:
-        full_payload = encoded({'packages': packages, 'files': files})
+        profile = _buffer_profile(files, project) if buffer_check else None
+        payload = {'packages': packages, 'files': files}
+        if profile:
+            payload['bufferProbe'] = profile
+        full_payload = encoded(payload)
         if len(full_payload) > 2 * 1024 * 1024:
             return _app(reason='USAGE_PARSER_INCOMPLETE')
         env = {k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}}
@@ -174,13 +207,16 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                                   str(parser), expected, _PARSER_VERSION, str(helper), helper_digest,
                                   str(node), node_digest, digest(encoded(env))]))
         keys, hits, missing = syntax_cache.select(files, identities, context)
+        if profile:
+            # The type probe depends on the full profile, never reuse file-local hits.
+            hits, missing = {}, files
         parser_started = False
 
         def parse(batch):
             nonlocal parser_started
             parser_started = True
             payload = full_payload if len(batch) == len(files) else encoded({'packages': packages, 'files': batch})
-            return _parse_files(payload, state, node, helper, parser, env, deadline)
+            return _parse_files(payload, state, node, helper, parser, env, deadline, type_check=bool(profile))
 
         parsed = None
         if missing or not hits:
@@ -220,6 +256,11 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         hashes = dict(identities)
         for row in parsed['observations']:
             row['beforeSha256'] = hashes[row['path']]
+        if profile:
+            result['bufferProbe'] = parsed['bufferResult']
+            result['bufferProbe']['configSha256'] = hashes['tsconfig.json']
+            for row in result['bufferProbe'].get('locations', []):
+                row['beforeSha256'] = hashes[row['path']]
         coverage.update({name: parsed[name] for name in _PARSER_COUNTS})
         # Alias configuration affects package attribution, not proof that the
         # literal config key itself exists. Consumers apply that scope guard.

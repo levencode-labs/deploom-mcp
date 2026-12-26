@@ -74,6 +74,82 @@ class InstalledStateTests(unittest.TestCase):
         self.assertLess(len(json.dumps(report).encode()), 16384)
         self.assertIn('Project verification:', diagnostic.human_readable(report))
 
+    def test_interpreter_slot_is_independent_of_cli_and_does_not_probe_other_paths(self):
+        for suffix, expected in (('versions/0.2.39-pilot.0/python.exe', '0.2.39-pilot.0'),
+                                 ('versions/0.2.39/bin/python3.13', '0.2.39'),
+                                 ('other/0.2.39/python.exe', None),
+                                 ('versions/not-a-version/python.exe', None)):
+            with self.subTest(suffix=suffix), patch.object(diagnostic.sys, 'executable', str(self.root / suffix)), \
+                 patch('socket.getaddrinfo', side_effect=AssertionError('unexpected DNS')):
+                report = self.report(cli_version='0.2.38')
+                self.assertEqual(report['runtime']['installedSlot'], expected)
+                self.assertEqual(report['cli']['version'], '0.2.38')
+                self.assertTrue(report['runtime']['platformProfile'])
+                self.assertIn('Interpreter slot', diagnostic.human_readable(report))
+
+    def test_success_survives_two_explicit_failures_without_reviving_old_evidence(self):
+        self.prepare()
+        sources = {key: {'status': 'READY'} for key in refresh_history.SOURCES}
+        def refresh(now):
+            with patch('time.time', return_value=now):
+                self.assertTrue(refresh_history.record(self.osv_dir, {'sources': sources}, self.records_dir))
+        refresh(100)
+        sources['knowledgeV3'] = {'status': 'UNKNOWN', 'reason': 'KNOWLEDGE_REFRESH_FAILED',
+            'observations': {'failure': {'category': 'TRANSPORT_FAILURE', 'mechanism': 'HTTP_ERROR', 'httpStatus': 503}}}
+        refresh(110)
+        refresh(120)
+        before = self.files()
+        with patch('socket.getaddrinfo', side_effect=AssertionError('unexpected DNS')):
+            report = self.report()
+        v3 = report['sources']['knowledgeV3']
+        self.assertNotEqual(v3['status'], 'READY')
+        self.assertEqual(v3['lastRefresh']['lastSuccessAt'], 100)
+        self.assertEqual(v3['lastRefresh']['attemptedAt'], 120)
+        self.assertEqual(report['sources']['osv']['lastRefresh']['lastSuccessAt'], 120)
+        self.assertEqual(report['sources']['knowledgeV4']['lastRefresh'], {'status': 'NOT_RECORDED'})
+        self.assertEqual(report['sources']['privateKnowledge']['lastRefresh'], {'status': 'NOT_RECORDED'})
+        self.assertIn('100 Unix seconds', diagnostic.human_readable(report))
+        self.assertIn('HTTP 503', diagnostic.human_readable(report))
+        self.assertEqual(before, self.files())
+        with patch('time.time', return_value=130):
+            self.assertTrue(refresh_history.record(self.osv_dir, {'sources': sources}, self.root / 'other'))
+        self.assertNotIn('lastSuccessAt', refresh_history.read(self.osv_dir, self.root / 'other')['sources']['knowledgeV3'])
+
+    def test_recovery_and_omitted_v4_retain_only_observed_attempts(self):
+        self.prepare()
+        rows = {key: {'status': 'READY'} for key in refresh_history.SOURCES + refresh_history.OPTIONAL_SOURCES}
+        def refresh(at):
+            with patch('time.time', return_value=at):
+                self.assertTrue(refresh_history.record(self.osv_dir, {'sources': rows}, self.records_dir))
+        refresh(100)
+        rows['knowledgeV4'] = {'status': 'UNKNOWN', 'reason': 'KNOWLEDGE_REFRESH_FAILED',
+            'observations': {'failure': {'category': 'TRANSPORT_FAILURE', 'mechanism': 'HTTP_ERROR', 'httpStatus': 503}}}
+        refresh(110)
+        rows['knowledgeV4'] = {'status': 'READY'}
+        refresh(120)
+        del rows['knowledgeV4']
+        rows['knowledgeV3'] = {'status': 'UNKNOWN', 'reason': 'REFRESH_DISABLED_BY_POLICY'}
+        refresh(130)
+        report = self.report()
+        v4 = report['sources']['knowledgeV4']['lastRefresh']
+        self.assertEqual(v4, {'status': 'READY', 'attemptedAt': 120, 'lastSuccessAt': 120,
+                              'lastFailureAt': 110, 'lastFailureReason': 'KNOWLEDGE_REFRESH_FAILED',
+                              'lastFailureHttpStatus': 503})
+        self.assertIn('HTTP 503', diagnostic.human_readable(report))
+        self.assertNotIn('lastFailureAt', report['sources']['knowledgeV3']['lastRefresh'])
+        self.assertFalse(any(a.get('source') == 'knowledgeV3' for a in report['nextActions']))
+
+    def test_history_does_not_echo_invalid_success_times(self):
+        self.prepare()
+        rows = {key: {'status': 'UNKNOWN'} for key in refresh_history.SOURCES}
+        self.assertTrue(refresh_history.record(self.osv_dir, {'sources': rows}))
+        path = self.osv_dir / refresh_history.FILE
+        value = json.loads(path.read_bytes())
+        for unsafe in (True, 'canary', -1, value['attemptedAt'] + 1):
+            value['sources']['osv']['lastSuccessAt'] = unsafe
+            path.write_text(json.dumps(value))
+            self.assertNotIn('lastSuccessAt', self.report()['sources']['osv']['lastRefresh'])
+
     def test_rollout_baseline_is_not_live_freshness(self):
         row = dict(status="READY", revision=92, signatureVerified=True, schema=3)
         info = diagnostic.knowledge_comparison({"supportedKnowledgeSchemas": [1, 2, 3]}, {}, row)
