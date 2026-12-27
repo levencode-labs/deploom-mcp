@@ -133,6 +133,178 @@ digest and patch SHA-256. The client applies it with `deploom-workspace apply`
 on a shared filesystem, then resolves the lock and verifies peers, held
 dependencies and project checks using npm. A stale inventory rejects the patch.
 
+### Held npm inputs and peer changes
+
+A standalone root without workspaces can leave an exact `npm:name@1.2.3`
+alias or `file:.` self-link untouched in native manifest intent. The lock must
+identify the same package and version or the root itself. Other file targets
+remain unsupported. No external path is opened. `heldInputs` shows up to 16
+names and kinds. Do not select these as upgrade targets. Unrelated root
+overrides with plain package selectors, nested rules and unambiguous root
+references may stay in place. Inspect `overrideReview` for unsupported or
+intersecting rules. A disjoint selector does not prove resolution.
+
+For a standalone exact upgrade, inspect `heldRootPeers` and `peerAssessment`.
+The latter includes nested consumers of a changed root provider, even if
+there are no direct holds. A range repinned to its existing locked version
+keeps its peer requirements. A previously reviewed replan can still need
+binding approval. Additions that would disturb existing bindings cannot
+use this exception.
+A consumer under a replaced parent may disappear on resolution. Inspect the
+new tree before drawing conclusions about its compatibility. For incompatible,
+unknown or incomplete assessments there is no consent route. Diagnostics can
+be truncated. Never infer approval from a missing row.
+
+When `peerConsentRequest` is present, show **all** listed bindings to the
+user. Each names a locked consumer, the required provider range and the
+old and proposed versions. After explicit approval, repeat the identical
+request with the entire returned object in `workspace_request.peerConsent`.
+Do not supply a boolean, approve a subset or retry automatically. The server
+recomputes the inventory, request and bindings. The host is responsible for
+obtaining approval. A changed input requires fresh review. This exception is
+limited to standalone upgrades without additions. The separate React
+`peerReview` route cannot take consent.
+
+A successful retry only proposes a manifest edit. Resolve with the authorized
+npm settings in a verification copy, review the lock and held graph, and run
+the clean install, peer and project checks. Existing lock validation and
+policy checks still apply. Consent never waives a failed check.
+
+#### Inspect a prospective lock when a parent and its peer provider change together
+
+An old nested consumer may disappear, move, or be replaced. The optional
+`offlineReview` hint points to a host CLI. Planning via MCP never starts npm.
+Save the exact standalone npm v3 NATIVE_INTENT request as request.json without
+additions, consent, peer review or migration options. Run from a trusted host
+outside the project with a separate local temporary directory and a dedicated
+trusted writable cache containing the approved registry's metadata.
+
+```text
+deploom-workspace trial-lock PROJECT request.json --cache ABSOLUTE_CACHE_DIR
+deploom-workspace trial-lock PROJECT request.json --candidate-lock HISTORICAL_LOCK
+```
+
+For a historical replay only, add `--before YYYY-MM-DDTHH:MM:SSZ` to the
+cache command with a timestamp obtained from the relevant commit. The
+OFFLINE_NPM_AS_OF report records this explicit npm cutoff. Like supplied
+locks, dated results can reach REVIEW_ONLY at most. A cutoff limits version
+selection and does not restore missing registry metadata or prove that
+today's resolution works. Never retry a failed current trial with a silent cutoff.
+
+The first command requires npm 11.16.0 or newer within major 11 for its
+source restrictions. Git, remote tarballs and local files are disabled.
+Directories are disabled except for a verified root self-link.
+The command stages all pins in a disposable directory and runs offline
+npm install --package-lock-only with strict peers and engines, no scripts,
+audit or funding, and empty npm configs. Use a disposable cache copy. This
+is a lock calculation only. The second command reads an existing lock as
+untrusted evidence and never invokes npm. No mode issues a patch, returns
+consent or changes the application. Neither route proves a build or policy.
+
+Only standalone inputs with no project .npmrc and supported registry artifacts
+with SHA-512 integrity qualify. A missing cache entry, unsupported source,
+stale snapshot or incomplete result yields UNPROVEN. The report distinguishes
+missing old slots from the new peer check and Core's separate held-graph
+check. A removed slot may have moved. Follow nextAction and inspect any HOLD,
+including held providers whose new version fits a declared range. A supplied
+lock can at most reach REVIEW_ONLY. Only NEXT_NATIVE_CHECKS exits zero.
+Reproduce the candidate in the approved verification copy, compare its
+canonical lock digest, check npm ls --all --package-lock-only, then use the
+ordinary approval, installation and project validation workflow.
+
+### Verify a freshly resolved trial (local host only)
+
+Use a trusted Node/npm installation and an isolated runner with egress disabled.
+This runs trusted tools, including JS from lint configurations and plugins.
+Node permissions and the offline preload are additional controls, not a sandbox
+for hostile packages. Do not pipe a proposal into automatic approval.
+
+```text
+deploom-workspace verify-trial PROJECT REQUEST --cache ABSOLUTE_CACHE --tsconfig src/tsconfig.json --lint eslint
+deploom-workspace verify-trial PROJECT REQUEST --cache ABSOLUTE_CACHE --tsconfig src/tsconfig.json --lint eslint --install --approved-review REVIEW_DIGEST
+```
+
+The first invocation resolves offline without installing. Review the exact
+changes, cache, source snapshot, retained bindings, flags and requested checks
+before independently authorizing the second invocation. The digest binds the
+canonical cache location, not the cache contents. Tool hashes cover Node and
+the npm launcher, not the entire npm distribution. The digest confirms the
+proposal, not the identity of the approver. Repeating an unchanged proposal
+is possible. Both invocations require a current resolution, never a supplied
+lock or a historical cutoff. A peer HOLD can qualify only for this trial when
+all listed consumers remain unique, in place and compatible, and removing
+only those peer edges from diagnostic copies clears the remaining delta.
+The original Core verdict stays in the report.
+
+With neither optional check, the approved run checks the candidate via
+offline npm ls (lock only), ci without lifecycle scripts and npm ls (installed).
+It compares actual package directories, identities and dependency metadata
+with the hidden lock and reviewed slots. Only optional packages explicitly
+excluded by Node OS/CPU or used solely by such absent packages may be absent.
+Propagation requires every incoming consumer to be excluded. A live consumer,
+orphan or cycle stops indirect exclusion. Targets and reviewed bindings
+must always be installed.
+The two tree digests cover installed lock rows after these exclusions, not
+every byte of unpacked code. No application edits are made.
+
+Optional `--tsconfig` requests a separate TypeScript emit to a temporary
+directory with noEmitOnError enabled and composite and incremental builds
+disabled. This is not a project build.
+Optional `--lint eslint` or `--lint stylelint` also installs the baseline in a
+separate copy. The shared time budget for a paired lint run is 15 minutes.
+The reviewed order runs the candidate first. An invalid
+baseline stops verification with COVERAGE_UNPROVEN even when the candidate
+installed and linted successfully. The phase identifies where comparison
+stopped. Each completed lint report includes a checked file count and a digest
+of sorted project-relative paths. Never infer coverage from equal counts.
+ESLint checks the project directory, Stylelint checks CSS,
+SCSS and Less. Require a clean candidate exit and no previously checked
+file lost, even when total counts match. File coverage alone does not establish rule strength.
+
+An approved npm trial with `--lint eslint` uses the project's ESLint API
+(`loadESLint`, tested on 8.57 and 9.39) to lint and read the effective
+configuration for each file in one instance. The observer hash and profile are
+part of the review. Missing, invalid or oversized evidence cannot pass.
+Compare `baselineRules`, `candidateRules` and `ruleComparison` separately
+from file coverage. A disabled or lowered rule on a shared path stops the
+trial. Changed options need review, even for an intentional migration.
+Each category shows up to 16 examples and counts for the top 32 rules.
+Rule totals count file/rule pairs. Both ESLint exits must be clean. Diagnostic
+counts include duplicates. A moved or reworded finding may disappear and
+reappear. Disappearance is not proof of repair. Raw arguments and diagnostic
+text are excluded. Inline suppression, processors and plugin semantics can
+still change behavior. Check representative violations separately.
+A broken baseline leaves comparison unproven, even with a clean candidate.
+
+Only REQUESTED_CHECKS_PASSED exits zero. AWAITING_APPROVAL, BLOCKED,
+UNPROVEN and STOPPED are not success. No status authorizes apply, certifies
+security or replaces full project acceptance.
+
+### Review a lint configuration migration
+
+`deploom-workspace review-lint-config PROJECT --recipe perfectionist --repair-config eslint/perfectionist.js`
+reads a hypothetical migration. It uses the pinned TypeScript parser and an external Node with permissions.
+It does not load project modules, establish versions or authorize writes. Keep the output local.
+Inspect each UTF-8 byte offset, before/after text and reason, including changes in grouping and spacing.
+
+For an offline npm trial, add `--lint eslint --recipe perfectionist --repair-config eslint/perfectionist.js`
+to `verify-trial`. Review the complete new digest before supplying `--install --approved-review DIGEST`.
+Only the disposable candidate gets the reviewed edit. The baseline uses the original config. Both lint runs
+select the entry explicitly. Although install scripts are disabled, lint executes project configuration and
+plugins. Only approve trusted inputs. A failed baseline leaves coverage unproven. Even identical file lists
+do not establish rule activation or equivalence (`configRuleEffect: UNPROVEN`). Test representative violations
+before adopting changes. No command here writes the project or grants approval to merge.
+
+Supported literal shapes are deliberately narrow. The trial requires exact root lock versions and a matching target.
+
+* `perfectionist` supports eslint-plugin-perfectionist 2.10.0 to 5.14.0 with known line-length options.
+  A named fragment must be directly imported and last in the exported array in eslint.config.js.
+  Review spread partitions and import groups manually.
+* `eslint` supports ESLint 8.57.0 to 9.39.5. Replacing an enabled no-new-symbol rule also checks BigInt.
+* `stylelint` with `--lint stylelint` supports Stylelint 13.13.1 to 14.16.1 with the reviewed preset chain,
+  postcss-scss and stylelint-scss. It scopes syntax and function checks to SCSS. Existing overrides, a legacy
+  stylelint-a11y plugin or missing SCSS coverage require separate investigation. No adapter is generated.
+
 Set `migrationCard: true` for local project observations and suggested checks
 under `migrationCard.projectImpact`. This includes a local signed-cache lookup.
 For exact npm transitions, check `transitions[].repairReview` if present.

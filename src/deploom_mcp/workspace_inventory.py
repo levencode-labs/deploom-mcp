@@ -164,7 +164,33 @@ def validate_workspace_targets(targets):
             raise GoalContractError("INVALID_WORKSPACE_TARGETS")
 
 
-def _declarations(manifest: dict, owner: str) -> list[dict]:
+class ManifestBlocker(GoalContractError):
+    """Expose the location of an unsupported input, never its raw spec."""
+
+    def __init__(self, code, **location):
+        super().__init__(code)
+        self.location = location
+
+
+_ALIAS = re.compile(r"npm:((?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*)@"
+                    r"((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")
+
+
+def _held_spec(name, spec, packages):
+    # Only ever inspect the lock. Never resolve a file: path on the host.
+    record = packages.get("node_modules/" + name)
+    if not isinstance(record, dict):
+        return None
+    if spec == "file:." and record.get("link") is True and record == {"resolved": "", "link": True}:
+        return "SELF_LINK"
+    alias = _ALIAS.fullmatch(spec)
+    if (alias and len(alias[1]) <= 214 and "link" not in record
+            and (record.get("name"), record.get("version")) == alias.groups()):
+        return "NPM_ALIAS"
+    return None
+
+
+def _declarations(manifest: dict, owner: str, *, held_packages=None) -> list[dict]:
     rows = []
     for section in SECTIONS:
         values = manifest.get(section, {})
@@ -173,14 +199,24 @@ def _declarations(manifest: dict, owner: str) -> list[dict]:
         for name, spec in sorted(values.items()):
             if not _NAME.fullmatch(name) or not isinstance(spec, str) or not spec or len(spec) > 2048:
                 raise GoalContractError("WORKSPACE_INVALID_DECLARATION")
+            row = {"owner": owner, "section": section, "name": name, "declaredSpec": spec}
             if not safe_spec(spec):
-                raise GoalContractError("WORKSPACE_SENSITIVE_OR_UNSUPPORTED_SPEC")
-            rows.append({"owner": owner, "section": section, "name": name, "declaredSpec": spec})
+                kind = None
+                if (held_packages is not None and section in ("dependencies", "devDependencies")
+                        and sum(name in manifest.get(s, {}) for s in SECTIONS
+                                if isinstance(manifest.get(s), dict)) == 1):
+                    kind = _held_spec(name, spec, held_packages)
+                if not kind:
+                    raise ManifestBlocker("WORKSPACE_SENSITIVE_OR_UNSUPPORTED_SPEC",
+                                          owner=owner, section=section, package=name[:214])
+                row["heldKind"] = kind
+            rows.append(row)
     return rows
 
 
 def observe_npm_workspace(project: Path, *, max_directories: int = 2048, max_manifests: int = 256,
-                          lock_resolver=None, plan_snapshot=None, allow_root_only: bool = False) -> dict:
+                          lock_resolver=None, plan_snapshot=None, allow_root_only: bool = False,
+                          native_intent: bool = False) -> dict:
     """Observe an explicit root only. COMPLETE refers to declarations, never resolution."""
     if (type(max_directories) is not int or not 1 <= max_directories <= 2048
             or type(max_manifests) is not int or not 1 <= max_manifests <= 256):
@@ -194,11 +230,12 @@ def observe_npm_workspace(project: Path, *, max_directories: int = 2048, max_man
     with selected_root(project, original_root) as root_handle:
         return _observe_npm_workspace_bound(
             project, root_handle, max_directories, max_manifests, lock_resolver, plan_snapshot, allow_root_only,
+            native_intent,
         )
 
 
 def _observe_npm_workspace_bound(root, root_handle, max_directories, max_manifests,
-                                 lock_resolver, plan_snapshot, allow_root_only):
+                                 lock_resolver, plan_snapshot, allow_root_only, native_intent):
     if any((root / name).exists() for name in ("npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml")):
         raise GoalContractError("WORKSPACE_LOCK_OWNER_UNSUPPORTED")
     root_raw, manifest = _read(root / "package.json", 2 * 1024 * 1024, root=root, root_handle=root_handle)
@@ -238,10 +275,11 @@ def _observe_npm_workspace_bound(root, root_handle, max_directories, max_manifes
                 continue
             default = {} if key in (*SECTIONS, "peerDependenciesMeta") else None
             if record.get(key, default) != member.get(key, default):
-                raise GoalContractError("WORKSPACE_MANIFEST_LOCK_MISMATCH")
+                raise ManifestBlocker("WORKSPACE_MANIFEST_LOCK_MISMATCH", owner=owner, field=key)
         owners.append({"owner": owner, "name": name, "manifestPath": path,
                        "manifestSha256": hashlib.sha256(raw).hexdigest()})
-        declarations.extend(_declarations(member, owner))
+        held = packages if native_intent and "workspaces" not in manifest else None
+        declarations.extend(_declarations(member, owner, held_packages=held))
         if len(declarations) > 4096 or sum(map(len, inputs.values())) > 64 * 1024 * 1024:
             raise GoalContractError("WORKSPACE_INPUT_LIMIT")
     expected_targets = {row["owner"]: row["name"] for row in owners if row["owner"] != "."}
@@ -249,10 +287,11 @@ def _observe_npm_workspace_bound(root, root_handle, max_directories, max_manifes
     if actual_targets != set(expected_targets):
         raise GoalContractError("WORKSPACE_LOCK_MEMBERSHIP_MISMATCH")
     links = []
+    self_links = {"node_modules/" + row["name"] for row in declarations if row.get("heldKind") == "SELF_LINK"}
     for path, record in sorted(packages.items()):
         if not isinstance(record, dict):
             raise GoalContractError("WORKSPACE_INVALID_LOCK")
-        if not record.get("link"):
+        if not record.get("link") or path in self_links:
             continue
         target = record.get("resolved")
         if record.get("link") is not True or not _relative(target) or target not in expected_targets:

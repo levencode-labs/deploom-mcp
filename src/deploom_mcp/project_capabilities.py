@@ -102,12 +102,18 @@ def get_project_capabilities(project_path: str) -> dict:
             try:
                 # Match native intent's local checks without contacting a registry.
                 if inventory is None:
-                    observe_npm_workspace(project, allow_root_only=True)
+                    observe_npm_workspace(project, allow_root_only=True, native_intent=True)
                 elif any(path != ".npmrc" for path in inventory["identity"].get("npmConfigInputs", {})):
                     raise GoalContractError("WORKSPACE_PREFLIGHT_MEMBER_NPMRC_UNSUPPORTED")
                 _project_registry(inputs, native_intent=True)
-                if manifest.get("overrides") not in (None, {}):
-                    raise GoalContractError("NATIVE_INTENT_OVERRIDES_UNSUPPORTED")
+                if "overrides" in manifest:
+                    from deploom_mcp.workspace_overrides import classify_overrides
+
+                    overrides = classify_overrides(manifest, set())
+                    if overrides and (inventory is not None or overrides["status"] == "BLOCKED"):
+                        raise GoalContractError("NATIVE_INTENT_OVERRIDES_UNSUPPORTED")
+                    if overrides:
+                        result["exactPinRequiresOverrideReview"] = True
             except GoalContractError as exc:
                 result["exactPinBlocker"] = exc.code
                 return result

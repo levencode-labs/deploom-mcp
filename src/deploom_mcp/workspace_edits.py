@@ -16,7 +16,7 @@ import tempfile
 from deploom_mcp.blueprint import resolve_output_outside
 from deploom_mcp.goal_contract import GoalContractError
 from deploom_mcp.goal_execution_registry import configured_state_root
-from deploom_mcp.workspace_inventory import observe_npm_workspace
+from deploom_mcp.workspace_inventory import ManifestBlocker, observe_npm_workspace
 
 _MAX_PATCH_BYTES = 1024 * 1024
 _SAFE_PATH = re.compile(r"[a-zA-Z0-9_./@ -]+")
@@ -147,7 +147,7 @@ def _validate_edits_request(request: dict) -> None:
     if (request.get("schemaVersion") != 3 or request.get("goalKind") != "TARGETED_UPGRADE"
             or request.get("responseMode") != "EDITS" or "preflight" in request):
         raise GoalContractError("WORKSPACE_EDITS_REQUIRES_V3_TARGETED_PLAN")
-    if ("peerReview" in request or "reviewInventoryDigest" in request) and request.get("editsStrategy") != "NATIVE_INTENT":
+    if request.keys() & {"peerConsent", "peerReview", "reviewInventoryDigest"} and request.get("editsStrategy") != "NATIVE_INTENT":
         raise GoalContractError("PEER_REVIEW_REQUIRES_NATIVE_INTENT")
     if type(request.get("migrationCard", False)) is not bool:
         raise GoalContractError("INVALID_WORKSPACE_MIGRATION_CARD_OPTION")
@@ -161,7 +161,7 @@ def _validate_edits_request(request: dict) -> None:
         raise GoalContractError("INVALID_WORKSPACE_EDITS_STRATEGY")
 
 
-def _plan_native_intent(project: Path, request: dict) -> dict:
+def _plan_native_intent(project: Path, request: dict, *, trial=None) -> dict:
     from deploom_mcp.distribution import resolve_core_dir
     from deploom_mcp.workspace_native_intent import prepare_native_intent
 
@@ -177,12 +177,15 @@ def _plan_native_intent(project: Path, request: dict) -> dict:
             project, request, npm_lock_resolution_slots, render=_manifest_patch, save=_save_patch,
             root_peer_checker=getattr(workspace_npm_lock_delta, "forced_root_peer_conflicts", None),
             lock_edges=getattr(workspace_npm_lock_delta, "_edges", None),
+            peer_evidence=getattr(workspace_npm_lock_delta, "_peer_range_evidence", None), trial=trial,
         )
+    except ManifestBlocker as exc:
+        return {"ok": False, "error": {"code": exc.code, **exc.location}, "executionReady": False}
     except GoalContractError as exc:
         return {"ok": False, "error": {"code": exc.code}}
     except ImportError:
         return {"ok": False, "error": {"code": "WORKSPACE_PLANNING_CORE_UNAVAILABLE"}}
-    except (OSError, KeyError, ValueError):
+    except (OSError, KeyError, ValueError, TypeError, RecursionError, AttributeError):
         return {"ok": False, "error": {"code": "WORKSPACE_PATCH_UNAVAILABLE"}}
 
 
@@ -270,7 +273,7 @@ async def plan_workspace_edits(project_path: str, request: dict) -> dict:
 def _checked_patch_bytes(project: Path, inventory_digest: str, patch: Path, sha256: str,
                          *, inventory: dict | None = None) -> bytes:
     if inventory is None:
-        inventory = observe_npm_workspace(project, allow_root_only=True)
+        inventory = observe_npm_workspace(project, allow_root_only=True, native_intent=True)
     if inventory["inventoryDigest"] != inventory_digest:
         raise GoalContractError("STALE_WORKSPACE_INVENTORY")
     with patch.open("rb") as stream:
@@ -354,10 +357,10 @@ def _replace_manifest(path: Path, raw: bytes) -> None:
 def apply_workspace_patch(project: Path, inventory_digest: str, patch: Path, sha256: str) -> None:
     """Apply a snapshot-bound manifest patch while preserving the working-tree bytes."""
     project = project.resolve(strict=True)
-    inventory = observe_npm_workspace(project, allow_root_only=True)
+    inventory = observe_npm_workspace(project, allow_root_only=True, native_intent=True)
     data = _checked_patch_bytes(project, inventory_digest, patch, sha256, inventory=inventory)
     updates = _stage_manifest_patch(project, data, inventory["owners"])
-    if observe_npm_workspace(project, allow_root_only=True)["inventoryDigest"] != inventory_digest:
+    if observe_npm_workspace(project, allow_root_only=True, native_intent=True)["inventoryDigest"] != inventory_digest:
         raise GoalContractError("STALE_WORKSPACE_INVENTORY")
     committed = []
     try:
@@ -383,6 +386,7 @@ def apply_workspace_patch(project: Path, inventory_digest: str, patch: Path, sha
 
 def main() -> int:
     from deploom_mcp.workspace_native_manager import add_native_manager_parser, native_manager_command
+    from deploom_mcp.lint_config import add_options, preview_command
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
@@ -390,6 +394,22 @@ def main() -> int:
     plan = commands.add_parser("plan", help="plan with the bundled Core and export a manifest patch")
     plan.add_argument("project", type=Path)
     plan.add_argument("request", type=Path, help="workspace request JSON with responseMode EDITS")
+    trial = commands.add_parser("trial-lock", help="inspect a prospective npm lock without editing the project")
+    trial.add_argument("project", type=Path)
+    trial.add_argument("request", type=Path, help="exact NATIVE_INTENT request JSON")
+    trial.add_argument("--before", help="explicit historical npm cutoff in UTC (YYYY-MM-DDTHH:MM:SSZ)")
+    mode = trial.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--cache", type=Path, help="dedicated trusted offline npm cache")
+    mode.add_argument("--candidate-lock", type=Path, help="review an existing lock as unverified evidence")
+    verify = commands.add_parser("verify-trial", help="review a live trial, then verify only its approved digest")
+    verify.add_argument("project", type=Path)
+    verify.add_argument("request", type=Path)
+    verify.add_argument("--cache", required=True, type=Path)
+    verify.add_argument("--install", action="store_true", help="authorize isolated offline npm ci")
+    verify.add_argument("--approved-review", help="SHA-256 of the entire reviewed proposal")
+    verify.add_argument("--tsconfig", help="relative project config for a TypeScript emit check")
+    add_options(commands, verify)
+    verify.add_argument("--lint", choices=("eslint", "stylelint"), help="compare trusted baseline and candidate lint")
     for operation, help_text in (
         ("check", "check project inventory and patch digest before git apply"),
         ("apply", "validate and apply the manifest patch to the local working tree"),
@@ -416,6 +436,24 @@ def main() -> int:
     if args.operation == "experience":
         return experience_command(args)
     project = Path(os.path.abspath(args.project))
+    if args.operation == "review-lint-config":
+        return preview_command(project, args)
+    if args.operation == "verify-trial":
+        from deploom_mcp.workspace_trial import trial_lock
+
+        if (args.repair_config is None) != (args.recipe is None) or (args.recipe and not args.lint):
+            parser.error("--repair-config and --recipe require each other and --lint")
+        if args.install != (args.approved_review is not None):
+            parser.error("--install and --approved-review must be supplied together")
+        result = trial_lock(project, args.request, cache=args.cache, verification=args)
+        print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+        return 0 if result["status"] == "REQUESTED_CHECKS_PASSED" else 1
+    if args.operation == "trial-lock":
+        from deploom_mcp.workspace_trial import trial_lock
+
+        result = trial_lock(project, args.request, cache=args.cache, candidate=args.candidate_lock, before=args.before)
+        print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+        return 0 if result["status"] == "NEXT_NATIVE_CHECKS" else 1
     try:
         if args.operation == "plan":
             with args.request.open(encoding="utf-8-sig") as stream:

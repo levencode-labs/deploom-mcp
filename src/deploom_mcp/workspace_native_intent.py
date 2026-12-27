@@ -16,7 +16,9 @@ from deploom_mcp.dependency_audit import AuditError
 from deploom_mcp.goal_contract import GoalContractError, canonical_digest
 from deploom_mcp.migration_release import public_npm_integrity
 from deploom_mcp.workspace_goal_request import validate_goal_request
-from deploom_mcp.workspace_inventory import observe_npm_workspace
+from deploom_mcp.workspace_inventory import ManifestBlocker, observe_npm_workspace
+from deploom_mcp.workspace_overrides import classify_overrides
+from deploom_mcp.workspace_peer_consent import review_bindings
 from deploom_mcp.workspace_plan_details import root_peer_evidence
 from deploom_mcp.workspace_plan_snapshot import _requested_registry, _workspace_registry
 
@@ -53,10 +55,11 @@ def _baseline_version(record, name, declared, target, registry):
     return version
 
 
-def prepare_native_intent(project, request, resolution_slots, *, render, save, root_peer_checker=None, lock_edges=None):
+def prepare_native_intent(project, request, resolution_slots, *, render, save, root_peer_checker=None,
+                          lock_edges=None, peer_evidence=None, trial=None):
     goal = {key: value for key, value in request.items()
             if key not in {"responseMode", "migrationCard", "compactEdits", "editsStrategy", "migrationEvidenceMode",
-                           "peerReview", "reviewInventoryDigest"}}
+                           "peerReview", "reviewInventoryDigest", "peerConsent"}}
     validate_goal_request(goal, allow_additions=True)
     if "candidateLimit" in goal:
         raise GoalContractError("NATIVE_INTENT_REQUIRES_EXACT_TARGETS")
@@ -71,6 +74,8 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
             }}
     if "peerReview" in request and ("reviewInventoryDigest" in request or request.get("migrationCard")):
         raise GoalContractError("PEER_REVIEW_REQUIRES_SEPARATE_REQUEST")
+    if "peerConsent" in request and ("peerReview" in request or not isinstance(request["peerConsent"], dict)):
+        raise GoalContractError("INVALID_PEER_CONSENT")
     targets = {}
     for index, row in enumerate(goal["scope"]):
         selector = row["selector"]
@@ -107,12 +112,41 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
             raise GoalContractError("WORKSPACE_REQUEST_REGISTRY_NOT_AUTHORIZED") from None
         manifests = {path: json.loads(raw.decode("utf-8-sig"))
                      for path, raw in inputs.items() if path.endswith("package.json")}
-        if any(manifest.get("overrides") not in (None, {}) for manifest in manifests.values()):
+        standalone = "workspaces" not in manifests["package.json"]
+        names = {name for _, _, name in targets}
+        # Only one install slot exists for each root name, across all install sections.
+        root_names = [name for owner, _, name in targets if owner == "."]
+        for name in root_names:
+            if (root_names.count(name) != 1
+                    or sum(name in manifests["package.json"].get(section, {}) for section in
+                           ("dependencies", "devDependencies", "optionalDependencies")) > 1):
+                raise ManifestBlocker("NATIVE_INTENT_AMBIGUOUS_ROOT_TARGET", package=name[:214])
+        context = {}
+        if standalone:
+            overrides = classify_overrides(manifests["package.json"], names)
+            if overrides and overrides["status"] == "BLOCKED":
+                raise ManifestBlocker("NATIVE_INTENT_OVERRIDES_UNSUPPORTED", overrideReview=overrides)
+            if overrides:
+                context["overrideReview"] = overrides
+            held_inputs = []
+            for entry in declarations:
+                if "heldKind" not in entry:
+                    continue
+                if entry["name"] in names:
+                    raise ManifestBlocker("NATIVE_INTENT_HELD_SPEC", package=entry["name"],
+                                          section=entry["section"], kind=entry["heldKind"])
+                held_inputs.append({"package": entry["name"], "kind": entry["heldKind"]})
+            if held_inputs:
+                context.update(heldInputs=held_inputs[:16], heldInputCount=len(held_inputs))
+            if context and "peerReview" in request:
+                raise GoalContractError("PEER_REVIEW_UNSUPPORTED_HELD_INPUTS")
+        elif any(manifest.get("overrides") not in (None, {}) for manifest in manifests.values()):
             raise GoalContractError("NATIVE_INTENT_OVERRIDES_UNSUPPORTED")
         declared_specs = {(entry["owner"], entry["section"], entry["name"]): entry["declaredSpec"]
                           for entry in declarations}
         changes, card_targets, grouped = [], [], {}
         has_upgrade = False
+        replacements = {}
         updated_count = 0
         declared_names = {(owner, name) for owner, _, name in declared_specs}
         for (owner, section, name), (version, adding) in sorted(targets.items()):
@@ -125,14 +159,28 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
                     raise GoalContractError("NATIVE_INTENT_ADD_SECTION_NOT_FOUND")
                 declared = None
                 declared_names.add((owner, name))
+                if standalone and "node_modules/" + name in packages:
+                    current = packages["node_modules/" + name]
+                    if ("link" in current or current.get("name", name) != name
+                            or not isinstance(current.get("version"), str)
+                            or not re.fullmatch(r"(?:0|[1-9][0-9]{0,14})(?:\.(?:0|[1-9][0-9]{0,14})){2}",
+                                                current["version"])):
+                        raise GoalContractError("NATIVE_INTENT_ADD_SLOT_UNPROVEN")
+                    if current["version"] != version:
+                        replacements[name] = version
             else:
                 if key not in declared_specs:
                     raise GoalContractError("WORKSPACE_SCOPE_NOT_FOUND")
                 slot = next((slot for slot in resolution_slots(name, "" if owner == "." else owner)
                              if slot in packages), None)
                 declared = declared_specs[key]
-                baseline = _baseline_version(packages.get(slot, {}), name, declared, version, registry)
+                try:
+                    baseline = _baseline_version(packages.get(slot, {}), name, declared, version, registry)
+                except GoalContractError as exc:
+                    raise ManifestBlocker(exc.code, owner=owner, section=section, package=name) from None
                 has_upgrade |= baseline != version
+                if owner == "." and baseline != version:
+                    replacements[name] = version
                 updated_count += 1
                 if request.get("migrationCard") and baseline != version:
                     from deploom_mcp.workspace_migration_card import snapshot_script_patterns
@@ -151,10 +199,17 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
             changes.append(change)
         if not has_upgrade:
             raise GoalContractError("NATIVE_INTENT_REQUIRES_UPGRADE")
-        conflicts = []
-        if root_peer_checker is not None:
-            root_targets = {name: version for (owner, _, name), (version, _) in targets.items() if owner == "."}
-            conflicts = root_peer_checker(packages, root_targets)
+        if trial is not None:
+            # Host-only callback. Never save a patch or grant consent from a trial.
+            if (not standalone or len(inputs) != 2 or any(adding for _, adding in targets.values())
+                    or request.keys() & {"peerConsent", "peerReview", "migrationCard", "migrationEvidenceMode"}):
+                raise GoalContractError("TRIAL_REQUIRES_STANDALONE_UPDATE")
+            return trial(digest, inputs, declarations, changes, registry)
+        if root_peer_checker is None:
+            raise GoalContractError("WORKSPACE_PLANNING_CORE_UNAVAILABLE")
+        root_targets = {name: version for (owner, _, name), (version, _) in targets.items() if owner == "."}
+        # A declaration repinned to its locked version is still the same peer consumer.
+        conflicts = root_peer_checker(packages, replacements if standalone else root_targets)
         if "peerReview" in request:
             from deploom_mcp.workspace_peer_review import review_pair
 
@@ -168,22 +223,47 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
                     "security": "NOT_EVALUATED", "packageManagerValidation": {"status": "NOT_RUN"},
                     "inventoryDigest": digest, "requestDigest": canonical_digest(request),
                     "executionReady": False, "applyAuthorized": False}
-        patch = None
-        if not conflicts:
-            patch = b"".join(render(path, inputs[path], rows) for path, rows in sorted(grouped.items()))
+        consent = None
+        if standalone:
+            if not lock_edges or not peer_evidence:
+                raise GoalContractError("WORKSPACE_PLANNING_CORE_UNAVAILABLE")
+            assessment, consent = review_bindings(
+                packages, replacements, conflicts, lock_edges, peer_evidence, digest, request)
+            if assessment:
+                if consent and any(adding for _, adding in targets.values()):
+                    assessment["bindings"] = consent["bindings"]
+                    consent = None
+                context["peerAssessment"] = assessment
+        if "peerConsent" in request:
+            if consent is None or request["peerConsent"] != consent:
+                raise GoalContractError("INVALID_OR_STALE_PEER_CONSENT")
+            context["peerConsent"] = {"status": "ACKNOWLEDGED_FOR_MANIFEST_ONLY",
+                                      "bindingCount": len(consent["bindings"]),
+                                      "requiresLockReview": True}
+        elif conflicts or "peerAssessment" in context:
+            diagnostics = root_peer_evidence({"phase": "BASELINE_ROOT_PEER_CHECK",
+                                              "conflictCount": len(conflicts), "heldConflicts": conflicts})
+            if consent:
+                context["peerConsentRequest"] = consent
+                context["nextAction"] = "REQUEST_EXPLICIT_PEER_CONSENT"
+                for peer in diagnostics["heldRootPeers"]["conflicts"]:
+                    peer["replan"] = "Keep the provider or obtain approval for the listed bindings before staging."
+            elif "peerAssessment" in context:
+                context["nextAction"] = "REVIEW_LOCKED_CONSUMERS"
+                if len(replacements) > 1 and not any(adding for _, adding in targets.values()):
+                    context["offlineReview"] = "deploom-workspace trial-lock PROJECT REQUEST --cache ISOLATED_CACHE"
+            return {"ok": False, "error": {"code": "HELD_LOCK_PROVIDER_CHANGED", **diagnostics},
+                    **context, "inventoryDigest": digest, "requestDigest": canonical_digest(request),
+                    "executionReady": False, "applyAuthorized": False}
+        patch = b"".join(render(path, inputs[path], rows) for path, rows in sorted(grouped.items()))
         owners = [path[:-len("/package.json")] for path in manifests if path != "package.json"]
-        return digest, len(declarations) - updated_count, changes, card_targets, patch, conflicts, owners
+        return digest, len(declarations) - updated_count, changes, card_targets, patch, context, owners
 
-    bound = observe_npm_workspace(project, plan_snapshot=bind, allow_root_only=True)
-    if "peerReview" in request:
+    bound = observe_npm_workspace(project, plan_snapshot=bind, allow_root_only=True, native_intent=True)
+    if isinstance(bound, dict):
         return bound
-    digest, held, changes, card_targets, patch, conflicts, owners = bound
+    digest, held, changes, card_targets, patch, context, owners = bound
     request_digest = canonical_digest(request)
-    if conflicts:
-        diagnostics = root_peer_evidence({"phase": "BASELINE_ROOT_PEER_CHECK",
-                                         "conflictCount": len(conflicts), "heldConflicts": conflicts})
-        return {"ok": False, "error": {"code": "HELD_LOCK_PROVIDER_CHANGED", **diagnostics},
-                "inventoryDigest": digest, "requestDigest": request_digest, "executionReady": False}
     artifact = save(project, patch)
     executable = Path(sys.executable)
     portable = os.name == "posix" and (executable.parent.parent / ".deploom-install.json").is_file()
@@ -197,7 +277,7 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
             "kind": "STAGE_MANIFEST_PATCH_FOR_NATIVE_VERIFICATION",
             "argv": [command, "apply", str(project), digest, artifact["path"], artifact["sha256"]],
         },
-        "heldDeclarationCount": held, "patch": artifact,
+        "heldDeclarationCount": held, "patch": artifact, **context,
     }
     if "environment" in goal:
         response["environmentEvidence"] = {"status": "NOT_EVALUATED", "usedFields": []}

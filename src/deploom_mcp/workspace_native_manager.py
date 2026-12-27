@@ -106,7 +106,7 @@ def _environment(state, cache, manager):
     return env
 
 
-def _operation(node, env, evidence, preload, trial, label, argv, observations, budget, *, app=False):
+def _operation(node, env, evidence, preload, trial, label, argv, observations, budget, *, app=False, scoped_read=False):
     from verification_process_supervisor import run_supervised
 
     status = evidence / f"{label}.network"
@@ -117,7 +117,8 @@ def _operation(node, env, evidence, preload, trial, label, argv, observations, b
     scoped = {**env, "NODE_OPTIONS": f"--require={option_path}"}
     if app:
         scoped["DEPLOOM_NATIVE_NETWORK_MARKER"] = marker
-        argv = ["--permission", "--allow-fs-read=*", *argv]
+        reads = [f"--allow-fs-read={trial}", f"--allow-fs-read={preload}"] if scoped_read else ["--allow-fs-read=*"]
+        argv = ["--permission", *reads, *argv]
     else:
         scoped["DEPLOOM_NATIVE_MANAGER_NETWORK_STATUS"] = str(status)
     pending = ""
