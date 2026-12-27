@@ -38,6 +38,34 @@ class ApprovalTests(unittest.TestCase):
         self.options.approved_review = result["reviewDigest"]
         return result
 
+    def root_peer(self, spec):
+        self.fx.req["scope"][0]["selector"]["section"] = "devDependencies"
+        for root in (self.fx.root, self.fx.rows[""]):
+            root["devDependencies"] = {"lint": root["dependencies"].pop("lint")}
+            root["peerDependencies"] = {"lint": spec}
+
+    def test_root_dev_target_with_unchanged_peer_needs_review(self):
+        self.root_peer(">=1")
+        result = self.approve()
+        row, = result["review"]["bindings"]
+        self.assertEqual((row["slot"], row["peer"], row["range"]), ("", "lint", ">=1"))
+        self.assertEqual(result["trial"]["lockCheck"]["code"], "HELD_LOCK_PROVIDER_CHANGED")
+        self.fx.rows[""]["peerDependencies"]["lint"] = ">=2"
+        self.assertNotEqual(self.review()["status"], "REQUESTED_CHECKS_PASSED")
+        self.run_copy.assert_not_called()
+
+    def test_only_candidate_matches_root_peer(self):
+        self.root_peer("^2")
+        result = self.review()
+        self.assertNotIn("reviewDigest", result)
+        self.run_copy.assert_not_called()
+
+    def test_incompatible_root_peer_remains_blocked(self):
+        self.root_peer("^1")
+        result = self.review()
+        self.assertNotIn("reviewDigest", result)
+        self.run_copy.assert_not_called()
+
     def test_retained_peer_requires_explicit_review_with_core_verdict(self):
         fx = self.fx
         fx.rows["node_modules/other"]["peerDependencies"] = {"lint": ">=1"}

@@ -14,7 +14,7 @@ from semantic_version import NpmSpec, Version
 from deploom_mcp.distribution import resolve_core_dir
 from deploom_mcp.goal_contract import GoalContractError, canonical_digest
 from deploom_mcp.workspace_inventory import _pairs, _read_bytes, observe_npm_workspace
-from deploom_mcp.workspace_lock_drift import _check_specs, _LIMIT, _lock, _resolve
+from deploom_mcp.workspace_lock_drift import _check_specs, _LIMIT, _lock, _peer_validation_rows, _resolve
 from deploom_mcp.workspace_peer_consent import _stable_branch
 
 
@@ -92,7 +92,21 @@ def _review_scope(before, after, review, delta, compare):
             or delta["code"] not in {"HELD_LOCK_PROVIDER_CHANGED", "LOCK_IMPACT_CLOSURE_MATCH"}):
         return None
     keys = {(r["slot"], r["peer"]) for r in rows}
-    if any(not r["slot"] or r["slot"] != r["newSlot"] or r["candidateCopies"] != 1
+    # The root is a real consumer when its unchanged peer is also an explicit dev target.
+    # It never has a row in npm's hidden lock. Inventory pins the manifest on both sides.
+    from workspace_npm_lock_delta import _peer_range_evidence
+
+    for slot, name in keys:
+        if slot:
+            continue
+        root = before["packages"][""]
+        if name not in root.get("devDependencies", {}):
+            return None
+        versions = [doc["packages"]["node_modules/" + name]["version"] for doc in (before, after)]
+        proof = _peer_range_evidence(root["peerDependencies"][name], root.get("version"), versions)
+        if any(v["status"] != "RANGE_COMPATIBLE_BUT_HELD" for v in proof["candidateCompatibility"]):
+            return None
+    if any(r["slot"] != r["newSlot"] or r["candidateCopies"] != 1
            or r["rangeStatus"] != "RANGE_COMPATIBLE_BUT_HELD" for r in rows):
         return None
     conflicts = delta.get("heldConflicts", [delta] if delta["code"] == "HELD_LOCK_PROVIDER_CHANGED" else [])
@@ -222,7 +236,7 @@ def _compare(original, proposed, changes, overrides):
             if not instance:
                 raise GoalContractError("TRIAL_TARGET_OR_ROOT_MISSING")
             assignment[".", section, name] = instance[1]
-    peers = check_workspace_lock(after, assignment)
+    peers = check_workspace_lock(_peer_validation_rows(before, after), assignment)
     review = _peer_changes(before, after, targets)
     peer_failure = review["candidateIssueCount"] or peers["status"] != "RESOLUTION_PASSED"
     try:

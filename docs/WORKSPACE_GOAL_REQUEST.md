@@ -234,7 +234,13 @@ is possible. Both invocations require a current resolution, never a supplied
 lock or a historical cutoff. A peer HOLD can qualify only for this trial when
 all listed consumers remain unique, in place and compatible, and removing
 only those peer edges from diagnostic copies clears the remaining delta.
-The original Core verdict stays in the report.
+The original Core verdict stays in the report. An unchanged root peer can
+be reviewed when the provider is also the explicitly selected devDependency.
+Its empty consumer slot denotes the root manifest. The installed provider
+must still be present. For an otherwise unsupported peer union with a bare
+tag alternative, a complete stable comparator branch can establish a match
+only with unchanged declaration, consumer and provider evidence. No tag
+is resolved and no unrelated provider changes are authorized.
 
 With neither optional check, the approved run checks the candidate via
 offline npm ls (lock only), ci without lifecycle scripts and npm ls (installed).
@@ -320,7 +326,13 @@ packages, incomplete paths, stale data and unsupported ranges prevent proof.
 
 For separate installed npm v3 snapshots, compare one baseline with one to
 four candidates, supplied as positional paths. Use stable, trusted copies
-without workspaces or links. No install or application command is run.
+with matching member names and locations for npm workspaces. Only direct
+npm links to discovered members are supported. Membership, manifest edges,
+member-local installations and both locks must agree. Nested workspaces,
+shadow directories and workspace targets are unsupported. An unversioned
+workspace can be a consumer. This does not extend verify-trial to workspace
+installs. No install or application command is run. Workspace comparisons
+return null for directChanges and never propose a minimum.
 The zero-based index for the fewest direct changes covers only supplied
 candidates that removed the finding, retained the same set of declarations
 and changed only direct owners of affected paths. A verified lock-only

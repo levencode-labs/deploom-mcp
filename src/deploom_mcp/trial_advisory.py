@@ -47,7 +47,7 @@ def _edition(directory, package, advisory, trees):
         return evidence, rows
 
 
-def _assessment(before, after, selection, rows):
+def _assessment(before, after, selection, rows, members=()):
     from osv_offline import matches, parse
 
     package = selection["package"]
@@ -60,7 +60,7 @@ def _assessment(before, after, selection, rows):
                                     for _, _, exact, ranges in rows)
         except (ValueError, KeyError, TypeError, AttributeError):
             affected[version] = None
-    return {**selection, **compare_paths(before, after, package, affected)}
+    return {**selection, **compare_paths(before, after, package, affected, members=members)}
 
 
 def review_target(project, options):
@@ -92,7 +92,45 @@ def check_root(manifest, lock):
                  "ADVISORY_UNSYNCHRONIZED_ROOT")
 
 
-def _installed(project, host):
+def _members(project, manifest, packages, package):
+    """Match npm workspaces to the physical member manifests, never to link-supplied paths."""
+    from deploom_mcp.workspace_inventory import _discover, _patterns
+
+    root = packages[""]
+    _require(not root.get("link") and manifest.get("workspaces") == root.get("workspaces"),
+             "ADVISORY_UNSYNCHRONIZED_ROOT")
+    if "workspaces" not in manifest:
+        return {}
+    members = {}
+    for path in _discover(project, _patterns(manifest), 2048, 256):
+        if path == "package.json":
+            continue
+        slot = path.removesuffix("/package.json")
+        _require(len(slot) <= 512 and all(re.fullmatch(r"[a-zA-Z0-9_@~-][a-zA-Z0-9_.@~-]*", part)
+                                          for part in slot.split("/")), "ADVISORY_UNSUPPORTED_MEMBER")
+        member = _json(_read_bytes(project / path, 2 * 1024 * 1024, root=project))
+        row = packages[slot]
+        name = member["name"]
+        parent, _, leaf = slot.rpartition("/")
+        scope = parent.rsplit("/", 1)[-1]
+        inferred = scope + "/" + leaf if scope.startswith("@") else leaf
+        _require(re.fullmatch(_PACKAGE, name) and name != package
+                 and name == row.get("name", inferred)
+                 and ("version" not in member or isinstance(member["version"], str))
+                 and member.get("version") == row.get("version") and ("version" in row) == ("version" in member)
+                 and "link" not in row
+                 and "workspaces" not in member and "workspaces" not in row
+                 and packages.get("node_modules/" + name) == {"link": True, "resolved": slot},
+                 "ADVISORY_MEMBER_IDENTITY_UNPROVEN")
+        check_root(member, {"packages": {"": row}})
+        members[slot] = name
+    _require(members, "ADVISORY_UNSUPPORTED_MEMBER")
+    _require(not any(parent.as_posix() in members for slot in members for parent in Path(slot).parents),
+             "ADVISORY_NESTED_WORKSPACES")
+    return members
+
+
+def _installed(project, host, package):
     """Match the visible directories and package manifests to both npm lockfiles."""
     from deploom_mcp.trial_verification import _physical
 
@@ -102,17 +140,29 @@ def _installed(project, host):
     packages = lock["packages"]
     _require(isinstance(manifest, dict) and type(lock["lockfileVersion"]) is int
              and lock["lockfileVersion"] == 3 and isinstance(packages, dict) and "" in packages
-             and len(packages) <= 20000 and "workspaces" not in manifest, "ADVISORY_STANDALONE_NPM_V3_REQUIRED")
+             and len(packages) <= 20000, "ADVISORY_STANDALONE_NPM_V3_REQUIRED")
+    members = _members(project, manifest, packages, package)
     for slot, row in packages.items():
-        _require((not slot or (len(slot) <= 1024 and _SLOT.fullmatch(slot)))
+        if members and (not slot or slot in members):
+            continue
+        if members and row.get("link"):
+            target = row.get("resolved")
+            _require(target in members and slot == "node_modules/" + members[target] and row["link"] is True,
+                     "ADVISORY_UNSUPPORTED_LINK")
+            continue
+        owner, sep, suffix = slot.partition("/node_modules/")
+        relative = "node_modules/" + suffix if sep and owner in members else slot
+        _require((not slot or (len(slot) <= 1024 and _SLOT.fullmatch(relative)))
                  and _standalone_row(slot, row), "ADVISORY_UNSUPPORTED_SLOT")
         if "workspaces" in row:
-            _registry_artifact(slot, row)
+            _registry_artifact(relative, row)
     check_root(manifest, lock)
-    receipt = _physical(project, lock, [], [], host)
+    receipt = _physical(project, lock, [], [], host, members=members)
     installed = installed_rows(project, lock, receipt)
     identity = {"manifestDigest": canonical_digest(manifest), "lockDigest": canonical_digest(lock),
                 "tree": receipt}
+    if members:
+        identity["workspaceMembers"] = members
     return manifest, installed, identity
 
 
@@ -159,13 +209,16 @@ def compare_installed(project, candidates, directory, package, advisory):
             _external_tools(tree)
         selection, rows = _edition(directory, package, advisory, trees)
         host = result["nodeHost"] = observe_node_host()
-        original, before, result["baseline"] = _installed(project, host)
+        original, before, result["baseline"] = _installed(project, host, package)
         checked = []
         receipts = []
         for index, tree in enumerate(candidates):
-            manifest, after, receipt = _installed(tree, host)
-            delta = _direct_delta(original, manifest)
-            assessment = _assessment(before, after, selection, rows)
+            manifest, after, receipt = _installed(tree, host, package)
+            _require(receipt.get("workspaceMembers") == result["baseline"].get("workspaceMembers"),
+                     "ADVISORY_WORKSPACE_SET_CHANGED")
+            # A root-only delta would undercount changes to member manifests and overrides.
+            delta = None if "workspaceMembers" in receipt else _direct_delta(original, manifest)
+            assessment = _assessment(before, after, selection, rows, receipt.get("workspaceMembers", ()))
             result["comparisons"].append({"index": index, "candidate": receipt,
                                           "directChanges": delta, "assessment": assessment})
             receipts.append(receipt)
@@ -176,7 +229,7 @@ def compare_installed(project, candidates, directory, package, advisory):
                 if all((r["section"], r["name"]) in owners for r in delta):
                     checked.append((len({r["name"] for r in delta}), index))
         for tree, expected in zip(trees, [result["baseline"], *receipts], strict=True):
-            _require(_installed(tree, host)[2] == expected, "ADVISORY_TREE_CHANGED")
+            _require(_installed(tree, host, package)[2] == expected, "ADVISORY_TREE_CHANGED")
         _require(_edition(directory, package, advisory, trees)[0] == selection, "ADVISORY_EDITION_CHANGED")
         if checked:
             result["fewestDirectChangesAmongVerifiedCandidates"] = min(checked)[1]
