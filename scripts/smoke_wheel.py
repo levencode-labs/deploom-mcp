@@ -151,6 +151,9 @@ assert lock_policy.registry_artifact_url_allowed("https://nexus.invalid/npm", "f
 assert not lock_policy.registry_artifact_url_allowed("https://nexus.invalid/npm", "random://evil.invalid/archive")
 assert not (core/"desktop").exists() and not (core/".git").exists()
 print("installed wheel: runtime identity, Skill and private Core transport modules PASS", flush=True)
+from deploom_mcp import eslint_rules, lint_config
+assert eslint_rules.HELPER.is_file()
+assert eslint_rules.HELPER.with_name("lint_config.cjs").is_file()
 from deploom_mcp.migration_usage import inspect_usage
 import time
 source=root/"syntax-project"

@@ -59,6 +59,11 @@ class ProjectCapabilitiesTests(unittest.TestCase):
         blocked("WORKSPACE_MANIFEST_LOCK_MISMATCH")
         self.manifest.update(version="1.0.0", overrides={"foo": "2"})
         self.save()
+        result = get_project_capabilities(str(self.root))
+        self.assertIn("exactPinRoute", result)
+        self.assertTrue(result["exactPinRequiresOverrideReview"])
+        self.manifest["overrides"] = {"foo": "file:../other"}
+        self.save()
         blocked("NATIVE_INTENT_OVERRIDES_UNSUPPORTED")
         self.manifest.pop("overrides")
         self.save()

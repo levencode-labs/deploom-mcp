@@ -64,6 +64,17 @@ obsolete API usage, but cannot establish runtime correctness by itself.
   `completed`, an empty log and a copied duration are not substitutes for an
   observed command exit and criterion.
 
+## Offline npm trials
+
+When the local CLI is available, use `verify-trial` with a separate offline
+cache and a reviewed request. For trusted ESLint inputs use `--lint eslint`.
+Review any `--recipe` and `--repair-config` edits and obtain explicit consent
+for the whole digest before `--install --approved-review`. Linters run project
+code. Approval only covers disposable copies. Report install, compile, file
+coverage and rule comparison separately. Name lost files, disabled or weakened
+rules and changed options. A missing diagnostic is not evidence of repair.
+A broken baseline leaves comparison unproven. Do not waive strict peer checks.
+
 ## Status and authorization
 
 Use `PASSED`, `FAILED`, `INCONCLUSIVE`, `NOT_RUN`, `NOT_AVAILABLE` for individual
