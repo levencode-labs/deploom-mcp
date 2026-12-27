@@ -17,7 +17,7 @@ class PeerReviewTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve(strict=True)
         env = patch.dict(os.environ, {"DEPLOOM_WORKSPACE_NPM_REGISTRY": NPM})
         env.start()
         self.addCleanup(env.stop)
