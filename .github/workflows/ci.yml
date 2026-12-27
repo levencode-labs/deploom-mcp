@@ -145,7 +145,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 25 || 12 }}
     permissions:
       contents: read
     steps:

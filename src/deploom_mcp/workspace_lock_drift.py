@@ -44,7 +44,11 @@ def _check_specs(record, held=None, *, trial_slot=None):
                 aliases.append((trial_slot, section, name, alias[1], spec))
             if not re.fullmatch(r"[a-zA-Z0-9.*+^~<>=| -]+", spec):
                 raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_DEPENDENCY")
-            NpmSpec(normalize_npm_range(spec))
+            try:
+                NpmSpec(normalize_npm_range(spec))
+            except ValueError as exc:
+                raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_PEER_RANGE" if section == "peerDependencies"
+                                        else "LOCK_DRIFT_UNSUPPORTED_DEPENDENCY") from exc
     return aliases
 
 
@@ -67,6 +71,31 @@ def _trial_aliases(rows, aliases, special):
                 or not NpmSpec(normalize_npm_range(spec)).match(Version(version))):
             raise GoalContractError("TRIAL_ALIAS_UNPROVEN")
         special[path] = "NPM_ALIAS"
+
+
+def _registry_artifact(path, row, registry=_REGISTRY, alias=False):
+    match = _SLOT.fullmatch(path) if len(path) <= 1024 else None
+    version = row.get("version")
+    if not match or not isinstance(version, str) or not re.fullmatch(r"[0-9A-Za-z.+-]{1,128}", version):
+        raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_SLOT")
+    Version(version)
+    name = row["name"] if alias else match[1]
+    url = f"{registry}{name}/-/{name.split('/')[-1]}-{version}.tgz"
+    sri = row.get("integrity")
+    if (row.get("name", name) != name or row.get("resolved") != url or not isinstance(sri, str)
+            or not sri.startswith("sha512-") or len(sri) != 95
+            or len(base64.b64decode(sri[7:], validate=True)) != 64):
+        raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_ARTIFACT")
+
+
+def _standalone_row(slot, row):
+    # A registry tarball may describe its own source workspaces. Never follow those patterns.
+    if not isinstance(row, dict) or row.get("link"):
+        return False
+    if "workspaces" not in row:
+        return True
+    patterns = row["workspaces"]
+    return bool(slot and isinstance(patterns, list) and all(isinstance(item, str) for item in patterns))
 
 
 def _lock(raw, *, registry=_REGISTRY, held=None):
@@ -93,7 +122,7 @@ def _lock(raw, *, registry=_REGISTRY, held=None):
     for path, row in rows.items():
         if special.get(path) == "SELF_LINK":
             continue
-        if not isinstance(row, dict) or row.get("link") or row.get("workspaces") or row.get("overrides"):
+        if not _standalone_row(path, row) or row.get("overrides"):
             raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_LOCK")
         aliases.extend(_check_specs(row, held if not path else None,
                                     trial_slot=path if held is not None else None))
@@ -102,18 +131,7 @@ def _lock(raw, *, registry=_REGISTRY, held=None):
     for path, row in rows.items():
         if not path or special.get(path) == "SELF_LINK":
             continue
-        match = _SLOT.fullmatch(path) if len(path) <= 1024 else None
-        version = row.get("version")
-        if not match or not isinstance(version, str) or not re.fullmatch(r"[0-9A-Za-z.+-]{1,128}", version):
-            raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_SLOT")
-        Version(version)
-        name = row["name"] if special.get(path) == "NPM_ALIAS" else match[1]
-        url = f"{registry}{name}/-/{name.split('/')[-1]}-{version}.tgz"
-        sri = row.get("integrity")
-        if (row.get("name", name) != name or row.get("resolved") != url or not isinstance(sri, str)
-                or not sri.startswith("sha512-") or len(sri) != 95
-                or len(base64.b64decode(sri[7:], validate=True)) != 64):
-            raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_ARTIFACT")
+        _registry_artifact(path, row, registry, special.get(path) == "NPM_ALIAS")
     return data
 
 

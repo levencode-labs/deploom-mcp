@@ -75,6 +75,21 @@ coverage and rule comparison separately. Name lost files, disabled or weakened
 rules and changed options. A missing diagnostic is not evidence of repair.
 A broken baseline leaves comparison unproven. Do not waive strict peer checks.
 
+If npm rejects the original lock, keep the candidate results separate. Recheck
+the original with `npm ls --package-lock-only --all` in a trusted, isolated
+copy. Never silently replace the lock. For an unrelated lock delta, inspect
+`verify-trial --review-lock-drift` before seeking approval. Check every
+reported metadata field, production classification and held consumer.
+A changed digest requires renewed approval.
+
+For a specific advisory, pass `--advisory ID --package NAME --osv-dir DIR`
+together with the trial options. Use a trusted, current local npm OSV cache.
+For existing separate installs use `deploom-workspace compare-advisory BEFORE
+AFTER` with the same selectors. Report the edition, platform, affected
+instances and routes. Only REMOVED proves that the selected finding was
+present before and absent after on this platform. Preserve unknowns, other
+findings and any unresolved install or quality checks.
+
 ## Status and authorization
 
 Use `PASSED`, `FAILED`, `INCONCLUSIVE`, `NOT_RUN`, `NOT_AVAILABLE` for individual

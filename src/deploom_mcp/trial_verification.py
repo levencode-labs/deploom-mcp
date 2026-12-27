@@ -258,11 +258,28 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
               "applyAuthorized": False, "executionReady": False, "fullAcceptance": False,
               "security": "NOT_EVALUATED", "installation": "NOT_RUN", "operations": [],
               "compilation": "NOT_RUN", "coverage": "NOT_RUN"}
-    if not _permitted(trial):
-        return {**result, "status": "BLOCKED", "reason": trial.get("reason", trial.get("nextAction"))}
     # A single clean installation can take over four minutes on Windows.
-    budget = _Budget(900 if options.lint else 300)
+    advisory = getattr(options, "advisory", None) is not None
+    budget = _Budget(900 if options.lint else 600 if advisory else 300)
     try:
+        drift = None
+        permitted = _permitted(trial)
+        if (not permitted and trial.get("lockCheck", {}).get("code") == "LOCK_UNRELATED_NODE_DELTA"
+                and trial.get("nextAction") == "REVIEW_LOCK_DELTA" and trial["source"] == "OFFLINE_NPM"):
+            result["nextAction"] = "REPEAT_WITH_REVIEW_LOCK_DRIFT"
+            if getattr(options, "review_lock_drift", False):
+                from deploom_mcp.trial_drift import review_metadata
+
+                drift, checked = review_metadata(project, inputs, proposed, manifest, cache, registry,
+                                                 held, changes, trial)
+                result["lockDrift"] = drift
+                result["nextAction"] = drift["nextAction"]
+                if checked and _permitted({**checked, "source": trial["source"]}):
+                    drift.update(status="REQUIRES_EXPLICIT_REVIEW", nextAction="REVIEW_METADATA_AND_BINDINGS")
+                    result["nextAction"] = drift["nextAction"]
+                    permitted = True
+        if not permitted:
+            return {**result, "status": "BLOCKED", "reason": trial.get("reason", trial.get("nextAction"))}
         if options.tsconfig is not None:
             path = Path(options.tsconfig)
             _require(re.fullmatch(r"[a-zA-Z0-9_./-]+\.json", options.tsconfig)
@@ -283,8 +300,17 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
                   "toolHashes": hashes, "npm": trial["npm"],
                   "lint": options.lint, "tsconfig": options.tsconfig, "scriptsEnabled": False,
                   "checkProfile": "offline-trial-v2",
-                  "cleanInstalls": 2 if options.lint else 1}
-        if options.lint:
+                  "cleanInstalls": 2 if options.lint or advisory else 1}
+        if advisory:
+            from deploom_mcp.trial_advisory import check_root, review_result, review_target
+
+            check_root(_json(inputs["package.json"]), _json(inputs["package-lock.json"]))
+            check_root(manifest, proposed)
+            review["advisory"], records = review_target(project, options)
+            result["security"] = "UNPROVEN"
+        if drift:
+            review["lockDrift"] = drift
+        if options.lint or advisory:
             review["checkOrder"] = ["candidate", "baseline"]
         if options.lint == "eslint":
             review["eslintObserverSha256"] = _file_sha(eslint_rules.HELPER)
@@ -310,12 +336,23 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
             # A broken original lock must not hide a successful repair or imply equal lint coverage.
             if options.lint:
                 result["coverage"] = {"status": "COVERAGE_UNPROVEN", "phase": "candidate"}
+            result["phase"] = "candidate"
             candidate = _run_copy(root, "candidate", project, review, inputs, manifest, proposed,
                                   registry, cache, held, budget, result)
-            if options.lint:
-                result["coverage"]["phase"] = "baseline"
+            if options.lint or advisory:
+                result["phase"] = "baseline"
+                if options.lint:
+                    result["coverage"]["phase"] = "baseline"
                 baseline = _run_copy(root, "baseline", project, review, inputs, _json(inputs["package.json"]),
                                      _json(inputs["package-lock.json"]), registry, cache, held, budget, result)
+                result["phase"] = "comparison"
+            if advisory:
+                report = review_result(root, _json(inputs["package-lock.json"]), proposed, review, result, records)
+                _require(review_target(project, options)[0] == review["advisory"], "ADVISORY_EDITION_CHANGED")
+                result["advisory"] = report
+                result["security"] = "SINGLE_ADVISORY_" + report["status"]
+                _require(report["status"] == "REMOVED", result["security"])
+            if options.lint:
                 result["coverage"] = _coverage(baseline, candidate)
                 if options.lint == "eslint":
                     result["ruleComparison"] = eslint_rules.compare(baseline, candidate)
@@ -330,8 +367,16 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
                 if options.lint == "eslint":
                     _require(result["baselineLintExit"] == 0, "TRIAL_BASELINE_LINT_FAILED")
             _require(_snapshot(project, budget) == review["sourceKey"], "TRIAL_SOURCE_CHANGED")
-        return {**result, "status": "REQUESTED_CHECKS_PASSED"}
+        result.pop("nextAction", None)
+        return {**result, "phase": "complete", "status": "REQUESTED_CHECKS_PASSED"}
     except GoalContractError as exc:
+        if result.get("phase") == "baseline":
+            result["nextAction"] = "REPRODUCE_BASELINE_SEPARATELY_AND_REVIEW_AGAIN"
+            if exc.code == "TRIAL_LOCK_TREE_FAILED":
+                result["baselineIssue"] = "ORIGINAL_LOCK_REJECTED_BY_NPM_LS"
+                result["nextAction"] = "CHECK_ORIGINAL_LOCK_WITH_NPM_LS_PACKAGE_LOCK_ONLY"
+        elif result.get("phase") == "candidate":
+            result["nextAction"] = "CHECK_CANDIDATE_BEFORE_COMPARING"
         return {**result, "status": "STOPPED", "reason": exc.code}
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         return {**result, "status": "STOPPED", "reason": "TRIAL_VERIFICATION_UNPROVEN"}
