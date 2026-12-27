@@ -42,7 +42,7 @@ def verify() -> None:
         require(metrics["mode"] == "ON_DEMAND" and 5 <= metrics["httpTransactions"] <= 12,
                 f"Unexpected cold request count: {metrics}")
         require(metrics["responseBodyBytesComplete"] and 0 < metrics["responseBodyBytes"] <= 1024 * 1024,
-                f"Unexpected cold response accounting: {metrics}")
+                f"Unexpected cold response accounting: {metrics}, gaps: {row.get('unknowns')}")
         require(row["repository"] == "tj/commander.js" and row["packageDirectory"] == "",
                 "Unexpected source repository")
         for version in TRANSITION[1:3]:

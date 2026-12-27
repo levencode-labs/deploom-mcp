@@ -1,11 +1,13 @@
 """Lock drift can explain a refusal. It cannot authorize a different lock."""
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from deploom_mcp import workspace_lock_drift as drift
+from deploom_mcp.distribution import resolve_core_dir
 
 
 def project(root, version):
@@ -20,6 +22,7 @@ def project(root, version):
 
 class LockDriftTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(sys, "path", [str(resolve_core_dir()), *sys.path]))
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.base, self.trial, self.cache = (Path(work.name).resolve() / d for d in ("base", "trial", "cache"))
