@@ -147,6 +147,8 @@ def _validate_edits_request(request: dict) -> None:
     if (request.get("schemaVersion") != 3 or request.get("goalKind") != "TARGETED_UPGRADE"
             or request.get("responseMode") != "EDITS" or "preflight" in request):
         raise GoalContractError("WORKSPACE_EDITS_REQUIRES_V3_TARGETED_PLAN")
+    if ("peerReview" in request or "reviewInventoryDigest" in request) and request.get("editsStrategy") != "NATIVE_INTENT":
+        raise GoalContractError("PEER_REVIEW_REQUIRES_NATIVE_INTENT")
     if type(request.get("migrationCard", False)) is not bool:
         raise GoalContractError("INVALID_WORKSPACE_MIGRATION_CARD_OPTION")
     if "migrationEvidenceMode" in request and (
@@ -174,6 +176,7 @@ def _plan_native_intent(project: Path, request: dict) -> dict:
         return prepare_native_intent(
             project, request, npm_lock_resolution_slots, render=_manifest_patch, save=_save_patch,
             root_peer_checker=getattr(workspace_npm_lock_delta, "forced_root_peer_conflicts", None),
+            lock_edges=getattr(workspace_npm_lock_delta, "_edges", None),
         )
     except GoalContractError as exc:
         return {"ok": False, "error": {"code": exc.code}}

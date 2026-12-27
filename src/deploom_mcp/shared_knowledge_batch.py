@@ -30,6 +30,11 @@ MAX_OUTPUT_BYTES = 65_536
 MAX_BATCH_BYTES = 32_768
 MAX_CARDS_PER_QUERY = 8
 REQUIRED = frozenset({"package", "from_version", "to_version", "package_manager"})
+_DETAIL_FOLLOW_UP = (
+    "For omitted details call get_shared_migration_evidence with the row query, "
+    "recordId as record_id, the pinned snapshot schema/revision/SHA from the row or response, "
+    "and the same project_path if supplied."
+)
 
 
 def _wire_size(value):
@@ -106,6 +111,20 @@ def _summary(card):
     }
 
 
+def _preserve_actions(summary, card, fits):
+    # Keep signed actions with their conditions and checks, or omit the bundle.
+    if (card["matchStrength"] != "verified-exact-transition"
+            or card["applicability"]["status"] != "APPLICABLE"
+            or not card.get("actions") or not card.get("verification")):
+        return
+    fields = {key: card[key] for key in ("kind", "conditions", "actions", "verification",
+              "negativeControls", "evidenceScope", "testedTransition", "requiresProjectVerification")}
+    summary.update(fields)
+    if not fits():
+        for key in fields:
+            del summary[key]
+
+
 def _account(response):
     omitted = summaries = 0
     for row in response["results"]:
@@ -126,6 +145,7 @@ def _bounded(response):
     truncation = response["truncation"]
     truncation.update(bytes=limit, maxBytes=limit)
     if _account(response) > limit:
+        response["detailFollowUp"] = _DETAIL_FOLLOW_UP
         rows = response["results"]
         ranked = [row["knowledge"] for row in rows]
         for row, cards in zip(rows, ranked):
@@ -152,7 +172,10 @@ def _bounded(response):
         if _account(response) > limit:
             return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                     "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
-        # Give each matching query a usable result before spending spare bytes on detail.
+        # Use spare bytes for the action and its checks before any full details.
+        for row, cards in zip(rows, ranked):
+            if cards:
+                _preserve_actions(row["knowledge"][0], cards[0], lambda: _account(response) <= limit)
         for depth in range(max(map(len, ranked), default=0)):
             for row, cards in zip(rows, ranked):
                 if depth >= len(cards) or len(row["knowledge"]) < depth:
@@ -178,7 +201,8 @@ def compact_tool_payload(response, fits):
     result = {key: response[key] for key in ("ok", "status", "authority", "snapshotSource", "snapshotSchema",
               "snapshotRevision", "snapshotSha256", "sourceSha256", "queryCount", "requiresProjectVerification",
               "projectObservation", "reason", "freshness", "issuedAt", "expiresAt") if key in response}
-    result.update(results=[], evidenceTool="get_shared_migration_evidence", detailLevel="summary")
+    result.update(results=[], evidenceTool="get_shared_migration_evidence", detailLevel="summary",
+                  detailFollowUp=_DETAIL_FOLLOW_UP)
     condition_sets, unknown_sets = [], []
     for row in response["results"]:
         item = {key: row[key] for key in (*sorted(REQUIRED), "index", "status", "matchingCount", "duplicateOf",
@@ -240,6 +264,10 @@ def compact_tool_payload(response, fits):
     if not fits(result):
         return {"ok": False, "authority": "ADVISORY_ONLY", "status": "response-too-large",
                 "error": {"code": "KNOWLEDGE_RESPONSE_TOO_LARGE"}}
+    for item, original in zip(result["results"], response["results"]):
+        if item["knowledge"]:
+            _preserve_actions(item["knowledge"][0], original["knowledge"][0], lambda: fits(result))
+
     # Keep the caller's existing copy-and-call detail request and check fields where possible.
     for item, original in zip(result["results"], response["results"]):
         if "evidenceRequest" in original:
@@ -248,7 +276,8 @@ def compact_tool_payload(response, fits):
                 del item["evidenceRequest"]
         if item["knowledge"]:
             card = original["knowledge"][0]
-            fields = {k: card[k] for k in ("id", "evidenceScope", "verification") if k in card}
+            fields = {k: card[k] for k in ("id", "evidenceScope", "verification")
+                      if k in card and k not in item["knowledge"][0]}
             item["knowledge"][0].update(fields)
             if not fits(result):
                 for key in fields:

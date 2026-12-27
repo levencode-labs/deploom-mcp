@@ -363,6 +363,64 @@ class SignedBatchKnowledgeTests(unittest.TestCase):
         self.assertTrue(result["truncation"]["truncated"])
         self.assertEqual(16 - batch.MAX_CARDS_PER_QUERY, result["truncation"]["omittedRecords"])
 
+    def test_truncation_keeps_exact_action_and_checks_or_offers_pinned_follow_up(self):
+        from deploom_mcp.server import _result
+        from deploom_mcp.shared_knowledge_evidence import lookup_evidence
+
+        self.records = []
+        requests = []
+        for n in range(12):
+            name = f"renderer-{n:02d}"
+            requests.append(query(name))
+            for variant in range(3):
+                item = self._record()
+                item.update(id=f"{name}-{variant}", package=name,
+                            summary="X" * 1000, actions=["Repair the renderer " + str(variant)])
+                item["evidence"]["claim"]["package"] = name
+                self.records.append(item)
+        self._publish()
+
+        def wire_bytes(value):
+            return len(_result(value).model_dump_json(by_alias=True, exclude_none=True).encode())
+
+        confirmed = {"status": "APPLICABLE", "contradictedConditions": [], "unknownConditions": []}
+        with patch.object(batch, "applicability", return_value=confirmed):
+            reply = batch.lookup_batch(self.root, requests)
+            self.assertTrue(reply["truncation"]["truncated"])
+            self.assertEqual(len(requests), len(reply["results"]))
+            self.assertLessEqual(batch._wire_size(reply), batch.MAX_BATCH_BYTES)
+            self.assertTrue(all(row["knowledge"][0].get("actions") for row in reply["results"]))
+
+        wire_limit = batch.MAX_BATCH_BYTES - 128
+        compact = batch.compact_tool_payload(reply, lambda value: wire_bytes(value) <= wire_limit)
+        self.assertLessEqual(wire_bytes(compact), wire_limit)
+        for row in compact["results"]:
+            card = row["knowledge"][0]
+            self.assertEqual("APPLICABLE", card["applicability"]["status"])
+            self.assertTrue(card["conditions"])
+            self.assertTrue(card["actions"])
+            self.assertTrue(card["verification"])
+            self.assertTrue(card["negativeControls"])
+            self.assertTrue(card["requiresProjectVerification"])
+
+        tighter_limit = 16_000
+        limited = batch.compact_tool_payload(reply, lambda value: wire_bytes(value) <= tighter_limit)
+        self.assertLessEqual(wire_bytes(limited), tighter_limit)
+        self.assertIn("get_shared_migration_evidence", limited["detailFollowUp"])
+        for row in limited["results"]:
+            card = row["knowledge"][0]
+            if not card.get("actions"):
+                break
+        else:
+            self.fail("The smaller budget should omit at least one action bundle")
+        evidence = lookup_evidence(self.root, **requests[row["index"]], record_id=card["recordId"],
+                                   snapshot_schema=limited["snapshotSchema"],
+                                   snapshot_revision=limited["snapshotRevision"],
+                                   snapshot_sha256=limited["snapshotSha256"])
+        self.assertEqual("found", evidence["status"])
+        self.assertTrue(evidence["knowledge"][0]["actions"])
+        self.assertTrue(evidence["knowledge"][0]["verification"])
+
     def test_full_output_respects_bytes_and_sorting_with_multiple_queries(self):
         cards = []
         for n in range(8):

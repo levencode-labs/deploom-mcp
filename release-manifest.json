@@ -1,7 +1,7 @@
 {
   "blueprintSchemaVersion": 2,
   "core": {
-    "contentSha256": "27844c7012680830b5f333c6044f06533c91959685d2a76d594b918906499921",
+    "contentSha256": "a11d4033c4fffadad6b85885124340f18ba97ec341623f2fa6e69fc4a058d060",
     "files": {
       "VERSION": "2698c63efcc74d9adc7a29889fc4ecc7fadfb58c4588db3f117f9d87cfaaff40",
       "analyze_verification_telemetry.py": "1ee235ef0b9cf275fe34c22cf16cb4049e88fb19953096ddaecbb73d7a700e6f",
@@ -120,7 +120,7 @@
       "registry_request_context.py": "bba7ed0833b5e3183156e4245835d6165c8135ba3e23be553a5b04e0edb5c0af",
       "registry_transport_policy.py": "2b5749887e39ab09e0596c76a830bdfcfd05e9336f7edadc4454cd6249314ebe",
       "reparse_materialization.py": "f617cee356d171ef306d44911f971b3a77b8a8ca00464c4f22a2c056aa24be9a",
-      "resolution_inventory.py": "dc63f8ca51c894f2737562627b5f66224aade0f86ad0540716b0a1633b749702",
+      "resolution_inventory.py": "9aba6324bf7517ddf5a60147e5919a3e12f3eea848922870874e5feaf53f5d0f",
       "resolved_dependency_state.py": "c7222cbddb517ddafe8834a810f90607244f95d13621c28a61559c578060bc97",
       "run_tool_tests.py": "70d3cf1e3b192d4d2f759dbc9583d6b119b0a609be9e283f40f156aa660023e3",
       "run_writer_lock.py": "811ac5cd1157ba021cdd1814c871ff5eca75643ff2c00f9a796e4dc10ed877fe",
@@ -170,16 +170,16 @@
       "yarn_berry.py": "bd769e797823ff99129983f8295a52b5aac1f01f9be2c2a8eac9ffeaf20903d2"
     },
     "repository": "https://github.com/levencode-labs/deploom-core",
-    "revision": "0a276fa5453b5fc760e2cae8a0678c8ac7f6eb24",
-    "version": "0.1.26"
+    "revision": "acae4bf3382777e6b04407efe50aa0fe9a37f60e",
+    "version": "0.1.27"
   },
-  "mcpVersion": "0.2.43",
+  "mcpVersion": "0.2.44",
   "schemaSha256": "86ea293498c42a79662127c95133e08d63728704a82c34d780f6515c6f876712",
   "schemaVersion": 1,
   "skill": {
-    "bundleSha256": "a177eb5739a4517940f1f92d35e8378ea21592a6eaaad230f221e0ae691029f9",
-    "contractVersion": "2.0.40"
+    "bundleSha256": "bf2a30274b56271e034c70148a809c559b05215964f2639bf65c741eaa0c0539",
+    "contractVersion": "2.0.41"
   },
-  "skillManifestSha256": "860eb2de92a5a4163535224b2302c93a05da845fe6e175c646b891ded88cd5c8",
+  "skillManifestSha256": "ecb6a5af2cd6be070db12464d96fc8cc414dc4f1c7d02e756b52740615cc2a50",
   "workspaceSchemaSha256": "be1fe2103d42243a57aa969daf284dc9180e4839bbaf417b934cecb55301b8b3"
 }

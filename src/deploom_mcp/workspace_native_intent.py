@@ -53,9 +53,10 @@ def _baseline_version(record, name, declared, target, registry):
     return version
 
 
-def prepare_native_intent(project, request, resolution_slots, *, render, save, root_peer_checker=None):
+def prepare_native_intent(project, request, resolution_slots, *, render, save, root_peer_checker=None, lock_edges=None):
     goal = {key: value for key, value in request.items()
-            if key not in {"responseMode", "migrationCard", "compactEdits", "editsStrategy", "migrationEvidenceMode"}}
+            if key not in {"responseMode", "migrationCard", "compactEdits", "editsStrategy", "migrationEvidenceMode",
+                           "peerReview", "reviewInventoryDigest"}}
     validate_goal_request(goal, allow_additions=True)
     if "candidateLimit" in goal:
         raise GoalContractError("NATIVE_INTENT_REQUIRES_EXACT_TARGETS")
@@ -68,6 +69,8 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
                 "field": "workspace_request.environment",
                 "message": "Use only node and npm string values, or omit environment for NATIVE_INTENT.",
             }}
+    if "peerReview" in request and ("reviewInventoryDigest" in request or request.get("migrationCard")):
+        raise GoalContractError("PEER_REVIEW_REQUIRES_SEPARATE_REQUEST")
     targets = {}
     for index, row in enumerate(goal["scope"]):
         selector = row["selector"]
@@ -95,6 +98,8 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
     if not configured:
         raise GoalContractError("WORKSPACE_REQUEST_REGISTRY_NOT_AUTHORIZED")
     def bind(digest, declarations, packages, inputs):
+        if "reviewInventoryDigest" in request and request["reviewInventoryDigest"] != digest:
+            raise GoalContractError("STALE_WORKSPACE_INVENTORY")
         lock_sha = sha256(inputs["package-lock.json"]).hexdigest() if request.get("migrationCard") else None
         try:
             registry = _workspace_registry(configured, inputs, requested, native_intent=True)
@@ -150,15 +155,29 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
         if root_peer_checker is not None:
             root_targets = {name: version for (owner, _, name), (version, _) in targets.items() if owner == "."}
             conflicts = root_peer_checker(packages, root_targets)
+        if "peerReview" in request:
+            from deploom_mcp.workspace_peer_review import review_pair
+
+            review = review_pair(goal, request["peerReview"], declared_specs, packages, registry, changes,
+                                 manifests["package.json"], inputs, lock_edges)
+            details = root_peer_evidence({"phase": "BASELINE_ROOT_PEER_CHECK",
+                                          "conflictCount": len(conflicts), "heldConflicts": conflicts}) if conflicts else {}
+            return {"ok": False, "error": {"code": "HELD_LOCK_PROVIDER_CHANGED" if conflicts
+                                          else "PEER_REVIEW_" + review["status"], **details},
+                    "peerReview": review, "authority": "ROOT_PEER_MODEL_ONLY",
+                    "security": "NOT_EVALUATED", "packageManagerValidation": {"status": "NOT_RUN"},
+                    "inventoryDigest": digest, "requestDigest": canonical_digest(request),
+                    "executionReady": False, "applyAuthorized": False}
         patch = None
         if not conflicts:
             patch = b"".join(render(path, inputs[path], rows) for path, rows in sorted(grouped.items()))
         owners = [path[:-len("/package.json")] for path in manifests if path != "package.json"]
         return digest, len(declarations) - updated_count, changes, card_targets, patch, conflicts, owners
 
-    digest, held, changes, card_targets, patch, conflicts, owners = observe_npm_workspace(
-        project, plan_snapshot=bind, allow_root_only=True,
-    )
+    bound = observe_npm_workspace(project, plan_snapshot=bind, allow_root_only=True)
+    if "peerReview" in request:
+        return bound
+    digest, held, changes, card_targets, patch, conflicts, owners = bound
     request_digest = canonical_digest(request)
     if conflicts:
         diagnostics = root_peer_evidence({"phase": "BASELINE_ROOT_PEER_CHECK",
