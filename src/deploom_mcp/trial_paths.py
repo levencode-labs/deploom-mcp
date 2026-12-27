@@ -26,8 +26,9 @@ def _name(value):
     return isinstance(value, str) and len(value) <= 214 and _NAME.fullmatch(value)
 
 
-def _graph(packages, package):
-    from workspace_npm_lock_delta import _edges
+def _graph(packages, package, members):
+    from resolution_inventory import npm_lock_resolution_slots
+    from workspace_npm_lock_delta import _edges, peer_context
 
     if not isinstance(packages, dict) or not isinstance(packages.get(""), dict):
         raise _Unproven("MISSING_ROOT")
@@ -35,7 +36,7 @@ def _graph(packages, package):
         raise _Unproven("SLOT_LIMIT")
 
     root = packages[""]
-    if root.get("link") or root.get("workspaces"):
+    if root.get("link") or bool(members) != bool(root.get("workspaces")):
         raise _Unproven("UNSUPPORTED_ROOT")
     root_version = root.get("version")
     if not isinstance(root_version, str) or not _VERSION.fullmatch(root_version):
@@ -46,11 +47,23 @@ def _graph(packages, package):
     for slot, row in packages.items():
         if not isinstance(slot, str) or not isinstance(row, dict):
             raise _Unproven("INVALID_SLOT")
-        if slot:
-            match = _SLOT.fullmatch(slot) if len(slot) <= 1024 else None
+        if slot in members:
+            if (not _name(members[slot]) or members[slot] == package
+                    or ("version" in row and not _VERSION.fullmatch(row["version"]))):
+                raise _Unproven("UNSUPPORTED_MEMBER")
+            versions[slot] = row.get("version")
+        elif slot:
+            owner, sep, suffix = slot.partition("/node_modules/")
+            relative = "node_modules/" + suffix if sep and owner in members else slot
+            match = _SLOT.fullmatch(relative) if len(slot) <= 1024 else None
             if not match:
                 raise _Unproven("INVALID_SLOT")
             if row.get("link"):
+                if members:
+                    if (row.get("resolved") not in members
+                            or slot != "node_modules/" + members[row["resolved"]]):
+                        raise _Unproven("UNSUPPORTED_LINK")
+                    continue
                 if row != {"link": True, "resolved": ""} or row["link"] is not True:
                     raise _Unproven("UNSUPPORTED_LINK")
                 name, version = root.get("name"), root_version
@@ -75,6 +88,10 @@ def _graph(packages, package):
             raise _Unproven("INVALID_PEER_METADATA")
 
     outgoing, incoming = defaultdict(list), defaultdict(list)
+    for member in sorted(members):
+        name = members[member]
+        outgoing[""].append(("workspaces", name, member))
+        incoming[member].append(("", "workspaces", name))
     for slot, row in packages.items():
         # A self-link re-enters the root, which already starts every simple route.
         if row.get("link"):
@@ -82,13 +99,23 @@ def _graph(packages, package):
         selected = {}
         resolved = _edges(packages, slot)
         for section in _SECTIONS:
-            if slot and section == "devDependencies":
+            if slot and slot not in members and section == "devDependencies":
                 continue
             for name in row.get(section, {}):
                 if (section, name) in resolved:
                     _, provider = resolved[section, name]
                     selected[name] = (section, provider)
         for name, (section, provider) in sorted(selected.items()):
+            if provider is None and members:
+                # The version resolver abstains on versionless workspaces. The installed
+                # link still proves a path, even for an optional declaration.
+                context = peer_context(slot) if section == "peerDependencies" else slot
+                nearest = next((p for p in npm_lock_resolution_slots(name, context) if p in packages), None)
+                if nearest is not None:
+                    link = packages[nearest]
+                    if not link.get("link") or link.get("resolved") not in members:
+                        raise _Unproven("PROVIDER_IDENTITY_MISMATCH")
+                    provider = (nearest, None)
             if provider is None:
                 meta = row.get("peerDependenciesMeta", {}).get(name, {})
                 if section == "peerDependencies" and not isinstance(meta, dict):
@@ -111,7 +138,14 @@ def _graph(packages, package):
                     raise _Unproven("INVALID_ALIAS")
                 expected = alias[1]
             target = packages[location]
-            if target.get("link"):
+            if target.get("link") and target.get("resolved") in members:
+                location = target["resolved"]
+                if members[location] != expected:
+                    raise _Unproven("PROVIDER_IDENTITY_MISMATCH")
+                if not slot:
+                    # Arborist keeps the root workspace edge over a same-name declaration.
+                    continue
+            elif target.get("link"):
                 if slot or spec != "file:.":
                     raise _Unproven("UNSUPPORTED_LINK")
             elif target.get("name", location.rsplit("node_modules/", 1)[-1]) != expected:
@@ -164,10 +198,10 @@ def _step(edge):
     return {"section": section, "dependency": dependency, "slot": slot}
 
 
-def _observe(packages, package, affected):
+def _observe(packages, package, affected, members):
     from osv_offline import is_exact_version
 
-    targets, versions, outgoing, incoming = _graph(packages, package)
+    targets, versions, outgoing, incoming = _graph(packages, package, members)
     findings = {}
     for version in set(targets.values()):
         value = affected.get(version)
@@ -200,7 +234,7 @@ def _observe(packages, package, affected):
     }, routes
 
 
-def compare_paths(before, after, package, affected):
+def compare_paths(before, after, package, affected, *, members=()):
     """Return a JSON-compatible comparison for one advisory.
 
     The caller confirms both installed trees, adds each source root as "",
@@ -213,9 +247,9 @@ def compare_paths(before, after, package, affected):
     result = {"package": package}
     phase = "before"
     try:
-        result["before"], previous = _observe(before, package, affected)
+        result["before"], previous = _observe(before, package, affected, members)
         phase = "after"
-        result["after"], current = _observe(after, package, affected)
+        result["after"], current = _observe(after, package, affected, members)
     except _Unproven as exc:
         result.update(status="UNPROVEN", reason=exc.args[0], phase=phase)
         if len(exc.args) > 1:

@@ -2,6 +2,7 @@
 from contextlib import closing
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -61,6 +62,120 @@ class AdvisoryTests(unittest.TestCase):
         result = audit.compare_installed(self.old, list(trees) or [self.new], self.db, "v", "TEST-1")
         self.assertFalse(result["fullAcceptance"] or result["applyAuthorized"])
         return result
+
+    def workspace(self, root, *, local=False, wrong=False, member_name="app", scoped=False):
+        lock = root / "package-lock.json"
+        doc = json.loads(lock.read_bytes())
+        rows = doc["packages"]
+        rows[""]["workspaces"] = ["packages/*/*" if scoped else "packages/*"]
+        (root / "package.json").write_text(json.dumps(rows[""]))
+        slot = "packages/@demo/app" if scoped else "packages/app"
+        member = root / slot
+        member.mkdir(parents=True)
+        rows[slot] = {"name": member_name, "devDependencies": {"v": "*"}}
+        (member / "package.json").write_text(json.dumps(rows[slot]))
+        if member_name == "app" or scoped:
+            del rows[slot]["name"]  # npm omits the name when it matches the directory.
+        name = "node_modules/" + member_name
+        rows[name] = {"link": True, "resolved": slot}
+        (root / name).parent.mkdir(exist_ok=True)
+        target = self.home if wrong else member
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(root / name))
+        else:
+            (root / name).symlink_to(target, target_is_directory=True)
+        if local:
+            key = slot + "/node_modules/v"
+            (root / key).mkdir(parents=True)
+            rows[key] = {"version": "1.1.0"}
+            (root / key / "package.json").write_text(json.dumps({"name": "v", **rows[key]}))
+        lock.write_text(json.dumps(doc))
+        del rows[""]
+        (root / "node_modules/.package-lock.json").write_text(json.dumps(doc))
+
+    def test_workspace_hoisting_and_new_vulnerable_member_copy(self):
+        partial = self.tree("partial", "2.0.0")
+        self.workspace(self.old)
+        self.workspace(partial, local=True)
+        self.workspace(self.new)
+        report = self.compare(partial, self.new)
+        self.assertEqual(report["status"], "COMPARED", report)
+        self.assertNotIn("fewestDirectChangesAmongVerifiedCandidates", report)
+        first, second = [entry["assessment"] for entry in report["comparisons"]]
+        self.assertEqual([first["status"], second["status"]], ["REMAINING", "REMOVED"])
+        self.assertEqual(len(first["before"]["instances"][0]["rootOwners"]), 2)
+        self.assertEqual(len(first["paths"]["removed"]), 2)
+        self.assertEqual([s["slot"] for s in first["paths"]["new"][0]["steps"]],
+                         ["packages/app", "packages/app/node_modules/v"])
+
+    def test_workspace_requires_direct_link_and_stable_membership(self):
+        self.workspace(self.old)
+        self.workspace(self.new, wrong=True)
+        self.assertEqual(self.compare()["reason"], "TRIAL_LINK_MISMATCH")
+        other = self.tree("other", "2.0.0")
+        self.workspace(other, member_name="other")
+        self.assertEqual(self.compare(other)["reason"], "ADVISORY_WORKSPACE_SET_CHANGED")
+
+    def test_versionless_member_is_also_reachable_by_optional_edge(self):
+        for tree in (self.old, self.new):
+            self.workspace(tree)
+            lock = tree / "package-lock.json"
+            doc = json.loads(lock.read_bytes())
+            root = doc["packages"][""]
+            root["optionalDependencies"] = {"app": "*"}
+            (tree / "package.json").write_text(json.dumps(root))
+            consumer = doc["packages"]["node_modules/b"]
+            consumer["optionalDependencies"] = {"app": "*"}
+            (tree / "node_modules/b/package.json").write_text(json.dumps({"name": "b", **consumer}))
+            lock.write_text(json.dumps(doc))
+            del doc["packages"][""]
+            (tree / "node_modules/.package-lock.json").write_text(json.dumps(doc))
+        result = self.compare()
+        self.assertEqual(result["status"], "COMPARED", result)
+        owners = result["comparisons"][0]["assessment"]["before"]["instances"][0]["rootOwners"]
+        self.assertEqual({(r["section"], r["dependency"]) for r in owners},
+                         {("workspaces", "app"), ("dependencies", "b"), ("dependencies", "a")})
+        paths = result["comparisons"][0]["assessment"]["paths"]["removed"]
+        self.assertTrue(any(("optionalDependencies", "app") in
+                            [(step["section"], step["dependency"]) for step in route["steps"]] for route in paths))
+
+    def test_local_registry_metadata_uses_the_package_slot(self):
+        self.workspace(self.old)
+        self.workspace(self.new, local=True)
+        for host, expected in (("registry.npmjs.org", "COMPARED"), ("example.invalid", "UNPROVEN")):
+            for path in (self.new / "package-lock.json", self.new / "node_modules/.package-lock.json"):
+                doc = json.loads(path.read_bytes())
+                doc["packages"]["packages/app/node_modules/v"].update(
+                    workspaces=["packages/*"], resolved=f"https://{host}/v/-/v-1.1.0.tgz",
+                    integrity="sha512-" + "A" * 86 + "==")
+                path.write_text(json.dumps(doc))
+            self.assertEqual(self.compare()["status"], expected)
+
+    def test_scoped_name_inference_requires_the_scope(self):
+        for tree in (self.old, self.new):
+            self.workspace(tree, member_name="@demo/app", scoped=True)
+        self.assertEqual(self.compare()["status"], "COMPARED")
+        wrong = self.tree("wrong", "2.0.0")
+        self.workspace(wrong, scoped=True)
+        self.assertEqual(self.compare(wrong)["reason"], "ADVISORY_MEMBER_IDENTITY_UNPROVEN")
+
+    def test_explicit_member_name_must_match(self):
+        self.workspace(self.old)
+        self.workspace(self.new)
+        for path in (self.new / "package-lock.json", self.new / "node_modules/.package-lock.json"):
+            doc = json.loads(path.read_bytes())
+            doc["packages"]["packages/app"]["name"] = "different"
+            path.write_text(json.dumps(doc))
+        self.assertEqual(self.compare()["reason"], "ADVISORY_MEMBER_IDENTITY_UNPROVEN")
+
+    def test_workspace_rejects_shadow_and_unsynchronized_member(self):
+        self.workspace(self.old)
+        self.workspace(self.new)
+        (self.new / "packages/node_modules").mkdir()
+        self.assertEqual(self.compare()["reason"], "TRIAL_WORKSPACE_SHADOW")
+        (self.old / "packages/app/package.json").write_text('{"name":"app"}')
+        self.assertEqual(self.compare()["reason"], "ADVISORY_UNSYNCHRONIZED_ROOT")
 
     def test_rank_only_verified_fixes_of_identical_baseline(self):
         more = self.tree("more", "2.0.0", "2.0.0")

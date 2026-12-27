@@ -90,6 +90,14 @@ instances and routes. Only REMOVED proves that the selected finding was
 present before and absent after on this platform. Preserve unknowns, other
 findings and any unresolved install or quality checks.
 
+For installed npm workspaces use the comparison only on separate, stable
+trees with the same member paths and names. Report each affected copy,
+including member-local copies and hoisted copies with multiple parents.
+Do not infer a minimal edit set, approval of overrides or workspace install
+support from this comparison. For a root dev target that also supplies a
+peer, review the unchanged peer range and both provider versions explicitly.
+A trial approval covers the disposable checks only.
+
 ## Status and authorization
 
 Use `PASSED`, `FAILED`, `INCONCLUSIVE`, `NOT_RUN`, `NOT_AVAILABLE` for individual

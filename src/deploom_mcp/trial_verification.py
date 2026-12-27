@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -87,9 +88,30 @@ def _platform_omissions(expected, absent, node_host):
     return excluded
 
 
-def _installed_slots(folder, actual):
+def _direct_link(path, expected):
+    # Compare the link text before following anything, including a possible network target.
+    raw = os.readlink(path)
+    if os.name == "nt":
+        raw = raw.removeprefix("\\\\?\\")
+    return raw in (str(expected), os.path.relpath(expected, path.parent))
+
+
+def _installed_slots(folder, actual, members=()):
     pending = [folder / "node_modules"]
-    found = set()
+    found = set(members)
+    # Inspect member-local installs too. Intermediate node_modules could shadow a root provider.
+    for member in members:
+        directory = folder / member
+        _safe(directory, directory=True)
+        for ancestor in directory.parents:
+            if ancestor == folder:
+                break
+            shadow = ancestor / "node_modules"
+            _require(not shadow.is_symlink() and not shadow.is_junction() and not shadow.exists(),
+                     "TRIAL_WORKSPACE_SHADOW")
+        local = directory / "node_modules"
+        if local.is_symlink() or local.is_junction() or local.exists():
+            pending.append(local)
     while pending:
         directory = pending.pop()
         _safe(directory, directory=True)
@@ -107,17 +129,19 @@ def _installed_slots(folder, actual):
             _require(slot in actual, "TRIAL_UNEXPECTED_INSTALLED_SLOT")
             found.add(slot)
             if actual[slot].get("link"):
-                _require(actual[slot]["resolved"] == "" and path.resolve(strict=True) == folder,
-                         "TRIAL_LINK_MISMATCH")
+                target = actual[slot]["resolved"]
+                _require((target in members if members else target == "")
+                         and (path.is_symlink() or path.is_junction())
+                         and _direct_link(path, folder / target), "TRIAL_LINK_MISMATCH")
                 continue
             _safe(path, directory=True)
             nested = path / "node_modules"
-            if nested.exists() or nested.is_symlink():
+            if nested.is_symlink() or nested.is_junction() or nested.exists():
                 pending.append(nested)
     _require(found == actual.keys(), "TRIAL_REQUIRED_SLOT_ABSENT")
 
 
-def _physical(folder, lock, changes, bindings, node_host):
+def _physical(folder, lock, changes, bindings, node_host, *, members=()):
     """Compare npm's hidden lock with the reviewed graph and open actual installed manifests."""
     expected = lock["packages"]
     _safe(folder / "node_modules", directory=True)
@@ -126,17 +150,19 @@ def _physical(folder, lock, changes, bindings, node_host):
              "TRIAL_UNEXPECTED_INSTALLED_SLOT")
     absent = sorted(expected.keys() - actual.keys() - {""})
     pinned = {"node_modules/" + change["name"] for change in changes}
-    pinned.update(binding["slot"] for binding in bindings)
+    pinned.update(members)
+    pinned.update("node_modules/" + members[slot] for slot in members)
+    pinned.update(binding["slot"] for binding in bindings if binding["slot"] != "")
     pinned.update("node_modules/" + binding["peer"] for binding in bindings)
     _require(pinned <= actual.keys(), "TRIAL_REQUIRED_SLOT_ABSENT")
     inherited = _platform_omissions(expected, absent, node_host)
-    _installed_slots(folder, actual)
+    _installed_slots(folder, actual, members)
     for slot, row in actual.items():
         _require(canonical_digest(row) == canonical_digest(expected[slot]), "TRIAL_INSTALLED_LOCK_MISMATCH")
         path = folder / slot
-        if row.get("link"):
+        if row.get("link") or slot in members:
             continue
-        manifest = _json(_read_bytes(path / "package.json", 2 * 1024 * 1024))
+        manifest = _json(_read_bytes(path / "package.json", 2 * 1024 * 1024, root=folder))
         name = row.get("name", slot.rsplit("node_modules/", 1)[-1])
         _require((manifest.get("name"), manifest.get("version")) == (name, row["version"]),
                  "TRIAL_INSTALLED_MANIFEST_MISMATCH")

@@ -19,9 +19,74 @@ _PACKAGE = r"(?:@[a-z0-9_~-][a-z0-9._~-]*/)?[a-z0-9_~-][a-z0-9._~-]*"
 _SLOT = re.compile(rf"(?:node_modules/{_PACKAGE}/)*node_modules/({_PACKAGE})")
 _REGISTRY = "https://registry.npmjs.org/"
 _LIMIT = 32 * 1024 * 1024
+_STABLE_VERSION = r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}"
+_STABLE_COMPARATOR = rf"(?:[<>]=?|[=~^])?{_STABLE_VERSION}"
+_STABLE_BRANCH = re.compile(rf"(?:\*|{_STABLE_COMPARATOR}(?: {_STABLE_COMPARATOR})*)")
+_TAG_BRANCH = re.compile(r"[A-Za-z][A-Za-z0-9.-]*")
 
 
-def _check_specs(record, held=None, *, trial_slot=None):
+def _peer_branch(rows, consumer, name, spec):
+    from project_runtime import normalize_npm_range
+    from resolution_inventory import npm_lock_resolution_slots
+    from workspace_npm_lock_delta import peer_context
+
+    if len(spec) > 256 or "||" not in spec:
+        return None
+    branches = [normalize_npm_range(" ".join(part.split())) for part in spec.split("||")]
+    # Arborist uses loose semver. A bare tag alternative cannot invalidate a complete comparator branch.
+    if not all(
+        _STABLE_BRANCH.fullmatch(branch) or _TAG_BRANCH.fullmatch(branch) for branch in branches
+    ):
+        return None
+    path = next((p for p in npm_lock_resolution_slots(name, peer_context(consumer)) if p in rows), None)
+    provider = rows.get(path)
+    if not isinstance(provider, dict) or provider.get("name", name) != name or provider.get("link"):
+        return None
+    version = provider.get("version")
+    if not isinstance(version, str) or not re.fullmatch(_STABLE_VERSION, version):
+        return None
+    for branch in branches:
+        if _STABLE_BRANCH.fullmatch(branch) and NpmSpec(branch).match(Version(version)):
+            return branch, path, version, provider.get("resolved"), provider.get("integrity")
+    return None
+
+
+def _partial_peer_proofs(rows):
+    from project_runtime import normalize_npm_range
+
+    proofs = {}
+    for slot, row in rows.items():
+        if not slot:
+            continue
+        for name, spec in row.get("peerDependencies", {}).items():
+            if "||" not in spec or spec.startswith("npm:"):
+                continue
+            try:
+                NpmSpec(normalize_npm_range(spec))
+            except ValueError:
+                proof = _peer_branch(rows, slot, name, spec)
+                if not proof:
+                    raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_PEER_RANGE") from None
+                consumer = row["version"], row["resolved"], row["integrity"]
+                proofs[slot, name] = (spec, consumer, proof)
+    return proofs
+
+
+def _peer_validation_rows(before, after):
+    """Use a proved disjunct only for the same peer declaration and registry binding on both sides."""
+    proofs = _partial_peer_proofs(after)
+    if _partial_peer_proofs(before) != proofs:
+        raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_PEER_RANGE")
+    checked = dict(after)
+    for (slot, name), (_, _, proof) in proofs.items():
+        row = after[slot]
+        if checked[slot] is row:
+            checked[slot] = {**row, "peerDependencies": dict(row["peerDependencies"])}
+        checked[slot]["peerDependencies"][name] = proof[0]
+    return checked
+
+
+def _check_specs(record, held=None, *, trial_slot=None, trial_rows=None):
     from project_runtime import normalize_npm_range
 
     aliases = []
@@ -36,7 +101,8 @@ def _check_specs(record, held=None, *, trial_slot=None):
                 if held[name] != spec:
                     raise GoalContractError("TRIAL_HELD_SPEC_CHANGED")
                 continue
-            if trial_slot and spec.startswith("npm:"):
+            aliased = trial_slot and spec.startswith("npm:")
+            if aliased:
                 alias = re.fullmatch(rf"npm:({_PACKAGE})@(.+)", spec)
                 if not alias:
                     raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_DEPENDENCY")
@@ -47,6 +113,9 @@ def _check_specs(record, held=None, *, trial_slot=None):
             try:
                 NpmSpec(normalize_npm_range(spec))
             except ValueError as exc:
+                if (section == "peerDependencies" and trial_slot and trial_rows is not None and not aliased
+                        and _peer_branch(trial_rows, trial_slot, name, spec)):
+                    continue
                 raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_PEER_RANGE" if section == "peerDependencies"
                                         else "LOCK_DRIFT_UNSUPPORTED_DEPENDENCY") from exc
     return aliases
@@ -125,7 +194,7 @@ def _lock(raw, *, registry=_REGISTRY, held=None):
         if not _standalone_row(path, row) or row.get("overrides"):
             raise GoalContractError("LOCK_DRIFT_UNSUPPORTED_LOCK")
         aliases.extend(_check_specs(row, held if not path else None,
-                                    trial_slot=path if held is not None else None))
+                                    trial_slot=path if held is not None else None, trial_rows=rows))
     if aliases:
         _trial_aliases(rows, aliases, special)
     for path, row in rows.items():

@@ -47,6 +47,36 @@ class LockDriftTests(unittest.TestCase):
         with self.assertRaises(drift.GoalContractError):
             drift._lock(json.dumps(self.old).encode())
 
+    def test_partial_peer_range_requires_an_observed_stable_match(self):
+        rows = self.old["packages"]
+        rows["node_modules/consumer"] = {
+            "version": "1.0.0", "integrity": "sha512-" + "A" * 86 + "==",
+            "resolved": "https://registry.npmjs.org/consumer/-/consumer-1.0.0.tgz",
+            "peerDependencies": {"dep": "next || >=1.0.0 <2.0.0"},
+        }
+        raw = json.dumps(self.old).encode()
+        with self.assertRaisesRegex(drift.GoalContractError, "LOCK_DRIFT_UNSUPPORTED_PEER_RANGE"):
+            drift._lock(raw)
+        self.assertEqual(drift._lock(raw, held={}), self.old)
+        rows["node_modules/consumer"]["peerDependenciesMeta"] = {"dep": {"optional": True}}
+        for peer, provider in (("next", {"version": "1.0.0"}),
+                               ("next || >=2.0.0", {"version": "1.0.0"}),
+                               ("next >=2.0.0 || >=1.0.0", {"version": "1.0.0"}),
+                               ("next || ", {"version": "1.0.0"}),
+                               ("next || >=1.0.0", {"version": "1.1.0-beta.0"}),
+                               ("next || >=1.0.0", {"version": "1.1.0+build"}),
+                               ("next || >=1.0.0", {"version": "1.0.0", "name": "aliased"}),
+                               ("next || >=1.0.0", None)):
+            rows["node_modules/consumer"]["peerDependencies"]["dep"] = peer
+            original = rows.pop("node_modules/dep")
+            if provider is not None:
+                rows["node_modules/dep"] = {**original, **provider}
+            with self.subTest(peer=peer, provider=provider), self.assertRaisesRegex(
+                drift.GoalContractError, "LOCK_DRIFT_UNSUPPORTED_PEER_RANGE"
+            ):
+                drift._lock(json.dumps(self.old).encode(), held={})
+            rows["node_modules/dep"] = original
+
     def test_compare_full_rows_including_removals_and_divergent_metadata(self):
         def lock(**kw):
             return {"packages": kw}

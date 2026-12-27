@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from deploom_mcp.distribution import resolve_core_dir
-from deploom_mcp.goal_contract import GoalContractError
+from deploom_mcp.goal_contract import GoalContractError, canonical_digest
 from deploom_mcp.workspace_trial import trial_lock
 
 REGISTRY = "https://registry.npmjs.org"
@@ -157,6 +157,23 @@ class TrialTests(unittest.TestCase):
             root["peerDependencies"] = {"lint": ">=1"}
         self.req["scope"][0]["selector"]["section"] = "devDependencies"
         self.assertEqual(self.review()["nextAction"], "REVIEW_HELD_BINDINGS")
+
+    def test_trial_checks_unchanged_partial_peer_range_without_rewriting_it(self):
+        slot = "node_modules/other"
+        for rows in (self.base["packages"], self.rows):
+            rows[slot]["peerDependencies"] = {"shared": ">=3.0.0 || insiders"}
+            rows["node_modules/shared"] = package("shared", "3.4.4")
+        report = self.review()
+        self.assertEqual(report["status"], "REVIEW_ONLY", report)
+        self.assertEqual(report["peerCheck"]["code"], "LOCK_ASSIGNMENT_AND_PEERS_MATCH")
+        self.assertEqual(report["changedSlots"], 3)
+        self.assertEqual(report["candidateDigest"], canonical_digest(self.next))
+        for spec in (">=3.0.0 || next", ">=3.0.0"):
+            self.rows[slot]["peerDependencies"]["shared"] = spec
+            self.assertEqual(self.review()["reason"], "LOCK_DRIFT_UNSUPPORTED_PEER_RANGE")
+        self.rows[slot]["peerDependencies"]["shared"] = ">=3.0.0 || insiders"
+        self.rows["node_modules/shared"] = package("shared", "3.4.5")
+        self.assertEqual(self.review()["reason"], "LOCK_DRIFT_UNSUPPORTED_PEER_RANGE")
 
     def test_reused_artifact_cannot_drop_its_peers(self):
         self.rows["node_modules/plugin"]["dependencies"] = {"utils": "^1"}
