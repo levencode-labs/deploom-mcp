@@ -280,6 +280,60 @@ Only REQUESTED_CHECKS_PASSED exits zero. AWAITING_APPROVAL, BLOCKED,
 UNPROVEN and STOPPED are not success. No status authorizes apply, certifies
 security or replaces full project acceptance.
 
+### Inspect a blocked trial
+
+If npm rejects the original lock after the candidate passes, `phase` identifies
+the failed side. Inspect `baselineIssue` and `nextAction`. Repeat
+`npm ls --package-lock-only --all` in a trusted disposable copy with the
+same npm flags. Preserve the original and request a new review after repair.
+A valid candidate alone cannot establish equal coverage.
+
+For `LOCK_UNRELATED_NODE_DELTA`, add `--review-lock-drift` to both preview and
+approved verification. This resolves the original manifest twice offline.
+Inspect the control digest, the slots shared with the control, candidate-only
+changes and any remaining blockers. An explicit review may cover up to 64
+license additions on otherwise identical rows and removal of the dev marker
+on unchanged optional rows when independently reproduced in both controls.
+The latter may affect production installs. The original Core verdict is
+retained. A separate comparison must still clear all other changes or show
+only reviewable peer bindings. No artifact removal, license replacement,
+unresolved consumer or unrelated version change is waived. Inspect the
+complete new digest before approving a disposable installation.
+
+### Check one transitive advisory on this platform
+
+```text
+deploom-workspace verify-trial PROJECT REQUEST --cache CACHE --package NAME --advisory ID --osv-dir TRUSTED_OSV
+deploom-workspace compare-advisory INSTALLED_BASE INSTALLED_CANDIDATE --package NAME --advisory ID --osv-dir TRUSTED_OSV
+```
+
+Use the actual npm package name and the exact advisory identifier in a
+trusted, current local DepLoom OSV edition. Keep the edition outside project
+directories. Its digest and publication time are bound to review. The host
+must establish cache provenance separately. No remote lookup is made.
+
+For a trial, review both clean installations before supplying the same
+arguments with `--install --approved-review REVIEW_DIGEST`. A changed edition
+or review requires a new preview. Each physical tree is checked against npm's
+hidden lock, visible directories and installed manifests. Missing required
+packages, incomplete paths, stale data and unsupported ranges prevent proof.
+
+For separate installed npm v3 snapshots, compare one baseline with one to
+four candidates, supplied as positional paths. Use stable, trusted copies
+without workspaces or links. No install or application command is run.
+The zero-based index for the fewest direct changes covers only supplied
+candidates that removed the finding, retained the same set of declarations
+and changed only direct owners of affected paths. A verified lock-only
+update with unchanged declarations counts as zero direct edits. This ranking cannot establish global minimality.
+
+`REMOVED` requires a previously affected physical instance and none remaining.
+`REMAINING`, `NOT_OBSERVED` and `UNPROVEN` do not satisfy removal. Check the
+assessment of every candidate. Exit zero requires removal for all candidates.
+Compare parent routes by slot, including aliases and hoisting. A change of
+slot may produce both a removed path and a new one. The result covers the
+selected identifier and the current platform only. It does not attest package
+contents, compatibility, other vulnerabilities, or permission to apply.
+
 ### Review a lint configuration migration
 
 `deploom-workspace review-lint-config PROJECT --recipe perfectionist --repair-config eslint/perfectionist.js`

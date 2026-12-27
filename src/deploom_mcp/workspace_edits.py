@@ -391,6 +391,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
     add_native_manager_parser(commands)
+    from deploom_mcp import trial_advisory
+
+    comparison = commands.add_parser("compare-advisory", help="check one OSV advisory across installed npm trees")
+    comparison.add_argument("project", type=Path, help="installed baseline")
+    comparison.add_argument("candidate", nargs="+", type=Path, help="one to four already installed candidates")
+    trial_advisory.selectors(comparison)
     plan = commands.add_parser("plan", help="plan with the bundled Core and export a manifest patch")
     plan.add_argument("project", type=Path)
     plan.add_argument("request", type=Path, help="workspace request JSON with responseMode EDITS")
@@ -406,7 +412,12 @@ def main() -> int:
     verify.add_argument("request", type=Path)
     verify.add_argument("--cache", required=True, type=Path)
     verify.add_argument("--install", action="store_true", help="authorize isolated offline npm ci")
+    verify.add_argument("--advisory", help="require removal of this exact npm OSV identifier")
+    verify.add_argument("--package", help="actual package name for the advisory")
+    verify.add_argument("--osv-dir", type=Path, help="trusted local DepLoom OSV cache")
     verify.add_argument("--approved-review", help="SHA-256 of the entire reviewed proposal")
+    verify.add_argument("--review-lock-drift", action="store_true",
+                        help="repeat offline controls and separately review bounded metadata changes")
     verify.add_argument("--tsconfig", help="relative project config for a TypeScript emit check")
     add_options(commands, verify)
     verify.add_argument("--lint", choices=("eslint", "stylelint"), help="compare trusted baseline and candidate lint")
@@ -427,6 +438,8 @@ def main() -> int:
     add_workspace_path_parser(commands)
     add_experience_parser(commands)
     args = parser.parse_args()
+    if args.operation == "compare-advisory":
+        return trial_advisory.command(args)
     if args.operation == "native-manager":
         return native_manager_command(args)
     if args.operation == "campaign":
@@ -443,6 +456,8 @@ def main() -> int:
 
         if (args.repair_config is None) != (args.recipe is None) or (args.recipe and not args.lint):
             parser.error("--repair-config and --recipe require each other and --lint")
+        if sum(v is not None for v in (args.advisory, args.package, args.osv_dir)) not in (0, 3):
+            parser.error("--advisory, --package and --osv-dir must be supplied together")
         if args.install != (args.approved_review is not None):
             parser.error("--install and --approved-review must be supplied together")
         result = trial_lock(project, args.request, cache=args.cache, verification=args)

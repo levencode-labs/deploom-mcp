@@ -1,0 +1,169 @@
+"""A successful install is insufficient evidence of an advisory fix."""
+from contextlib import closing
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from deploom_mcp import trial_advisory as audit
+from deploom_mcp.distribution import resolve_core_dir
+import test_trial_verification as fixtures
+
+
+class AdvisoryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.db = self.home / "db"
+        self.db.mkdir()
+        self.image = self.db / ("a" * 64 + ".sqlite")
+        with closing(sqlite3.connect(self.image)) as conn:
+            conn.execute("CREATE TABLE advisory(name, id, severity, versions, ranges)")
+            conn.execute("INSERT INTO advisory VALUES (?,?,?,?,?)",
+                         ("v", "TEST-1", "HIGH", "[]", json.dumps([
+                             ["SEMVER", [{"introduced": "0"}, {"fixed": "2.0.0"}]]])))
+            conn.commit()
+        self.pointer = self.db / "active.json"
+        self.meta = {"sha256": "a" * 64, "schema": 1, "ecosystem": "npm", "published": int(time.time()),
+                     "databaseSha256": hashlib.sha256(self.image.read_bytes()).hexdigest(),
+                     "unpacked": self.image.stat().st_size}
+        self.pointer.write_text(json.dumps(self.meta))
+        self.enterContext(patch.object(sys, "path", [str(resolve_core_dir()), *sys.path]))
+        self.enterContext(patch("npm_platform_obligations.observe_node_host",
+                                return_value={"platform": "win32", "arch": "x64"}))
+        self.enterContext(patch("deploom_mcp.trial_verification._external_tools",
+                                return_value=[Path(sys.executable)] * 2))
+        self.old = self.tree("old", "1.0.0")
+        self.new = self.tree("new", "2.0.0")
+
+    def tree(self, name, version, extra="1.0.0"):
+        root = self.home / name
+        rows = {"node_modules/v": {"version": version}, "node_modules/a": {"version": version,
+                "dependencies": {"v": version}}, "node_modules/b": {"version": extra}}
+        manifest = {"name": "demo", "version": "1.0.0", "dependencies": {"a": version, "b": extra}}
+        for slot, row in rows.items():
+            package = root / slot
+            package.mkdir(parents=True)
+            (package / "package.json").write_text(json.dumps({"name": package.name, **row}))
+        (root / "package.json").write_text(json.dumps(manifest))
+        (root / "package-lock.json").write_text(json.dumps(
+            {"lockfileVersion": 3, "packages": {"": manifest, **rows}}))
+        (root / "node_modules/.package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": rows}))
+        return root
+
+    def compare(self, *trees):
+        result = audit.compare_installed(self.old, list(trees) or [self.new], self.db, "v", "TEST-1")
+        self.assertFalse(result["fullAcceptance"] or result["applyAuthorized"])
+        return result
+
+    def test_rank_only_verified_fixes_of_identical_baseline(self):
+        more = self.tree("more", "2.0.0", "2.0.0")
+        still = self.tree("still", "1.1.0")
+        result = self.compare(still, more, self.new)
+        self.assertEqual(result["status"], "COMPARED", result)
+        self.assertEqual(result["fewestDirectChangesAmongVerifiedCandidates"], 2)
+        self.assertEqual([r["assessment"]["status"] for r in result["comparisons"]],
+                         ["REMAINING", "REMOVED", "REMOVED"])
+
+    def test_lock_only_removal_requires_zero_direct_edits(self):
+        lock_only = self.tree("lock-only", "2.0.0")
+        # A floating direct range stays fixed in the manifest while npm resolves a newer version.
+        for folder in (self.old, lock_only):
+            manifest = folder / "package.json"
+            meta = json.loads(manifest.read_bytes())
+            meta["dependencies"]["a"] = "*"
+            manifest.write_text(json.dumps(meta))
+            lock = folder / "package-lock.json"
+            records = json.loads(lock.read_bytes())
+            records["packages"][""] = meta
+            lock.write_text(json.dumps(records))
+        result = self.compare(self.new, lock_only)
+        self.assertEqual(result["fewestDirectChangesAmongVerifiedCandidates"], 1)
+        self.assertEqual(result["comparisons"][1]["directChanges"], [])
+
+    def test_unrelated_direct_edit_is_not_a_recommended_group(self):
+        result = self.compare(self.tree("mixed", "2.0.0", "2.0.0"))
+        self.assertEqual(result["comparisons"][0]["assessment"]["status"], "REMOVED")
+        self.assertNotIn("fewestDirectChangesAmongVerifiedCandidates", result)
+
+    def test_inert_workspace_list_requires_a_registry_tarball_in_both_locks(self):
+        url = "https://registry.npmjs.org/v/-/v-2.0.0.tgz"
+        sri = "sha512-" + "A" * 86 + "=="
+        for resolved, integrity, expected in ((url, sri, "COMPARED"), (url, "sha512-", "UNPROVEN"),
+                                               ("https://example.invalid/v.tgz", sri, "UNPROVEN")):
+            for path in (self.new / "package-lock.json", self.new / "node_modules/.package-lock.json"):
+                doc = json.loads(path.read_bytes())
+                doc["packages"]["node_modules/v"].update(
+                    workspaces=["packages/*"], resolved=resolved, integrity=integrity)
+                path.write_text(json.dumps(doc))
+            self.assertEqual(self.compare()["status"], expected)
+
+    def test_root_cannot_silently_make_a_peer_optional(self):
+        lock = self.new / "package-lock.json"
+        content = json.loads(lock.read_bytes())
+        content["packages"][""]["peerDependenciesMeta"] = {"absent": {"optional": True}}
+        lock.write_text(json.dumps(content))
+        result = self.compare()
+        self.assertEqual(result["reason"], "ADVISORY_UNSYNCHRONIZED_ROOT")
+        self.assertEqual(result["comparisons"], [])
+
+    def test_unknown_stale_and_wrong_digest_do_not_clear_anything(self):
+        for key, value in (("published", 1), ("databaseSha256", "0" * 64)):
+            self.pointer.write_text(json.dumps({**self.meta, key: value}))
+            result = self.compare()
+            self.assertEqual((result["status"], result["comparisons"]), ("UNPROVEN", []))
+        self.pointer.write_text(json.dumps(self.meta))
+        result = audit.compare_installed(self.old, [self.new], self.db, "v", "ANOTHER")
+        self.assertEqual(result["reason"], "ADVISORY_NOT_FOUND_FOR_PACKAGE")
+
+    def test_extra_physical_copy_and_changed_manifest_block_comparison(self):
+        extra = self.new / "node_modules/a/node_modules/v"
+        extra.mkdir(parents=True)
+        self.assertEqual(self.compare()["reason"], "TRIAL_UNEXPECTED_INSTALLED_SLOT")
+        other = self.tree("different", "2.0.0")
+        (other / "node_modules/v/package.json").write_text('{"name":"v","version":"1.0.0"}')
+        self.assertEqual(self.compare(other)["reason"], "TRIAL_INSTALLED_MANIFEST_MISMATCH")
+
+    def test_replacement_during_comparison_invalidates_every_result(self):
+        original = audit._assessment
+
+        def change(*args):
+            result = original(*args)
+            self.pointer.write_text(json.dumps({**self.meta, "published": self.meta["published"] - 30}))
+            return result
+
+        with patch.object(audit, "_assessment", side_effect=change):
+            result = self.compare()
+        self.assertEqual(result["reason"], "ADVISORY_EDITION_CHANGED")
+        self.assertEqual(result["comparisons"], [])
+
+    def approved(self):
+        harness = fixtures.ApprovalTests()
+        self.addCleanup(harness.doCleanups)
+        harness.setUp()
+        harness.options.package = "v"
+        harness.options.advisory = "TEST-1"
+        harness.options.osv_dir = self.db
+        proposal = harness.approve()
+        self.assertEqual(proposal["review"]["cleanInstalls"], 2)
+        return harness
+
+    def test_selection_is_bound_to_approval(self):
+        harness = self.approved()
+        self.pointer.write_text(json.dumps({**self.meta, "published": self.meta["published"] - 15}))
+        self.assertEqual(harness.review()["reason"], "TRIAL_STALE_OR_PARTIAL_APPROVAL")
+        harness.run_copy.assert_not_called()
+
+    def test_only_a_proven_removal_can_pass(self):
+        harness = self.approved()
+        for state in ("NOT_OBSERVED", "UNPROVEN", "REMAINING", "REMOVED"):
+            with patch.object(audit, "review_result", return_value={"status": state}):
+                result = harness.review()
+            self.assertEqual(result["security"], "SINGLE_ADVISORY_" + state)
+            self.assertEqual(result["status"] == "REQUESTED_CHECKS_PASSED", state == "REMOVED")

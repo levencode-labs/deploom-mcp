@@ -35,6 +35,18 @@ class LockDriftTests(unittest.TestCase):
             handle.start()
             self.addCleanup(handle.stop)
 
+    def test_registry_workspace_metadata_is_inert_but_root_and_links_still_stop(self):
+        row = self.old["packages"]["node_modules/dep"]
+        row["workspaces"] = ["subprojects/*"]
+        self.assertEqual(drift._lock(json.dumps(self.old).encode()), self.old)
+        for key, value in (("link", True), ("resolved", "file:subprojects"),
+                           ("workspaces", [None]), ("integrity", "")):
+            with self.subTest(key=key), patch.dict(row, {key: value}), self.assertRaises(drift.GoalContractError):
+                drift._lock(json.dumps(self.old).encode())
+        self.old["packages"][""]["workspaces"] = ["subprojects/*"]
+        with self.assertRaises(drift.GoalContractError):
+            drift._lock(json.dumps(self.old).encode())
+
     def test_compare_full_rows_including_removals_and_divergent_metadata(self):
         def lock(**kw):
             return {"packages": kw}
