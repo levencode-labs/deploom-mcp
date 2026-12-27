@@ -12,6 +12,7 @@ from semantic_version import Version
 from deploom_mcp.goal_execution_registry import configured_state_root
 from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, mirror_knowledge_only
 from deploom_mcp.knowledge_contract_v2 import PKG, VERSION
+from deploom_mcp.migration_profiles import build_profile_plan, profile_for
 from deploom_mcp.migration_release import PUBLIC_NPM, collect_workspace_releases
 from deploom_mcp.shared_knowledge_batch import REQUIRED, _private_package, lookup_batch
 from deploom_mcp.shared_records import directory as knowledge_directory
@@ -22,6 +23,7 @@ from deploom_mcp.workspace_recipes import localize_recipes, preview_recipe_patch
 
 _SCRIPT = r"\.[cm]?[jt]s"
 _CONFIGS = {
+    "react": (re.compile(r"tsconfig(?:\.[a-zA-Z0-9_-]+)*\.json"), ("compilerOptions.jsx",)),
     "typescript": (re.compile(r"tsconfig(?:\.[a-zA-Z0-9_-]+)*\.json"), ("compilerOptions.baseUrl",)),
     "vite": (re.compile(r"vite\.config" + _SCRIPT), ()),
     "vitest": (re.compile(r"(?:vitest|vite)\.config" + _SCRIPT), ("test.poolOptions",)),
@@ -75,6 +77,7 @@ def _config_files(project: Path, pairs, deadline):
         if package not in _CONFIGS or time.monotonic() >= deadline:
             continue
         filenames = {
+            "react": (),
             "typescript": ("tsconfig.json", "tsconfig.build.json"),
             "vite": ("vite.config.ts", "vite.config.js", "vite.config.mts", "vite.config.mjs"),
             "vitest": ("vitest.config.ts", "vitest.config.js", "vite.config.ts", "vite.config.js"),
@@ -151,7 +154,9 @@ def _impact_record(record, row):
                     "requested": {"from": row["fromVersion"], "to": row["toVersion"]},
                     "tested": record["testedTransition"],
                 },
-                "ownership": {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]},
+                "ownership": ({"status": "REQUESTED_SCOPE_ONLY", "owners": row["requestedOwners"]}
+                              if "requestedOwners" in row else
+                              {"status": "OBSERVED_DECLARATION", "owners": row["dependencyOwners"]}),
                 "semanticConditions": ({"status": record["applicability"]["status"],
                                         "scope": "DECLARATIVE_STATIC_PREDICATES_ONLY"}
                                        if record.get("applicability", {}).get("predicateResults") else {"status": "UNKNOWN"}),
@@ -235,16 +240,17 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
     return batch["metrics"]
 
 
-def build_project_impact(project: Path, targets: list[dict], owners: list[str], inventory_digest: str,
+def build_project_impact(project: Path, targets: list[dict], owners: list[str], inventory_digest: str | None,
                          *, registry=None, evidence_mode="CACHE_ONLY") -> dict:
     # Bound response and parsing work independently of the size of the solver assignment.
     transitions = defaultdict(set)
     integrities = defaultdict(set)
     scripts = {}
     recipe_peers = {}
+    manifest_owners = defaultdict(set)
     unresolved = 0
     for row in targets:
-        owner, _, package = row["declaration"]
+        owner, section, package = row["declaration"]
         locked = row["baselineLock"]
         before, after = locked[1] if locked else None, row["selectedVersion"]
         if before == after:
@@ -255,6 +261,8 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             unresolved += 1
             continue
         transitions[package, old, new].add(owner)
+        if section != "requested":
+            manifest_owners[package, old, new].add(owner)
         integrities[package, str(old), str(new)].add(row.get("publicNpmIntegrity"))
         if "scriptPatterns" in row:
             scripts[package, old, new, owner] = row
@@ -266,16 +274,22 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
               "unresolvedTransitions": unresolved}
     if not selected:
         return result
-    related = related_recipe_packages(key for key, _ in selected)
+    requested = inventory_digest is None
+    related = set() if requested else related_recipe_packages(key for key, _ in selected)
     packages = sorted({package for (package, _, _), _ in selected} | related)
     state = configured_state_root()
     pairs = {(package, str(before), str(after)) for (package, before, after), _ in selected}
-    buffer_check = BUFFER in pairs
-    deadline = time.monotonic() + (10 if buffer_check else 5)
+    profiles = {key: profile_for(*key) for key, _ in selected}
+    priority = {package: [{"specifier": change.specifier, "symbols": change.symbols, "config": change.config}
+                          for change in profile.changes]
+                for (package, _, _), profile in profiles.items() if profile}
+    buffer_check = not requested and BUFFER in pairs
+    deadline = time.monotonic() + (30 if requested else 10 if buffer_check else 5)
     coverage = inspect_usage(project, packages, state, deadline=deadline, source_identity=inventory_digest,
-                             buffer_check=buffer_check,
+                             buffer_check=buffer_check, priority=priority, sample=requested,
                              config_keys=[(pattern, package, keys) for package, (pattern, keys) in _CONFIGS.items()
-                                          if package in packages])
+                                          if package in packages and (package != "react" or any(
+                                              key[0] == package and profile for key, profile in profiles.items()))])
     findings = coverage["observations"]
     if coverage["localCoverage"] is None and coverage["reason"] == "LOCAL_INSPECTION_UNAVAILABLE":
         findings = _config_files(project, sorted({(package, owner) for (package, _, _), group in selected for owner in group}), deadline)
@@ -294,7 +308,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             "workspace": owner,
         })
 
-    bindings = current_inputs(project, targets, inventory_digest) if pairs & {RENDER, BUFFER} else {}
+    bindings = current_inputs(project, targets, inventory_digest) if not requested and pairs & {RENDER, BUFFER} else {}
     patch_inputs = defaultdict(list)
     related_rows = [row for name in related for row in observations_by_package[name]]
     for (package, before, after), declarations in selected:
@@ -309,37 +323,35 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         if command_matches and result["coverage"]["status"] == "NOT_OBSERVED_SCOPED":
             result["coverage"].update(status="OBSERVED_SYNTAX_ONLY", reason="OBSERVED_NPM_SCRIPT_COMMAND_HEAD")
         matching_owner = [row for row in current if row["workspace"] in declarations]
-        rows = matching_owner[:12] + command_matches[:4]
+        profile = profiles[package, before, after]
+        if profile and len(matching_owner) > 12:
+            ranked = sorted(range(len(matching_owner)), key=lambda index: not any(
+                change.matches(matching_owner[index]) for change in profile.changes))
+            matching_rows = [matching_owner[index] for index in sorted(ranked[:12])]
+        else:
+            matching_rows = matching_owner[:12]
+        rows = matching_rows + command_matches[:4]
         outside_owners = sorted({row["workspace"] for row in current if row["workspace"] not in declarations})
         omitted = len(matching_owner) + len(command_matches) - len(rows)
-        typed_recipes = localize_recipes(
+        typed_recipes = {} if requested else localize_recipes(
             (package, str(before), str(after)), rows, omitted, coverage["status"], related_rows,
             {owner: recipe_peers.get((package, before, after, owner)) for owner in declarations}, patch_inputs,
             aliases_unresolved=bool((coverage.get("localCoverage") or {}).get("unresolvedAliases")),
         )
         changes = _signals(rows, before, after, package)
-        render_symbols = {"render", "hydrate", "unmountComponentAtNode"}
-        codemods = []
-        if any(change["id"] == "react-dom-legacy-apis" and any(
-            render_symbols.intersection(rows[index]["knownImportedSymbols"])
-            for index in change["matchedPatterns"]
-        ) for change in changes):
-            codemods.append({
-                "id": "react/19/replace-reactdom-render", "status": "REVIEW_REQUIRED",
-                "source": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide#removed-reactdomrender",
-                "verification": "Review the transform against the observed call sites, inspect the diff, and verify mount, hydration and unmount as applicable.",
-            })
+        plan, codemods = build_profile_plan(profile, rows, coverage, omitted) if profile else (None, [])
         unknowns = ["EFFECTIVE_CONFIG_AND_MODULE_RESOLUTION", "CROSS_WORKSPACE_VERSION_ATTRIBUTION"]
         if owners_with_scripts:
             unknowns.append("NPM_SCRIPT_SHELL_AND_COMMAND_RESOLUTION")
         if len(command_matches) > 4 or any(row["scriptPatternsLimited"] for _, row in owners_with_scripts):
             unknowns.append("NPM_SCRIPT_SCAN_LIMIT")
         pair = package, str(before), str(after)
-        review = repair_review(pair, declarations, bindings, rows, coverage, omitted) if pair in (RENDER, BUFFER) else None
+        review = repair_review(pair, declarations, bindings, rows, coverage, omitted) if not requested and pair in (RENDER, BUFFER) else None
         result["transitions"].append({
             "package": package, "fromVersion": str(before), "toVersion": str(after),
             **({"repairReview": review} if review else {}),
-            "dependencyOwners": sorted(declarations),
+            "dependencyOwners": sorted(manifest_owners[package, before, after]) if requested else sorted(declarations),
+            **({"requestedOwners": sorted(declarations)} if requested else {}),
             "affectedWorkspaces": sorted({row["workspace"] for row in rows}),
             "affectedFiles": sorted({row["path"] for row in rows}),
             "matchedPatterns": [{key: value for key, value in row.items()
@@ -348,6 +360,7 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
             **({"typedRecipes": typed_recipes} if typed_recipes else {}),
             "potentialConsumersOutsideDeclarationOwners": outside_owners,
             "availableCodemods": codemods,
+            **({"migrationPlan": plan} if plan else {}),
             "confidence": "STATIC_ONLY" if rows else "UNKNOWN",
             "unknowns": unknowns,
             **({"suggestedChecks": [{"status": "NOT_RUN", "instruction":

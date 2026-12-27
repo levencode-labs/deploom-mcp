@@ -8,7 +8,7 @@ from deploom_mcp.workspace_campaign import _json, _require
 from deploom_mcp.workspace_lock_drift import _changes
 
 
-def review_metadata(project, inputs, proposed, manifest, cache, registry, held, changes, trial):
+def review_metadata(project, inputs, proposed, manifest, cache, registry, held, changes, trial, *, review_patch=False):
     from deploom_mcp.workspace_trial import _compare, _offline
 
     raw = inputs["package-lock.json"]
@@ -61,7 +61,8 @@ def review_metadata(project, inputs, proposed, manifest, cache, registry, held, 
 
     if not details:
         return report, None
-    checked = _compare({**original, "packages": annotated}, proposed, changes, manifest.get("overrides", {}))
+    checked = _compare({**original, "packages": annotated}, proposed, changes, manifest.get("overrides", {}),
+                       review_patch=review_patch)
     remaining = checked.get("lockCheck", {})
     report.update(entries=details, remainingCode=remaining.get("code"))
     if remaining.get("code") == "HELD_LOCK_PROVIDER_CHANGED":

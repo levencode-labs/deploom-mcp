@@ -85,8 +85,45 @@ def _peer_changes(before, after, targets):
             "candidateBindings": len(new), "candidateIssueCount": len(issues), "candidateIssues": issues[:8]}
 
 
-def _review_scope(before, after, review, delta, compare):
-    """Prove that exactly the listed peer changes explain any Core hold."""
+def _review_patch_edges(before, after, targets, delta):
+    """List unchanged installed consumers of direct patch targets for separate consent."""
+    from workspace_npm_lock_delta import _edges, _peer_range_evidence
+
+    rows = delta.get("heldConflicts", [delta])
+    if delta.get("heldConflictCount", len(rows)) > 32:
+        return []
+    bindings = []
+    for conflict in rows:
+        if conflict.get("section") != "dependencies":
+            continue
+        slot, name = conflict["path"], conflict["dependency"]
+        if (not slot or name not in targets or slot not in before or before[slot] != after.get(slot)
+                or before[slot].get("optional") or before[slot].get("link")
+                or name in before[slot].get("optionalDependencies", {})
+                or before[slot].get("peerDependencies", {}).get(name, before[slot]["dependencies"][name])
+                != before[slot]["dependencies"][name] or name in before[slot].get("peerDependenciesMeta", {})):
+            return []
+        versions = []
+        for graph in (before, after):
+            spec, resolved = _edges(graph, slot)["dependencies", name]
+            if not resolved or resolved[0] != "node_modules/" + name:
+                return []
+            versions.append(resolved[1])
+        old, new = map(Version, versions)
+        proof = _peer_range_evidence(spec, before[slot].get("version"), versions)
+        if (not old.major or old.prerelease or old.build or new.prerelease or new.build
+                or (old.major, old.minor) != (new.major, new.minor) or new <= old
+                or str(new) != targets[name] or any(row["status"] != "RANGE_COMPATIBLE_BUT_HELD"
+                                                    for row in proof["candidateCompatibility"])):
+            return []
+        bindings.append({"slot": slot, "dependency": name, "section": "dependencies",
+                         "consumerVersion": before[slot]["version"], "range": spec,
+                         "from": str(old), "to": str(new)})
+    return bindings
+
+
+def _review_scope(before, after, review, delta, compare, patch_edges=()):
+    """Prove that exactly the listed bindings explain any Core hold."""
     rows = review["retainedBindings"]
     if (not rows or len(rows) != review["retainedBindingCount"]
             or delta["code"] not in {"HELD_LOCK_PROVIDER_CHANGED", "LOCK_IMPACT_CLOSURE_MATCH"}):
@@ -110,6 +147,26 @@ def _review_scope(before, after, review, delta, compare):
            or r["rangeStatus"] != "RANGE_COMPATIBLE_BUT_HELD" for r in rows):
         return None
     conflicts = delta.get("heldConflicts", [delta] if delta["code"] == "HELD_LOCK_PROVIDER_CHANGED" else [])
+    if patch_edges:
+        # Core caps its displayed conflicts at eight. Recheck all remaining edges,
+        # including those hidden by that cap, before the ordinary peer review.
+        def without_patch_edges(lock):
+            records = dict(lock["packages"])
+            for item in patch_edges:
+                slot, name = item["slot"], item["dependency"]
+                record = dict(records[slot])
+                for section in ("dependencies", "peerDependencies"):
+                    if name in record.get(section, {}):
+                        record[section] = {k: v for k, v in record[section].items() if k != name}
+                records[slot] = record
+            return {**lock, "packages": records}
+
+        left, right = without_patch_edges(before), without_patch_edges(after)
+        remaining = compare(left, right)
+        count = remaining.get("heldConflictCount", int(remaining["code"] == "HELD_LOCK_PROVIDER_CHANGED"))
+        if count + len(patch_edges) != delta.get("heldConflictCount", 1):
+            return None
+        return _review_scope(left, right, review, remaining, compare)
     if len(conflicts) != delta.get("heldConflictCount", len(conflicts)) or any(
         c.get("section") != "peerDependencies" or c["code"] != "HELD_LOCK_PROVIDER_CHANGED"
         or (c["path"], c["dependency"]) not in keys for c in conflicts
@@ -129,7 +186,7 @@ def _review_scope(before, after, review, delta, compare):
     remaining = compare(without_reviewed_peers(before), without_reviewed_peers(after))
     if remaining["code"] != "LOCK_IMPACT_CLOSURE_MATCH":
         return None
-    direct = {(c["path"], c["dependency"]) for c in conflicts}
+    direct = {(c["path"], c["dependency"]) for c in conflicts if c["section"] == "peerDependencies"}
     return {"coreBindingCount": len(direct), "additionalBindingCount": len(keys - direct),
             "remainingDelta": remaining["code"]}
 
@@ -203,7 +260,7 @@ def _check_required(rows, overrides):
                     raise GoalContractError("TRIAL_REQUIRED_PROVIDER_MISMATCH")
 
 
-def _compare(original, proposed, changes, overrides):
+def _compare(original, proposed, changes, overrides, *, review_patch=False):
     from resolution_inventory import npm_lock_resolved_instance
     from workspace_npm_lock_delta import check_workspace_lock_delta, INSTALL_SECTIONS
     from workspace_npm_preflight import check_workspace_lock
@@ -258,7 +315,15 @@ def _compare(original, proposed, changes, overrides):
     else:
         action = "REVIEW_HELD_BINDINGS" if review["retainedBindingCount"] else "VERIFY_NATIVE_TREE"
     if action == "REVIEW_HELD_BINDINGS":
-        scope = _review_scope(comparison, proposed, review, delta, compare)
+        patches = (_review_patch_edges(before, after, targets, delta)
+                   if review_patch and delta["code"] == "HELD_LOCK_PROVIDER_CHANGED"
+                   and all(k not in targets and isinstance(v, str) and not v.startswith("$")
+                           for k, v in overrides.items()) else [])
+        if any(edge["slot"].rsplit("node_modules/", 1)[-1] in overrides for edge in patches):
+            patches = []
+        scope = _review_scope(comparison, proposed, review, delta, compare, patches)
+        if scope and patches:
+            scope["ordinaryPatchBindings"] = patches
         if scope:
             review["scopeReview"] = scope
     return {"status": "NEXT_NATIVE_CHECKS" if action == "VERIFY_NATIVE_TREE" else "HOLD",
@@ -314,16 +379,26 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
             report.update(source="OFFLINE_NPM_AS_OF", before=before)
         request_raw = _read_bytes(request_path.absolute(), 1024 * 1024)
         request = json.loads(request_raw.decode("utf-8-sig"), object_pairs_hook=_pairs)
-        if not isinstance(request, dict) or request.get("editsStrategy") != "NATIVE_INTENT":
-            raise GoalContractError("TRIAL_NATIVE_INTENT_REQUIRED")
-        _validate_edits_request(request)
+        overrides = isinstance(request, dict) and request.get("goalKind") == "SCOPED_NPM_OVERRIDES"
+        if overrides:
+            if candidate is not None or before is not None:
+                raise GoalContractError("TRIAL_SCOPED_OVERRIDE_REQUIRES_LIVE_RESOLUTION")
+        else:
+            if not isinstance(request, dict) or request.get("editsStrategy") != "NATIVE_INTENT":
+                raise GoalContractError("TRIAL_NATIVE_INTENT_REQUIRED")
+            _validate_edits_request(request)
         report["requestDigest"] = canonical_digest(request)
 
         captured = {}
 
-        def evaluate(digest, inputs, declarations, changes, registry):
+        def evaluate(digest, inputs, declarations, changes, registry, *, rules=None):
             raw = inputs["package-lock.json"]
             report.update(inventoryDigest=digest, baselineLockSha256=hashlib.sha256(raw).hexdigest())
+            if rules or any(path != "package.json" and path.endswith("/package.json") for path in inputs):
+                from deploom_mcp.workspace_joint_trial import evaluate_workspace
+
+                return evaluate_workspace(project.resolve(), cache, candidate, before, inputs, changes, registry,
+                                          report, captured, request, rules=rules)
             held = {d["name"]: d["declaredSpec"] for d in declarations if "heldKind" in d}
             url = registry.rstrip("/") + "/"
             original = _lock(raw, registry=url, held=held)
@@ -340,9 +415,15 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
                     captured.update(inputs=inputs, manifest=manifest, proposed=proposed, registry=url,
                                     held=held, changes=changes)
             return {"candidateDigest": canonical_digest(proposed),
-                    **_compare(original, proposed, changes, manifest.get("overrides", {}))}
+                    **_compare(original, proposed, changes, manifest.get("overrides", {}),
+                               review_patch=getattr(verification, "review_patch_bindings", False))}
 
-        outcome = _plan_native_intent(project, request, trial=evaluate)
+        if overrides:
+            from deploom_mcp.workspace_joint_trial import scoped_override_trial
+
+            outcome = scoped_override_trial(project, request, evaluate)
+        else:
+            outcome = _plan_native_intent(project, request, trial=evaluate)
         if "error" in outcome:
             raise GoalContractError(outcome["error"]["code"])
         if (observe_npm_workspace(project, allow_root_only=True, native_intent=True)["inventoryDigest"]
@@ -353,7 +434,7 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
                 raise GoalContractError("TRIAL_INPUT_CHANGED")
         if (candidate is not None or before is not None) and outcome["status"] == "NEXT_NATIVE_CHECKS":
             outcome.update(status="REVIEW_ONLY", nextAction="REPRODUCE_OFFLINE")
-        if verification is not None:
+        if verification is not None and not overrides:
             if not captured or report["source"] != "OFFLINE_NPM":
                 raise GoalContractError("TRIAL_LIVE_RESOLUTION_REQUIRED")
             from deploom_mcp.trial_verification import verify_trial

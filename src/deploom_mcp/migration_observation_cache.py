@@ -37,10 +37,10 @@ def complete(parsed):
     return parsed.get("observationLimits") == _LIMITS and all(parsed.get(name) == 0 for name in _COUNTS)
 
 
-def combine(files, hits, parsed):
+def combine(files, hits, parsed, *, prioritized=False):
     if not hits:
         return parsed
-    if parsed.get("observationLimits") != _LIMITS:
+    if parsed.get("observationLimits") != _LIMITS or (prioritized and parsed["omittedObservations"]):
         return None
     by_path = defaultdict(list)
     for observation in parsed["observations"]:
@@ -54,6 +54,9 @@ def combine(files, hits, parsed):
         for row in rows:
             package = row["package"]
             if counts[package] == _LIMITS["perPackage"] or len(ordered) == _LIMITS["total"]:
+                if prioritized:
+                    # Only the full parse can choose which earlier rows yield to profile matches.
+                    return None
                 omitted += 1
             else:
                 counts[package] += 1

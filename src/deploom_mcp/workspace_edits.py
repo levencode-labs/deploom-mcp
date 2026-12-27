@@ -391,6 +391,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
     add_native_manager_parser(commands)
+    search = commands.add_parser("replan", help="compare bounded exact alternatives with offline npm")
+    search.add_argument("project", type=Path)
+    search.add_argument("request", type=Path)
+    search.add_argument("--cache", required=True, type=Path)
+    search.add_argument("--option", action="append", default=[], metavar="PACKAGE=VERSION",
+                        help="additional version of a target or optional upgrade of another root declaration")
+    search.add_argument("--review-patch-bindings", action="store_true")
+    search.add_argument("--exclude", action="append", default=[], metavar="REQUEST_SHA256")
+    search.add_argument("--budget", type=int, default=4, choices=range(1, 9))
+    help_plan = commands.add_parser("migration-help", help="inspect local source and optional diagnostic evidence")
+    help_plan.add_argument("project", type=Path)
+    help_plan.add_argument("transitions", type=Path, help="JSON list of exact package/from_version/to_version pairs")
+    help_plan.add_argument("--diagnostics", help="project-relative UTF-8 file")
+    help_plan.add_argument("--phase", choices=("install", "lint", "build", "typecheck", "test"))
     from deploom_mcp import trial_advisory
 
     comparison = commands.add_parser("compare-advisory", help="check one OSV advisory across installed npm trees")
@@ -415,6 +429,8 @@ def main() -> int:
     verify.add_argument("--advisory", help="require removal of this exact npm OSV identifier")
     verify.add_argument("--package", help="actual package name for the advisory")
     verify.add_argument("--osv-dir", type=Path, help="trusted local DepLoom OSV cache")
+    verify.add_argument("--review-patch-bindings", action="store_true",
+                        help="review unchanged consumers of compatible direct patch upgrades alongside held peers")
     verify.add_argument("--approved-review", help="SHA-256 of the entire reviewed proposal")
     verify.add_argument("--review-lock-drift", action="store_true",
                         help="repeat offline controls and separately review bounded metadata changes")
@@ -449,6 +465,32 @@ def main() -> int:
     if args.operation == "experience":
         return experience_command(args)
     project = Path(os.path.abspath(args.project))
+    if args.operation == "replan":
+        from deploom_mcp.workspace_replan import replan
+
+        result = replan(project, args.request, args.cache, args.option, args.exclude, args.budget,
+                        review_patch_bindings=args.review_patch_bindings)
+        print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+        return 0 if result["status"] == "REVIEW_REQUIRED" else 1
+    if args.operation == "migration-help":
+        from deploom_mcp.failure_diagnosis import diagnose_local_upgrade_failures
+        from deploom_mcp.workspace_inventory import _pairs, _read_bytes
+        from deploom_mcp.workspace_migration_card import describe_requested_migrations
+
+        if (args.diagnostics is None) != (args.phase is None):
+            parser.error("--diagnostics and --phase must be supplied together")
+        try:
+            raw = _read_bytes(args.transitions.absolute(), 64 * 1024)
+            transitions = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_pairs)
+            result = describe_requested_migrations(project, transitions)
+            if args.diagnostics is not None and result["ok"]:
+                result["diagnosis"] = diagnose_local_upgrade_failures(
+                    project, args.phase, args.diagnostics, transitions=transitions)
+                result["ok"] = result["diagnosis"]["ok"]
+        except (OSError, ValueError, RecursionError, GoalContractError):
+            result = {"ok": False, "error": {"code": "MIGRATION_INPUT_UNAVAILABLE"}}
+        print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+        return 0 if result["ok"] else 1
     if args.operation == "review-lint-config":
         return preview_command(project, args)
     if args.operation == "verify-trial":
