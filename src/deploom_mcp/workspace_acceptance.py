@@ -98,6 +98,13 @@ async def audit_workspace_candidate(
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
+    from deploom_mcp.workspace_check_coverage import add_coverage_parser
+
+    add_coverage_parser(modes)
+    drift = modes.add_parser("diagnose-lock-drift", help="Replay two root npm manifests offline for comparison only")
+    drift.add_argument("project", type=Path, help="Candidate with its resolved lock")
+    drift.add_argument("--baseline-project", required=True, type=Path)
+    drift.add_argument("--cache", required=True, type=Path, help="Separate trusted offline npm cache")
     seal = modes.add_parser("source-key", help="Read the current workspace source fingerprint")
     seal.add_argument("project", type=Path)
     verify = modes.add_parser("verify", help="Run explicitly approved commands in a local workspace")
@@ -176,6 +183,26 @@ def main(argv=None):
 
     sys.path.insert(0, str(resolve_core_dir()))
     from source_snapshot import source_snapshot_fingerprint
+
+    if args.mode == "diagnose-lock-drift":
+        try:
+            from deploom_mcp.workspace_lock_drift import diagnose_lock_drift
+
+            result = diagnose_lock_drift(args.baseline_project, args.project, args.cache)
+        finally:
+            sys.path.pop(0)
+        print(json.dumps(result))
+        return 0 if result["status"] == "LOCK_DRIFT_OBSERVED" else 1
+
+    if args.mode == "check-coverage":
+        from deploom_mcp.workspace_check_coverage import compare_coverage
+
+        try:
+            result = compare_coverage(args, source_snapshot_fingerprint)
+        finally:
+            sys.path.pop(0)
+        print(json.dumps(result))
+        return 0 if result["status"] == "COVERAGE_PRESERVED" else 1
 
     project = args.project.absolute()
     if project != project.resolve(strict=True) or not project.is_dir():

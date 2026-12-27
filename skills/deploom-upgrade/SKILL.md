@@ -5,7 +5,7 @@ description: Plan and execute JavaScript and TypeScript dependency upgrades with
 
 # deploom-upgrade
 
-**Contract version: 2.0.40.** Canonical file hashes are in `contract.json`.
+**Contract version: 2.0.41.** Canonical file hashes are in `contract.json`.
 
 Use `get_upgrade_plan` for health/policy planning evidence. For an explicitly
 agreed functional-maintenance or finite coupled goal, use `get_goal_plan` and
@@ -52,6 +52,18 @@ A verified platform omission is not an installed package.
   Report a compatible held range as a scope restriction. Ask for explicit
   approval to change scope and replan. For incompatible ranges, evaluate
   companion upgrades. Preserve unknown compatibility as unknown.
+  For a React / react-dom root group, retry a single exact native
+  request with measured environment.node and peerReview={"blockedVersions":{}}
+  (include known exact exclusions by package). Omit migrationCard. Read the
+  peerReview field even on an error. UNKNOWN means stop and collect missing
+  facts. DEFER_GOAL leaves the goal open. For REQUEST_SCOPE_APPROVAL, ask
+  for every additionalSelector or entry in additionalSelectors. Distinguish
+  consumers that reject the target from compatible consumers held by scope.
+  Explain repinned ranges even if their installed version stays unchanged.
+  Replan all approved direct versions without peerReview, passing the returned
+  inventoryDigest as reviewInventoryDigest. Never add transitives to scope.
+  Recheck exclusions, every targetIntegrity, transitiveVersions, fixedProviders,
+  native resolution, installation and project checks separately.
   For a single-package project with a prepared npm lockfile v3, use owner "." in
   each selector with this native-intent route.
   Report the listed consumers and versions before staging any patch. Use ordinary
@@ -117,6 +129,20 @@ user requirements, planner recommendations, and evidence/search limitations.
 Advisory mode changes recommendations, never proven peers/engines or user pins.
 
 ## Keep the routine path short
+
+For unexpected npm lock changes in a single-root public project, use the
+host's workspace_acceptance diagnose-lock-drift on separate original and
+candidate copies with an isolated trusted cache. It replays npm offline.
+Report changes reproduced with the original manifest separately. Keep every
+original lock refusal in force. Never substitute the control as a new baseline.
+
+For ESLint, Stylelint or Vitest migrations compare trusted before/after JSON
+from the same approved check on unchanged subjects with workspace_acceptance
+check-coverage --format eslint, stylelint or vitest. Bind both source keys and
+report hashes. Require exact approved omissions and explicit lint controls for
+rules that must keep firing. Compare executed test names, including filtered
+or skipped cases. Stop on lost or unproven coverage. COVERAGE_PRESERVED still
+requires the actual checks to pass.
 
 Scale the process to the requested outcome, not the number of available tools.
 For an authorized targeted upgrade with an established project route, use one

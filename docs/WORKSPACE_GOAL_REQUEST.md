@@ -18,6 +18,66 @@ The existing explicit v2 request remains unchanged.
 }
 ```
 
+### Read-only React peer review
+
+For an exact root pin on a reviewed public npm React group, call get_upgrade_plan
+with the following workspace_request and a separately supplied project_path.
+
+```json
+{
+  "schemaVersion": 3, "goalKind": "TARGETED_UPGRADE",
+  "responseMode": "EDITS", "editsStrategy": "NATIVE_INTENT",
+  "registry": "https://registry.npmjs.org", "environment": {"node": "24.18.0"},
+  "scope": [{"selector": {"owner": ".", "section": "dependencies", "name": "react"},
+             "approvedLines": [19], "exactTarget": "19.0.0"}],
+  "peerReview": {"blockedVersions": {}}
+}
+```
+
+The blocked request still returns ok=false and the peerReview field.
+Review never writes a patch. Supply exact exclusions such as
+`{"blockedVersions":{"react-dom":["19.0.0"]}}` when applicable.
+The model compares aligned releases, fixes unapproved direct declarations,
+checks provider holds, Node engines, peer ranges and reviewed dependency edges.
+It replays expanding scope and deferring the goal. Exact exclusions apply to
+every option. No security lookup, install, browser or project checks run here.
+Missing facts, unreviewed consumers, multiple instances and UNKNOWN are stops.
+Empty options cover only these attempted changes.
+
+The optional root consumers are @testing-library/react 16.0.1 → 16.3.2 and
+react-router-dom 6.26.2 → 6.30.3 with react-router and @remix-run/router
+(1.19.2 → 1.23.2). These are reviewed archive facts, not a registry search.
+For React 19 the original Testing Library requires React 18. The router already
+accepts 19. Its provider is held until the owner authorizes that selector.
+When its range also admits the next patch number or the reviewed newer release,
+the review checks a pin to the observed router version against the expanded
+model, including exclusions. The adjacent number only tests the range.
+This preserves the router version and changes the declaration. Explain that
+tradeoff before requesting approval. An already exact pin cannot be reauthorized
+by a no-op. No claim is made about unmodeled dependencies or runtime behavior.
+
+Read consumers[].currentAcceptsTarget as a React/DOM range check only.
+For groups, use additionalSelectors, versions and repinned. The singular
+additionalSelector is null for multiple additions. Never put transitiveVersions
+in direct scope. Check those lock entries and fixedProviders separately.
+
+Supported archive pairs are 18.2.0, 18.3.1, 19.0.0, 19.1.0, 19.2.0, 19.3.0
+and 19.3.1. Both baseline tarballs must match the pinned public SHA-512.
+Before adding a release, verify both public tarballs, identities, engine and
+peer fields and the absence of additional platform and peer conditions.
+Only reviewed exact versions are admitted. The range is taken from the
+consumer manifest and may accept a provider that remains held by scope.
+
+DEFER_GOAL preserves the original state and leaves the request unresolved.
+REQUEST_SCOPE_APPROVAL requires explicit permission for the additional
+selectors and versions. After approval, send a fresh request with all exact
+scope rows, no peerReview and reviewInventoryDigest equal to the earlier
+inventoryDigest. This guards against workspace drift only. Recheck current
+policy and exclusions independently. Match every targetIntegrity value against
+the resolved lock before accepting the installation and project checks.
+Never carry this advice across registry, environment or policy changes.
+Legacy requests without either field follow the original route.
+
 The registry must already be authorized by host configuration and agree with
 supported project configuration. A URL in a request grants no network authority.
 Environment values describe planning assumptions, not verified runtime facts.

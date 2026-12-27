@@ -23,7 +23,9 @@ The published wheel bundles the **exact pinned [Deploom Core](https://github.com
 
 When the scope is right, ask the agent to apply the agreed blueprint in your branch, verify the installation and peer dependencies, and run the project's usual checks. Review the manifest and lockfile diff, the installed version and the check results. Optionally ask for a vulnerability audit with unknown coverage called out.
 
-MCP 0.2.43 bundles Core 0.1.26 at revision `0a276fa5453b` and Skill 2.0.40. See [upgrade failure diagnosis](docs/FAILURE_DIAGNOSIS.md) for troubleshooting, [typed applicability](docs/typed-knowledge.md) for the optional v4 knowledge edition and [diagnostics](docs/diagnostics.md) for local checks. Download the [published wheel and release manifest](https://github.com/levencode-labs/deploom-mcp/releases/tag/v0.2.43).
+For a blocked React upgrade, [review the peer constraints](docs/WORKSPACE_GOAL_REQUEST.md#read-only-react-peer-review) before approving more packages. The local host can [replay npm lock changes](docs/LOCK_DRIFT.md) and [compare ESLint, Stylelint or Vitest coverage](docs/CHECK_COVERAGE.md). These diagnostics never grant permission to apply an update.
+
+MCP 0.2.44 bundles Core 0.1.27 at revision `acae4bf33827` and Skill 2.0.41. See [upgrade failure diagnosis](docs/FAILURE_DIAGNOSIS.md) for troubleshooting, [typed applicability](docs/typed-knowledge.md) for the optional v4 knowledge edition and [diagnostics](docs/diagnostics.md) for local checks. Download the [published wheel and release manifest](https://github.com/levencode-labs/deploom-mcp/releases/tag/v0.2.44).
 
 ## What you get
 
