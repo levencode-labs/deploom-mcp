@@ -161,7 +161,8 @@ class DirectedMigrationTests(unittest.TestCase):
             with scandir(folder) as entries:
                 yield map(reparse_metadata, entries)
 
-        with patch.object(discovery.os, 'scandir', side_effect=reparse_entries):
+        # Patching os.scandir globally breaks the POSIX descriptor capability check.
+        with patch.object(discovery, 'os', SimpleNamespace(name=os.name, scandir=reparse_entries)):
             result = self.inspect()
         self.assertEqual(result['status'], 'UNKNOWN')
         self.assertEqual(result['localCoverage']['unsafeEntries'], 2)
