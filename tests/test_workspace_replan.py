@@ -45,6 +45,25 @@ class SearchTests(unittest.TestCase):
         self.assertTrue(all(not t["originalGoal"] for t in trials))
         self.assertEqual(result["status"], "NO_REVIEWABLE_OPTION")
 
+    def test_internal_temp_uses_canonical_parent_without_relaxing_input_checks(self):
+        import os
+        import ctypes
+        parent = self.fx.request.parent / "temporary directory for review"
+        parent.mkdir()
+        alias = str(parent)
+        if os.name == "nt":
+            buffer = ctypes.create_unicode_buffer(32768)
+            size = ctypes.windll.kernel32.GetShortPathNameW(alias, buffer, len(buffer))
+            if 0 < size < len(buffer):
+                alias = buffer.value
+        with patch.object(search.tempfile, "tempdir", alias):
+            result = self.run_search(budget=1)
+        self.assertEqual(result["status"], "REVIEW_REQUIRED", result)
+        self.assertEqual(list(parent.iterdir()), [])
+        with patch.object(search.tempfile, "tempdir", str(self.fx.project)), patch.object(search, "trial_lock") as trial:
+            self.assertEqual(self.run_search()["reason"], "REPLAN_UNSAFE_TEMP")
+            trial.assert_not_called()
+
     def test_unchanged_peer_prioritizes_compatible_alternative(self):
         self.fx.base["packages"]["node_modules/other"]["peerDependencies"] = {"lint": ">=2.2"}
         self.harness.review()

@@ -150,7 +150,8 @@ def _candidate(request, assignment, original, sections):
 
 
 def _evaluate(project, cache, path, request, inventory, options):
-    path.write_text(json.dumps(request), encoding="utf-8")
+    with path.open("x", encoding="utf-8") as stream:
+        json.dump(request, stream)
     result = trial_lock(project, path, cache=cache, verification=options)
     trial = result.get("trial", result)
     _require(trial.get("inventoryDigest", inventory) == inventory and
@@ -188,7 +189,10 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *, revie
         options = SimpleNamespace(install=False, approved_review=None, tsconfig=None, lint=None,
                                   advisory=None, review_lock_drift=True, review_patch_bindings=review_patch_bindings)
         attempts, skipped, exhausted = [], [], True
-        with tempfile.TemporaryDirectory(prefix="deploom-search-") as tmp:
+        # Windows TEMP can use an 8.3 alias. Bound reads require the actual parent path.
+        parent = Path(tempfile.gettempdir()).resolve(strict=True)
+        _require(not parent.is_relative_to(project.resolve(strict=True)), "REPLAN_UNSAFE_TEMP")
+        with tempfile.TemporaryDirectory(prefix="deploom-search-", dir=parent) as tmp:
             for assignment, warnings in _assignments(domains, original, baseline, risks):
                 proposal = _candidate(request, assignment, original, sections)
                 digest = canonical_digest(proposal)
@@ -198,7 +202,7 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *, revie
                 if len(attempts) >= budget:
                     exhausted = False
                     break
-                trial = _evaluate(project, cache, Path(tmp) / "request.json", proposal, inventory, options)
+                trial = _evaluate(project, cache, Path(tmp) / f"request-{len(attempts)}.json", proposal, inventory, options)
                 added = [name for name, v in assignment.items() if v and name not in original]
                 revised = [name for name in original if original[name]["exactTarget"] != assignment[name]]
                 attempts.append({"request": proposal, "requestDigest": digest, "additionalTargets": added,
