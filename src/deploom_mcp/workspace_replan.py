@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -10,16 +11,17 @@ from types import SimpleNamespace
 
 from semantic_version import Version
 
+from deploom_mcp.dependency_audit import AuditError
 from deploom_mcp.distribution import resolve_core_dir
 from deploom_mcp.goal_contract import GoalContractError, canonical_digest
 from deploom_mcp.workspace_campaign import _require
 from deploom_mcp.workspace_goal_request import validate_goal_request
+from deploom_mcp.workspace_input_io import bound_directory
 from deploom_mcp.workspace_inventory import _read, observe_npm_workspace
-from deploom_mcp.workspace_native_intent import _PACKAGE_NAME
-from deploom_mcp.workspace_plan_snapshot import _requested_registry
+from deploom_mcp.workspace_native_intent import _PACKAGE_NAME, _PUBLIC_REGISTRY
+from deploom_mcp.workspace_plan_snapshot import _requested_registry, _workspace_registry
+from deploom_mcp.workspace_replan_discovery import RelatedDiscovery, _STABLE
 from deploom_mcp.workspace_trial import trial_lock
-
-_STABLE = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:[.](?:0|[1-9][0-9]{0,14})){2}")
 
 
 def _domains(request, choices, packages):
@@ -91,7 +93,7 @@ def _peer_risks(packages, domains):
     return risks
 
 
-def _assignments(domains, original, baseline, risks):
+def _assignments(domains, original, baseline, risks, candidate_risks=()):
     import z3
 
     solver = z3.Optimize()
@@ -114,6 +116,11 @@ def _assignments(domains, original, baseline, risks):
                         if not v or Version(v) == baseline[consumer]]
             match = z3.And(match, z3.Or(*retained))
         penalties.append(z3.If(match, 1, 0))
+    for consumer, i, peer, j, _ in candidate_risks:
+        match = variables[consumer] == i
+        if peer:
+            match = z3.And(match, variables[peer] == j)
+        penalties.append(z3.If(match, 1, 0))
     for terms in (penalties, different, extra, majors):
         if terms:
             solver.minimize(z3.Sum(*terms))
@@ -135,7 +142,9 @@ def _assignments(domains, original, baseline, risks):
         assignment = {k: domains[k][i] for k, i in indices.items()}
         warnings = [r for k, i, consumer, r in risks if indices[k] == i and
                     (not consumer or not assignment[consumer] or Version(assignment[consumer]) == baseline[consumer])]
-        yield assignment, warnings
+        target_warnings = [r for consumer, i, peer, j, r in candidate_risks
+                           if indices[consumer] == i and (not peer or indices[peer] == j)]
+        yield assignment, warnings, target_warnings
 
 
 def _candidate(request, assignment, original, sections):
@@ -154,13 +163,15 @@ def _evaluate(project, cache, path, request, inventory, options):
         json.dump(request, stream)
     result = trial_lock(project, path, cache=cache, verification=options)
     trial = result.get("trial", result)
+    digest = canonical_digest(request)
     _require(trial.get("inventoryDigest", inventory) == inventory and
-             trial.get("requestDigest", canonical_digest(request)) == canonical_digest(request)
+             trial.get("requestDigest", digest) == digest
              and result.get("reason") != "TRIAL_INPUT_CHANGED", "REPLAN_SNAPSHOT_CHANGED")
     checked = result["status"] == "AWAITING_APPROVAL"
     if checked:
         _require(trial.get("inventoryDigest") == inventory and trial.get("source") == "OFFLINE_NPM"
-                 and trial.get("candidateDigest") and result.get("reviewDigest"), "REPLAN_INCOMPLETE_TRIAL")
+                 and trial.get("requestDigest") == digest and trial.get("candidateDigest")
+                 and result.get("reviewDigest"), "REPLAN_INCOMPLETE_TRIAL")
     delta = trial.get("lockCheck", {})
     return {"status": "REVIEW_REQUIRED" if checked else "BLOCKED_OR_UNPROVEN",
             "reason": result.get("reason"), "nextAction": "VERIFY_SEPARATELY" if checked else trial.get("nextAction"),
@@ -170,7 +181,8 @@ def _evaluate(project, cache, path, request, inventory, options):
             "reviewDigest": result.get("reviewDigest")}
 
 
-def replan(project, request_path, cache, choices, exclude=(), budget=4, *, review_patch_bindings=False):
+def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
+           review_patch_bindings=False, discover_related=False, artifact_snapshot=None, artifact_sha256=None):
     result = {"schemaVersion": 1, "authority": "ALTERNATIVES_ONLY", "applyAuthorized": False,
               "executionReady": False, "fullAcceptance": False, "installation": "NOT_RUN",
               "security": "NOT_EVALUATED", "environment": "NOT_EVALUATED"}
@@ -182,18 +194,39 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *, revie
         raw, request = _read(request_path.absolute(), 1024 * 1024)
         def snapshot():
             return observe_npm_workspace(project, native_intent=True, allow_root_only=True,
-                                         plan_snapshot=lambda digest, _, rows, inputs: (digest, rows))
-        inventory, packages = snapshot()
+                                         plan_snapshot=lambda digest, _, rows, inputs: (digest, rows, inputs))
+        inventory, packages, inputs = snapshot()
         original, domains, sections, baseline = _domains(request, choices, packages)
+        discovery = None
+        candidate_risks = []
+        if discover_related:
+            requested = _requested_registry(request, online_metadata=True)
+            configured = os.environ.get("DEPLOOM_WORKSPACE_NPM_REGISTRY")
+            if configured is None and requested == _PUBLIC_REGISTRY:
+                configured = _PUBLIC_REGISTRY
+            _require(configured, "WORKSPACE_REQUEST_REGISTRY_NOT_AUTHORIZED")
+            registry = _workspace_registry(configured, inputs, requested, native_intent=True)
+            project_root = project.resolve(strict=True)
+            _require(cache.is_absolute() and not cache.drive.startswith("\\")
+                     and ".." not in cache.parts
+                     and not project_root.is_relative_to(cache) and not cache.is_relative_to(project_root),
+                     "TRIAL_SEPARATE_LOCAL_CACHE_REQUIRED")
+            with bound_directory(Path(cache.anchor), cache):
+                pass
+            discovery = RelatedDiscovery(cache, registry, packages)
+            found = discovery.discover(original, domains, len(choices))
+            original, domains, sections, baseline = _domains(request, (*choices, *found), packages)
+            candidate_risks = list(discovery.peer_risks(domains))
         risks = _peer_risks(packages, domains)
         options = SimpleNamespace(install=False, approved_review=None, tsconfig=None, lint=None,
-                                  advisory=None, review_lock_drift=True, review_patch_bindings=review_patch_bindings)
+                                  advisory=None, review_lock_drift=artifact_snapshot is None, review_patch_bindings=review_patch_bindings,
+                                  artifact_snapshot=artifact_snapshot, artifact_sha256=artifact_sha256)
         attempts, skipped, exhausted = [], [], True
         # Windows TEMP can use an 8.3 alias. Bound reads require the actual parent path.
         parent = Path(tempfile.gettempdir()).resolve(strict=True)
         _require(not parent.is_relative_to(project.resolve(strict=True)), "REPLAN_UNSAFE_TEMP")
         with tempfile.TemporaryDirectory(prefix="deploom-search-", dir=parent) as tmp:
-            for assignment, warnings in _assignments(domains, original, baseline, risks):
+            for assignment, warnings, target_warnings in _assignments(domains, original, baseline, risks, candidate_risks):
                 proposal = _candidate(request, assignment, original, sections)
                 digest = canonical_digest(proposal)
                 if digest in exclude:
@@ -210,6 +243,10 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *, revie
                                  "majorChanges": sum(bool(v) and Version(v).major != baseline[k]
                                                      for k, v in assignment.items()),
                                  "baselinePeerRisks": warnings[:16], "riskCount": len(warnings), **trial})
+                if discovery is not None:
+                    attempts[-1]["candidatePeerRisks"] = target_warnings[:16]
+        if discovery is not None:
+            discovery.check()
         _require(inventory == snapshot()[0] and raw == _read(request_path.absolute(), 1024 * 1024)[0],
                  "REPLAN_SNAPSHOT_CHANGED")
         candidates = [i for i in attempts if i["status"] == "REVIEW_REQUIRED"]
@@ -217,9 +254,13 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *, revie
                    a["majorChanges"], a["changedSlots"]), default=None)
         return {**result, "status": "REVIEW_REQUIRED" if best else "NO_REVIEWABLE_OPTION",
                 "inventoryDigest": inventory, "attempts": attempts, "excluded": skipped,
-                "reviewPatchBindings": review_patch_bindings, "domainExhausted": exhausted, "preferredRequestDigest": best["requestDigest"] if best else None}
+                "reviewPatchBindings": review_patch_bindings, "domainExhausted": exhausted,
+                "preferredRequestDigest": best["requestDigest"] if best else None,
+                **({"discovery": discovery.report()} if discovery is not None else {})}
     except GoalContractError as exc:
         return {**result, "status": "UNPROVEN", "reason": exc.code}
+    except AuditError:
+        return {**result, "status": "UNPROVEN", "reason": "WORKSPACE_REQUEST_REGISTRY_NOT_AUTHORIZED"}
     except (ValueError, KeyError, TypeError, OSError, AttributeError, ImportError, RecursionError, OverflowError):
         return {**result, "status": "UNPROVEN", "reason": "REPLAN_INPUT_OR_RUNTIME_UNAVAILABLE"}
     finally:

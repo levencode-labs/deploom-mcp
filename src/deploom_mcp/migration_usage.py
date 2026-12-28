@@ -1,7 +1,7 @@
 """Local syntax observations only. No source bodies leave the trusted host."""
 from __future__ import annotations
 import hashlib,json,os,re,shutil,stat,time,uuid
-from deploom_mcp import migration_observation_cache as syntax_cache
+from deploom_mcp import migration_discovery as discovery, migration_observation_cache as syntax_cache
 from contextlib import ExitStack
 from itertools import groupby
 from pathlib import Path
@@ -13,8 +13,7 @@ from deploom_mcp.migration_evidence import _app
 from deploom_mcp.goal_report import _plain_under
 from deploom_mcp.process_runner import run_process
 from deploom_mcp.process_errors import ProcessRunnerError
-SUFFIXES={'.js','.jsx','.mjs','.cjs','.ts','.tsx','.mts','.cts'}
-EXCLUDED={'node_modules','.git','.dependency-roadmap','.idea','.vs','.vscode','.fleet','.claude','.codex'}
+from deploom_mcp.migration_discovery import SUFFIXES, EXCLUDED
 _BUNDLED_PARSER=Path(__file__).with_name('resources')/'typescript'/'lib'/'typescript.js'
 _BUNDLED_PARSER_SHA256='569177652966bd528c319171c7dd22860dbf72bde116cbc4f644f1d02bb12e39'
 _PARSER_VERSION='6.0.3'
@@ -48,7 +47,10 @@ def _buffer_profile(files, project):
         return None
 
 
-def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None,buffer_check=False,priority=None,sample=False):
+def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None,buffer_check=False,priority=None,
+                  sample=False,continuation=None,scan_context=None):
+    if continuation is not None and not sample:
+        return _app(reason='USAGE_CONTINUATION_INVALID')
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE');project=Path(project);state=Path(state)
     try:
         project = _plain_under(project.absolute(), project.absolute())
@@ -75,7 +77,8 @@ def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=
     except (OSError,ValueError,AttributeError,RuntimeError):return _app(reason='HOST_PARSER_IDENTITY_UNAVAILABLE')
     try:
         with selected_root(project, _safe(project, directory=True)) as root_handle:
-            return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check, priority, sample)
+            return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys,
+                            root_handle, buffer_check, priority, sample, continuation, scan_context)
     except (OSError, GoalContractError):
         return _app(reason='USAGE_ROOT_UNAVAILABLE')
 
@@ -120,24 +123,13 @@ def _parse_files(payload, state, node, helper, parser, env, deadline, *, type_ch
             input_path.unlink(missing_ok=True)
 
 
-def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check, priority, sample):
-    result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE')
+def _collect_all(project, config_keys, root_handle, deadline):
     files=[];identities=[];total=0;coverage={'eligible':0,'scanned':0,'excludedDirectories':0,'unreadable':0,'unsupported':0,'limitReached':False}
-    # Reserve time for parsing and revalidating the bytes on an explicitly sampled local run.
-    sample_deadline = min(deadline, time.monotonic() + 8) if sample else deadline
-
-    def stop_sample():
-        if sample and (len(files) >= 96 or time.monotonic() >= sample_deadline):
-            coverage.update(limitReached=True, enumerationComplete=False)
-            return True
-        return False
 
     def traversal_error(_error):
         coverage['unreadable']+=1
     for directory,dirs,names in os.walk(project,followlinks=False,onerror=traversal_error):
-        if stop_sample():
-            break
-        if time.monotonic()>=deadline:return _app(reason='USAGE_DEADLINE')
+        if time.monotonic()>=deadline:raise GoalContractError('USAGE_DEADLINE')
         parent=Path(directory)
         kept=[]
         for name in sorted(dirs):
@@ -157,8 +149,6 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         with ExitStack() as handles:
             binding = None
             for name in sorted(names):
-                if stop_sample():
-                    break
                 path = parent / name
                 suffix = path.suffix.lower()
                 if suffix in {'.vue','.svelte','.astro'}:
@@ -173,7 +163,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                     coverage['limitReached'] = True
                     continue
                 if time.monotonic() >= deadline:
-                    return _app(reason='USAGE_DEADLINE')
+                    raise GoalContractError('USAGE_DEADLINE')
                 try:
                     if binding is None:
                         binding = handles.enter_context(bound_directory(project, parent, root_handle))
@@ -196,8 +186,12 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                 files.append({'path': relative, 'text': source, 'configKeys': keys})
                 identities.append((relative, digest(raw)))
                 coverage['scanned'] += 1
-        if coverage.get('enumerationComplete') is False:
-            break
+    return files, identities, coverage
+
+
+def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle,
+             buffer_check, priority, sample, continuation, scan_context):
+    result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE')
     helper=Path(__file__).with_name('migration_usage.cjs');helper_digest=digest(helper.read_bytes())
     node=shutil.which('node')
     if not node:return _app(reason='USAGE_NODE_UNAVAILABLE')
@@ -208,19 +202,31 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
     except (OSError,RuntimeError):
         return _app(reason='USAGE_NODE_UNAVAILABLE')
     try:
+        env = {k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}}
+        node_digest = _node_digest(node)
+        root_identity = os.fstat(root_handle)
+        toolchain = [str(parser), expected, _PARSER_VERSION, str(helper), helper_digest, str(node), node_digest]
+        root_id = [str(project), root_identity.st_dev, root_identity.st_ino]
+        context = digest(encoded([root_id, packages, priority, sample, toolchain, digest(encoded(env))]))
+        next_receipt = None
+        if sample:
+            selectors = [(pattern.pattern, pattern.flags, package, keys) for pattern, package, keys in config_keys or ()]
+            page_context = digest(encoded([root_id, toolchain, scan_context, packages, priority, selectors,
+                                           digest(Path(discovery.__file__).read_bytes())]))
+            files, identities, coverage, next_receipt = discovery.collect(
+                project, state, root_handle, packages, priority or {}, config_keys or (), deadline, page_context, continuation
+            )
+        else:
+            files, identities, coverage = _collect_all(project, config_keys, root_handle, deadline)
         profile = _buffer_profile(files, project) if buffer_check else None
         payload = {'packages': packages, 'files': files, 'priority': priority or {}}
+        if sample:
+            payload['directed'] = True
         if profile:
             payload['bufferProbe'] = profile
         full_payload = encoded(payload)
         if len(full_payload) > 2 * 1024 * 1024:
             return _app(reason='USAGE_PARSER_INCOMPLETE')
-        env = {k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}}
-        node_digest = _node_digest(node)
-        root_identity = project.stat()
-        context = digest(encoded([str(project), root_identity.st_dev, root_identity.st_ino, packages, priority,
-                                  str(parser), expected, _PARSER_VERSION, str(helper), helper_digest,
-                                  str(node), node_digest, digest(encoded(env))]))
         keys, hits, missing = syntax_cache.select(files, identities, context)
         if profile:
             # The type probe depends on the full profile, never reuse file-local hits.
@@ -230,8 +236,8 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         def parse(batch):
             nonlocal parser_started
             parser_started = True
-            payload = full_payload if len(batch) == len(files) else encoded({'packages': packages, 'files': batch, 'priority': priority or {}})
-            return _parse_files(payload, state, node, helper, parser, env, deadline, type_check=bool(profile))
+            batch_payload = full_payload if len(batch) == len(files) else encoded(dict(payload, files=batch))
+            return _parse_files(batch_payload, state, node, helper, parser, env, deadline, type_check=bool(profile))
 
         parsed = None
         if missing or not hits:
@@ -277,10 +283,21 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             for row in result['bufferProbe'].get('locations', []):
                 row['beforeSha256'] = hashes[row['path']]
         coverage.update({name: parsed[name] for name in _PARSER_COUNTS})
+        if next_receipt is not None:
+            try:
+                coverage['continuation'] = discovery.save_receipt(state, next_receipt)
+            except (OSError, GoalContractError):
+                coverage['continuationUnavailableReason'] = 'USAGE_CONTINUATION_UNAVAILABLE'
+        elif sample and (coverage['discoveryHasMore'] or coverage['deferredCandidates']):
+            coverage['continuationUnavailableReason'] = 'DISCOVERY_OR_PARSE_BUDGET_PREVENTED_PROGRESS'
         # Alias configuration affects package attribution, not proof that the
         # literal config key itself exists. Consumers apply that scope guard.
         incomplete=any(coverage[x] for x in ['unreadable','unsupported','limitReached',
                                            *[name for name in _PARSER_COUNTS if name != 'unresolvedAliases']])
+        if sample:
+            # The cheap discovery pass does not classify dynamic loads in files it leaves out.
+            incomplete |= bool(coverage['prefilteredFiles'] or not coverage['enumerationComplete']
+                               or coverage['candidateOffset'])
         result.update(status='UNKNOWN' if incomplete else ('OBSERVED_SYNTAX_ONLY' if parsed['observations'] else 'NOT_OBSERVED_SCOPED'),
             reason='PARTIAL_OR_DYNAMIC_SCOPE' if incomplete else 'DECLARED_JS_TS_SYNTAX_SCOPE_ONLY',sourceIdentity=source_identity,
             localCoverage=coverage,observations=parsed['observations'],fileManifestDigest=digest(encoded(identities)),
@@ -294,6 +311,9 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
     except ProcessRunnerError as error:
         return {**_app(reason=error.code), 'error': error.details()}
     except GoalContractError as error:
-        reason = error.code if error.code in {'USAGE_DEADLINE', 'USAGE_PARSER_INCOMPLETE', 'USAGE_PARSER_PROTOCOL_INVALID'} else 'USAGE_INPUT_OR_OUTPUT_UNAVAILABLE'
+        if error.code == 'USAGE_SOURCE_CHANGED':
+            return _app(status='STALE',reason=error.code)
+        reason = error.code if error.code in {'USAGE_DEADLINE', 'USAGE_PARSER_INCOMPLETE', 'USAGE_PARSER_PROTOCOL_INVALID',
+                                              'USAGE_CONTINUATION_INVALID', 'USAGE_CONTINUATION_STALE'} else 'USAGE_INPUT_OR_OUTPUT_UNAVAILABLE'
         return _app(reason=reason)
     except (OSError,ValueError,KeyError,TypeError):return _app(reason='USAGE_INPUT_OR_OUTPUT_UNAVAILABLE')

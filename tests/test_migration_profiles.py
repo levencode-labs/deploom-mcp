@@ -98,7 +98,7 @@ class MigrationProfileTests(unittest.TestCase):
         self.assertNotIn("migrationPlan", react)
 
     @unittest.skipUnless(os.environ.get("DEPLOOM_MCP_TYPESCRIPT_PATH"), "requires the pinned host parser")
-    def test_requested_sample_stops_before_full_enumeration_with_honest_coverage(self):
+    def test_requested_discovery_prefilters_unrelated_files_with_honest_coverage(self):
         self.write("packages/app/a.ts", "import {render} from 'react-dom'; render(app, mount);")
         for index in range(110):
             self.write(f"packages/app/z{index:03}.ts", "export const apple = 1;")
@@ -106,8 +106,10 @@ class MigrationProfileTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         coverage = result["projectImpact"]["coverage"]
         self.assertEqual(coverage["status"], "UNKNOWN")
-        self.assertIs(coverage["files"]["enumerationComplete"], False)
-        self.assertLessEqual(coverage["files"]["scanned"], 96)
+        self.assertIs(coverage["files"]["enumerationComplete"], True)
+        self.assertEqual(coverage["files"]["eligible"], 111)
+        self.assertEqual(coverage["files"]["prefilteredFiles"], 110)
+        self.assertEqual(coverage["files"]["scanned"], 1)
         plan = result["projectImpact"]["transitions"][0]["migrationPlan"]
         self.assertEqual(plan["scope"], "PARTIAL_OR_UNAVAILABLE")
         self.assertEqual([repair["id"] for repair in plan["repairs"]], ["react-dom-render"])

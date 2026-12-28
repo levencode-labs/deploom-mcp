@@ -98,6 +98,21 @@ support from this comparison. For a root dev target that also supplies a
 peer, review the unchanged peer range and both provider versions explicitly.
 A trial approval covers the disposable checks only.
 
+For incomplete npm locks, inspect artifact-gaps first. Get an independently
+pinned snapshot from the operator outside the project. Never trust a digest
+from a checkout or infer missing integrity from a cached file alone. Keep
+the original lock untouched. For verify-trial review every changed override,
+consumer, coalesced copy and held provider before agreeing to a new digest.
+Preserve the Core hold in the report. Never infer permission to apply.
+
+When replan supports --discover-related, distinguish newly suggested roots
+and changed lines from the original goal. Report failures of the original
+even if an alternative installs. For migration-help check deferred candidates,
+unreadable paths and scan limits. Continue with the same transitions and
+local state. A partial scan cannot prove absence. Use verify-less-edits only
+for selected declarations with a trusted host toolchain. Treat UNPROVEN as
+a request for manual inspection. Check application rendering separately.
+
 When the installed CLI supports it, use deploom-workspace replan with
 explicit exact options and a dedicated local npm cache. Show the original,
 revised targets, additional owners or packages and unresolved peers. Exclude
