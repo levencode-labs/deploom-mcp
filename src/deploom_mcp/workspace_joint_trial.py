@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -33,6 +34,7 @@ new Arborist({path: process.cwd(), offline: true, ignoreScripts: true, legacyPee
     .loadVirtual().then(root => {
       let peers = 0, optionalPeers = 0, missingOptionalPeers = 0, peerIssues = 0, dependencyIssues = 0;
       const peerDetails = [], dependencyDetails = [];
+      let unknownPeers = 0;
       for (const [slot, record] of Object.entries(packages)) {
         const node = root.inventory.get(slot);
         if (!node || Boolean(record.link) !== node.isLink) throw new Error('Unmatched lock record');
@@ -52,6 +54,10 @@ new Arborist({path: process.cwd(), offline: true, ignoreScripts: true, legacyPee
           let error = provider && !locked ? 'UNOBSERVED_PROVIDER' : edge.error;
           if (edge.peer) {
             peers++;
+            if (provider && (typeof version !== 'string' || !version)) {
+              error = 'LOCK_PEER_PROVIDER_VERSION_UNOBSERVED';
+              unknownPeers++;
+            }
             if (edge.optional) {
               optionalPeers++;
               if (!provider) missingOptionalPeers++;
@@ -68,7 +74,7 @@ new Arborist({path: process.cwd(), offline: true, ignoreScripts: true, legacyPee
         }
       }
       console.log(JSON.stringify({peers, optionalPeers, missingOptionalPeers, peerIssues, dependencyIssues,
-                                  issues: peerDetails.concat(dependencyDetails).slice(0, 32)}));
+                                  ...(unknownPeers ? {unknownPeers} : {}), issues: peerDetails.concat(dependencyDetails).slice(0, 32)}));
     }).catch(error => { console.error(error.message); process.exitCode = 1; });
 '''
 
@@ -385,6 +391,8 @@ def evaluate_workspace(project, cache, candidate_path, before, inputs, changes, 
     peers = {"status": "RESOLUTION_FAILED" if issue_count else "RESOLUTION_PASSED",
              "code": "LOCK_PEER_MISMATCH" if issue_count else "LOCK_ASSIGNMENT_AND_PEERS_MATCH",
              "checkedCount": observed["peers"], "issueCount": issue_count}
+    if issue_count and observed.get("unknownPeers") == issue_count:
+        peers.update(status="UNKNOWN", code="LOCK_PEER_PROVIDER_VERSION_UNOBSERVED")
     outcome = {"candidateDigest": canonical_digest(proposed), "peerCheck": peers,
                "peerChanges": {"candidateIssueCount": issue_count, "retainedBindingCount": 0, "retainedBindings": []}}
     if rules:
@@ -406,7 +414,7 @@ def evaluate_workspace(project, cache, candidate_path, before, inputs, changes, 
 
 def scoped_override_trial(project, request, evaluate):
     from deploom_mcp.dependency_audit import AuditError
-    from deploom_mcp.workspace_plan_snapshot import _requested_registry
+    from deploom_mcp.workspace_plan_snapshot import _requested_registry, _workspace_registry
 
     _require(type(request.get("schemaVersion")) is int and request["schemaVersion"] == 1
              and request.keys() <= {"schemaVersion", "goalKind", "registry", "environment", "overrides"},
@@ -416,6 +424,8 @@ def scoped_override_trial(project, request, evaluate):
              and all(isinstance(v, str) for v in environment.values()), "TRIAL_SCOPED_OVERRIDE_REQUEST_INVALID")
     try:
         registry = _requested_registry(request, online_metadata=True)
+        # _config checks the project separately, including the diagnostic-only legacy profile.
+        _workspace_registry(os.environ.get("DEPLOOM_WORKSPACE_NPM_REGISTRY", registry), {}, registry)
     except AuditError:
         raise GoalContractError("TRIAL_WORKSPACE_REGISTRY_MISMATCH") from None
     _require(registry == "https://registry.npmjs.org", "TRIAL_WORKSPACE_REGISTRY_MISMATCH")

@@ -112,6 +112,19 @@ class MigrationProfileTests(unittest.TestCase):
         self.assertEqual(plan["scope"], "PARTIAL_OR_UNAVAILABLE")
         self.assertEqual([repair["id"] for repair in plan["repairs"]], ["react-dom-render"])
 
+    @unittest.skipUnless(os.environ.get("DEPLOOM_MCP_TYPESCRIPT_PATH"), "requires the pinned host parser")
+    def test_undiscovered_workspace_is_not_a_root_repair(self):
+        self.write("package.json", '{"workspaces":["packages/**"],"dependencies":{"react-dom":"^18"}}')
+        self.write("packages/other/entry.js", "import {render} from 'react-dom'; render(app, mount);")
+        result = describe_requested_migrations(self.project, [query("react-dom", "18.2.0", "19.0.0")])
+        impact = result["projectImpact"]
+        self.assertEqual(impact["coverage"]["reason"], "WORKSPACE_OWNERSHIP_UNPROVEN")
+        self.assertIn("packages/other/entry.js", impact["unassignedFiles"])
+        row, = impact["transitions"]
+        self.assertEqual(row["affectedWorkspaces"], [])
+        self.assertEqual(row["migrationPlan"]["repairs"], [])
+        self.assertEqual(row["availableCodemods"], [])
+
     def test_requested_input_validation_rejects_versions_and_unsafe_owners(self):
         for row in (query("react", "^18", "19.0.0"), query("react", "18.2.0", "18.2.0"),
                     query("react", "18.2.0", "19.0.0", owner="../outside")):

@@ -241,7 +241,7 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
 
 
 def build_project_impact(project: Path, targets: list[dict], owners: list[str], inventory_digest: str | None,
-                         *, registry=None, evidence_mode="CACHE_ONLY") -> dict:
+                         *, registry=None, evidence_mode="CACHE_ONLY", owners_complete=True) -> dict:
     # Bound response and parsing work independently of the size of the solver assignment.
     transitions = defaultdict(set)
     integrities = defaultdict(set)
@@ -290,7 +290,11 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
                              config_keys=[(pattern, package, keys) for package, (pattern, keys) in _CONFIGS.items()
                                           if package in packages and (package != "react" or any(
                                               key[0] == package and profile for key, profile in profiles.items()))])
-    findings = coverage["observations"]
+    if not owners_complete:
+        # Without all member boundaries a lexical prefix can assign another member's code to the root.
+        coverage = {**coverage, "status": "UNKNOWN", "reason": "WORKSPACE_OWNERSHIP_UNPROVEN"}
+        result["unassignedFiles"] = sorted({row["path"] for row in coverage["observations"]})[:48]
+    findings = coverage["observations"] if owners_complete else []
     if coverage["localCoverage"] is None and coverage["reason"] == "LOCAL_INSPECTION_UNAVAILABLE":
         findings = _config_files(project, sorted({(package, owner) for (package, _, _), group in selected for owner in group}), deadline)
     result["coverage"] = {"status": coverage["status"], "reason": coverage["reason"],

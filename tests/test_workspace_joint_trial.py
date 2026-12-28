@@ -1,7 +1,9 @@
 """Workspace scope and trust controls through the existing trial entry point."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -83,6 +85,52 @@ class JointTrialTests(unittest.TestCase):
             result = self.trial(live=True)
         self.assertEqual(result["reason"], "NATIVE_INTENT_BASELINE_ARTIFACT_UNPROVEN", result)
         resolve.assert_not_called()
+
+    def test_wildcard_peer_requires_version_even_for_a_workspace_link(self):
+        from deploom_mcp.workspace_joint_trial import _OBSERVE_EDGES
+        from workspace_npm_preflight import _workspace_npm_command
+
+        try:
+            node, npm = _workspace_npm_command()
+        except OSError:
+            self.skipTest("npm distribution unavailable")
+        alpha = self.base["packages"][self.alpha]
+        del alpha["dependencies"]["beta"]
+        alpha["peerDependencies"] = {"beta": "*"}
+        for version in ("1.0.0", None):
+            if version is None:
+                del self.base["packages"][self.beta]["version"]
+            self.trial()
+            raw = subprocess.check_output([node, "-e", _OBSERVE_EDGES, npm], cwd=self.project, timeout=30)
+            result = json.loads(raw)
+            self.assertEqual(result["peers"], 1)
+            self.assertEqual(result["peerIssues"], int(version is None), result)
+            if version is None:
+                self.assertEqual(result["issues"][0]["error"], "LOCK_PEER_PROVIDER_VERSION_UNOBSERVED")
+                self.assertEqual(result["unknownPeers"], 1)
+
+    def test_scoped_replay_respects_host_registry_before_resolution(self):
+        self.request = {"schemaVersion": 1, "goalKind": "SCOPED_NPM_OVERRIDES", "registry": REGISTRY,
+                        "overrides": {"tool": {"lib": "1.0.1"}}}
+        for configured in ("https://mirror.example.invalid", ""):
+            with self.subTest(configured=configured), patch.dict(
+                os.environ, {"DEPLOOM_WORKSPACE_NPM_REGISTRY": configured}
+            ), patch("deploom_mcp.workspace_joint_trial.evaluate_workspace") as evaluate:
+                result = self.trial(live=True)
+                self.assertEqual(result["status"], "UNPROVEN")
+                self.assertIn(result["reason"], {"WORKSPACE_REQUEST_REGISTRY_MISMATCH",
+                                                "WORKSPACE_REQUEST_REGISTRY_NOT_AUTHORIZED",
+                                                "TRIAL_WORKSPACE_REGISTRY_MISMATCH"})
+                evaluate.assert_not_called()
+
+    def test_unknown_peer_does_not_authorize_installation(self):
+        options = SimpleNamespace(install=False, approved_review=None, tsconfig=None, lint=None)
+        observed = {"unknownPeers": 1, "peerIssues": 1, "peers": 2, "dependencyIssues": 0}
+        with patch("deploom_mcp.workspace_joint_trial._stages", return_value=(self.next, observed)):
+            result = self.trial(live=True, verification=options)
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["trial"]["peerCheck"]["status"], "UNKNOWN")
+        self.assertNotIn("reviewDigest", result)
 
     def test_failed_effective_peer_blocks_clean_install(self):
         options = SimpleNamespace(install=True, approved_review="a" * 64, tsconfig=None, lint=None)
