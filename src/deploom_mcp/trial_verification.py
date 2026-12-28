@@ -141,7 +141,7 @@ def _installed_slots(folder, actual, members=()):
     _require(found == actual.keys(), "TRIAL_REQUIRED_SLOT_ABSENT")
 
 
-def _physical(folder, lock, changes, bindings, node_host, *, members=()):
+def _physical(folder, lock, changes, bindings, node_host, *, members=(), target_slots=None):
     """Compare npm's hidden lock with the reviewed graph and open actual installed manifests."""
     expected = lock["packages"]
     _safe(folder / "node_modules", directory=True)
@@ -149,7 +149,8 @@ def _physical(folder, lock, changes, bindings, node_host, *, members=()):
     _require(isinstance(actual, dict) and "" not in actual and not actual.keys() - expected.keys(),
              "TRIAL_UNEXPECTED_INSTALLED_SLOT")
     absent = sorted(expected.keys() - actual.keys() - {""})
-    pinned = {"node_modules/" + change["name"] for change in changes}
+    pinned = ({"node_modules/" + change["name"] for change in changes}
+              if target_slots is None else set(target_slots))
     pinned.update(members)
     pinned.update("node_modules/" + members[slot] for slot in members)
     pinned.update(binding["slot"] for binding in bindings if binding["slot"] != "")
@@ -182,7 +183,7 @@ def _coverage(baseline, candidate):
             "missingFiles": missing[:16]}
 
 
-def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, cache, held, budget, result):
+def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, cache, held, budget, result, *, workspace=None):
     """Use a fresh source copy and separate npm configs for each side of a lint comparison."""
     state = root / ("state-" + phase)
     state.mkdir()
@@ -191,10 +192,13 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
     for name, raw in inputs.items():
         _require(_read_bytes(folder / name, _LIMIT) == raw, "TRIAL_SOURCE_PREIMAGE_CHANGED")
     _require(not (folder / "node_modules").exists() and not (folder / "node_modules").is_symlink()
-             and not (folder / ".npmrc").exists(), "TRIAL_CLEAN_COPY_REQUIRED")
+             and ((folder / ".npmrc").exists() == (".npmrc" in inputs)), "TRIAL_CLEAN_COPY_REQUIRED")
     if phase == "candidate":
-        for name, data in (("package.json", manifest), ("package-lock.json", lock)):
-            (folder / name).write_bytes(json.dumps(data, ensure_ascii=True).encode())
+        manifests = workspace["manifests"] if workspace else {"package.json": manifest}
+        for name, data in {**manifests, "package-lock.json": lock}.items():
+            edited = json.dumps(data, ensure_ascii=True).encode()
+            if not workspace or canonical_digest(data) != canonical_digest(_json(inputs[name])):
+                (folder / name).write_bytes(edited)
     if "configRepair" in review:
         from deploom_mcp.lint_config import stage_config
 
@@ -203,6 +207,10 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
         result[phase + "ConfigSha256"] = repair["afterSha256" if phase == "candidate" else "beforeSha256"]
     sealed = _snapshot(folder, budget)
     env, flags = _npm_profile(state, cache, registry, held)
+    if workspace:
+        from deploom_mcp.workspace_joint_trial import workspace_flags
+
+        flags = workspace_flags(flags)
     node, npm = _external_tools(project)
     observations = result["operations"]
     preload = root / "offline.cjs"
@@ -225,7 +233,10 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
             result["installation"] = "OFFLINE_CI_PASSED"
 
     def inspect_tree():
-        return _physical(folder, lock, review["changes"], review["bindings"], review["nodeHost"])
+        tree_scope = {"members": workspace["members"], "target_slots": workspace["targetSlots"]} if workspace else {}
+        bindings = review["bindings"] + [{"slot": row["slot"], "peer": row["dependency"]}
+                                         for row in review.get("ordinaryPatchBindings", [])]
+        return _physical(folder, lock, review["changes"], bindings, review["nodeHost"], **tree_scope)
 
     physical = inspect_tree()
     result[phase + "Tree"] = physical
@@ -279,7 +290,7 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
     return checked
 
 
-def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, registry, held, changes):
+def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, registry, held, changes, workspace=None):
     result = {"schemaVersion": 1, "authority": "ISOLATED_CHECKS_ONLY", "trial": trial,
               "applyAuthorized": False, "executionReady": False, "fullAcceptance": False,
               "security": "NOT_EVALUATED", "installation": "NOT_RUN", "operations": [],
@@ -289,23 +300,29 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
     budget = _Budget(900 if options.lint else 600 if advisory else 300)
     try:
         drift = None
+        reviewed = trial
         permitted = _permitted(trial)
-        if (not permitted and trial.get("lockCheck", {}).get("code") == "LOCK_UNRELATED_NODE_DELTA"
+        if (not workspace and not permitted and trial.get("lockCheck", {}).get("code") == "LOCK_UNRELATED_NODE_DELTA"
                 and trial.get("nextAction") == "REVIEW_LOCK_DELTA" and trial["source"] == "OFFLINE_NPM"):
             result["nextAction"] = "REPEAT_WITH_REVIEW_LOCK_DRIFT"
             if getattr(options, "review_lock_drift", False):
                 from deploom_mcp.trial_drift import review_metadata
 
                 drift, checked = review_metadata(project, inputs, proposed, manifest, cache, registry,
-                                                 held, changes, trial)
+                                                 held, changes, trial,
+                                                 review_patch=getattr(options, "review_patch_bindings", False))
                 result["lockDrift"] = drift
                 result["nextAction"] = drift["nextAction"]
                 if checked and _permitted({**checked, "source": trial["source"]}):
                     drift.update(status="REQUIRES_EXPLICIT_REVIEW", nextAction="REVIEW_METADATA_AND_BINDINGS")
                     result["nextAction"] = drift["nextAction"]
+                    reviewed = checked
                     permitted = True
         if not permitted:
             return {**result, "status": "BLOCKED", "reason": trial.get("reason", trial.get("nextAction"))}
+        if workspace:
+            _require(not (options.lint or options.tsconfig or advisory or getattr(options, "repair_config", None)),
+                     "TRIAL_WORKSPACE_SUPPORTS_NATIVE_CHECKS_ONLY")
         if options.tsconfig is not None:
             path = Path(options.tsconfig)
             _require(re.fullmatch(r"[a-zA-Z0-9_./-]+\.json", options.tsconfig)
@@ -327,6 +344,16 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
                   "lint": options.lint, "tsconfig": options.tsconfig, "scriptsEnabled": False,
                   "checkProfile": "offline-trial-v2",
                   "cleanInstalls": 2 if options.lint or advisory else 1}
+        if workspace:
+            from deploom_mcp.workspace_joint_trial import workspace_flags
+
+            review.update(checkProfile="offline-workspace-trial-v1", npmFlags=workspace_flags(review["npmFlags"]),
+                          workspaceMembers=workspace["members"], targetSlots=workspace["targetSlots"],
+                          affectedOwners=trial["affectedOwners"])
+        ordinary = reviewed["peerChanges"].get("scopeReview", {}).get("ordinaryPatchBindings", [])
+        if ordinary:
+            _require(getattr(options, "review_patch_bindings", False), "TRIAL_PATCH_BINDING_REVIEW_REQUIRED")
+            review["ordinaryPatchBindings"] = ordinary
         if advisory:
             from deploom_mcp.trial_advisory import check_root, review_result, review_target
 
@@ -364,7 +391,7 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
                 result["coverage"] = {"status": "COVERAGE_UNPROVEN", "phase": "candidate"}
             result["phase"] = "candidate"
             candidate = _run_copy(root, "candidate", project, review, inputs, manifest, proposed,
-                                  registry, cache, held, budget, result)
+                                  registry, cache, held, budget, result, **({"workspace": workspace} if workspace else {}))
             if options.lint or advisory:
                 result["phase"] = "baseline"
                 if options.lint:

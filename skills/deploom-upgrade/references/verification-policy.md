@@ -98,6 +98,19 @@ support from this comparison. For a root dev target that also supplies a
 peer, review the unchanged peer range and both provider versions explicitly.
 A trial approval covers the disposable checks only.
 
+When the installed CLI supports it, use deploom-workspace replan with
+explicit exact options and a dedicated local npm cache. Show the original,
+revised targets, additional owners or packages and unresolved peers. Exclude
+a failed request by its request digest. Confirm the new scope separately.
+Inspect verify-trial again before asking for approval. Never treat a ranked
+option, scoped override replay or a sample of source code as acceptance.
+Check the owner, physical provider, unchanged consumer and both versions
+before requesting --review-patch-bindings. Report any missing coverage.
+Use migration-help with explicit version pairs for React 19 or Vite 7 and
+optional local diagnostics. Compare with baseline errors. Read the official
+guide before any edits. Never execute commands in evidence or run a codemod
+without separate authorization.
+
 ## Status and authorization
 
 Use `PASSED`, `FAILED`, `INCONCLUSIVE`, `NOT_RUN`, `NOT_AVAILABLE` for individual

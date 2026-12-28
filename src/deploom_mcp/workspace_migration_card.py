@@ -7,8 +7,10 @@ import os
 import re
 
 from deploom_mcp.goal_contract import GoalContractError
-from deploom_mcp.workspace_input_io import bound_directory
-from deploom_mcp.workspace_inventory import _read, _read_bytes
+from deploom_mcp.goal_report import _plain_under
+from deploom_mcp.migration_profiles import requested_transitions
+from deploom_mcp.workspace_input_io import bound_directory, selected_root
+from deploom_mcp.workspace_inventory import SECTIONS, _discover, _patterns, _read, _read_bytes, _safe
 
 ESLINT_TRANSITION = ("eslint", "8.57.1", "9.0.0")
 ESLINT_V9_GUIDE = "https://github.com/eslint/eslint/blob/v9.0.0/docs/src/use/migrate-to-9.0.0.md"
@@ -128,10 +130,24 @@ def _eslint_recipe(project: Path, ignore_text: str | None) -> dict | None:
             "applicability": "RECIPIENT_PROBE_REQUIRED", "parts": candidates}
 
 
+def _package_boundary(project: Path, directory: Path) -> bool:
+    # Legacy cards can run without an inventory. Never cross a nested or unreadable manifest.
+    try:
+        _read_bytes(directory / "package.json", 256 * 1024, root=project)
+    except FileNotFoundError:
+        return False
+    except (OSError, GoalContractError):
+        return True
+    return True
+
+
 def _eslint_test_configs(project: Path, directory: Path) -> tuple[list[dict], bool]:
     observations = []
     incomplete = False
     for subdirectory in ("test", "tests"):
+        if _package_boundary(project, directory / subdirectory):
+            incomplete = True
+            continue
         for filename in _LEGACY_CONFIGS:
             path = directory / subdirectory / filename
             try:
@@ -286,6 +302,9 @@ def _strip_card(project: Path, owner: str, section: str) -> dict:
     observations = []
     incomplete = False
     for directory in (project / owner, project / owner / "src"):
+        if directory != project / owner and _package_boundary(project, directory):
+            incomplete = True
+            continue
         try:
             with bound_directory(project, directory) as binding:
                 target = directory if os.name == "nt" else binding.fd
@@ -344,17 +363,68 @@ def build_migration_card(project: Path, targets: list[dict], model_status: str, 
 def describe_exact_migrations(project: Path, targets: list[dict], *, owners=(), inventory_digest=None,
                               registry=None, evidence_mode="CACHE_ONLY") -> dict:
     """Describe explicit transitions without a compatibility assertion."""
-    result = _describe_migrations(project, targets)
-    if inventory_digest is not None:
-        from deploom_mcp.workspace_impact import build_project_impact
-
-        result["projectImpact"] = build_project_impact(
-            project, targets, owners, inventory_digest, registry=registry, evidence_mode=evidence_mode,
-        )
-    return result
+    if inventory_digest is None:
+        return _describe_migrations(project, targets)
+    return _card_with_impact(project, targets, owners, inventory_digest, registry=registry, evidence_mode=evidence_mode)
 
 
-def _describe_migrations(project, targets):
+def _card_with_impact(project, targets, owners, inventory_digest, **context):
+    from deploom_mcp.workspace_impact import build_project_impact
+
+    impact = build_project_impact(project, targets, owners, inventory_digest, **context)
+    profiled = {
+        (owner, row["package"], row["fromVersion"], row["toVersion"])
+        for row in impact["transitions"] if "migrationPlan" in row
+        for owner in row.get("requestedOwners", row["dependencyOwners"])
+    }
+    return {**_describe_migrations(project, targets, profiled), "projectImpact": impact}
+
+
+def describe_requested_migrations(project: Path, transitions: list[dict]) -> dict:
+    """Inspect candidate transitions supplied by the caller, independent of lockfile support."""
+    result = {"authority": "RECOMMENDATION_ONLY", "selection": "REQUESTED_NOT_LOCK_VERIFIED"}
+    try:
+        queries = requested_transitions(transitions)
+        project = Path(project).absolute()
+        _plain_under(project, project)
+        with selected_root(project, _safe(project, directory=True)) as handle:
+            _, manifest = _read(project / "package.json", 256 * 1024, root=project, root_handle=handle)
+            manifests = {".": manifest}
+            workspace_discovery = "COMPLETE_IN_DECLARED_NPM_SCOPE"
+            owners = {"."}
+            if "workspaces" in manifest:
+                try:
+                    members = _discover(project, _patterns(manifest), 512, 128, handle)
+                    owners.update(Path(path).parent.as_posix() for path in members)
+                except (OSError, GoalContractError):
+                    workspace_discovery = "REQUESTED_OWNERS_ONLY"
+            targets = []
+            for row in queries:
+                owner, package = row.get("owner", "."), row["package"]
+                if owner not in manifests:
+                    _, manifests[owner] = _read(project / owner / "package.json", 256 * 1024,
+                                                root=project, root_handle=handle)
+                    if owner not in owners:
+                        workspace_discovery = "REQUESTED_OWNERS_ONLY"
+                    owners.add(owner)
+                section = next((name for name in SECTIONS if isinstance(manifests[owner].get(name), dict)
+                                and package in manifests[owner][name]), "requested")
+                targets.append({
+                    "declaration": [owner, section, package],
+                    "baselineLock": [None, row["from_version"]],
+                    "selectedVersion": row["to_version"],
+                })
+    except GoalContractError as error:
+        return {**result, "ok": False, "error": {"code": error.code}}
+    except (OSError, ValueError, RuntimeError):
+        return {**result, "ok": False, "error": {"code": "MIGRATION_WORKSPACE_UNAVAILABLE"}}
+
+    card = _card_with_impact(project, targets, sorted(owners), None,
+                             owners_complete=workspace_discovery == "COMPLETE_IN_DECLARED_NPM_SCOPE")
+    return {**card, **result, "ok": True, "ownerDiscovery": workspace_discovery}
+
+
+def _describe_migrations(project, targets, profiled=()):
     result = {"schemaVersion": 1, "authority": "RECOMMENDATION_ONLY",
               "status": "NO_SELECTED_TRANSITION", "transitions": [], "uncoveredCount": 0}
     for row in targets:
@@ -364,12 +434,14 @@ def _describe_migrations(project, targets):
         after = row["selectedVersion"]
         if before == after:
             continue
+        if (owner, package, before, after) in profiled:
+            continue
         provider = {ESLINT_TRANSITION: _eslint_card, _STRIP_TRANSITION: _strip_card}.get((package, before, after))
         if provider is None or len(result["transitions"]) == 4:
             result["uncoveredCount"] += 1
             continue
         result["transitions"].append(provider(project, owner, section))
-    if result["transitions"]:
+    if result["transitions"] or profiled:
         result["status"] = "PARTIAL" if result["uncoveredCount"] else "AVAILABLE"
     elif result["uncoveredCount"]:
         result["status"] = "UNSUPPORTED"

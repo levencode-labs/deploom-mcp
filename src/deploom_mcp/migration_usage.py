@@ -48,7 +48,7 @@ def _buffer_profile(files, project):
         return None
 
 
-def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None,buffer_check=False):
+def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None,buffer_check=False,priority=None,sample=False):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE');project=Path(project);state=Path(state)
     try:
         project = _plain_under(project.absolute(), project.absolute())
@@ -75,7 +75,7 @@ def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=
     except (OSError,ValueError,AttributeError,RuntimeError):return _app(reason='HOST_PARSER_IDENTITY_UNAVAILABLE')
     try:
         with selected_root(project, _safe(project, directory=True)) as root_handle:
-            return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check)
+            return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check, priority, sample)
     except (OSError, GoalContractError):
         return _app(reason='USAGE_ROOT_UNAVAILABLE')
 
@@ -120,12 +120,23 @@ def _parse_files(payload, state, node, helper, parser, env, deadline, *, type_ch
             input_path.unlink(missing_ok=True)
 
 
-def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check):
+def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle, buffer_check, priority, sample):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE')
     files=[];identities=[];total=0;coverage={'eligible':0,'scanned':0,'excludedDirectories':0,'unreadable':0,'unsupported':0,'limitReached':False}
+    # Reserve time for parsing and revalidating the bytes on an explicitly sampled local run.
+    sample_deadline = min(deadline, time.monotonic() + 8) if sample else deadline
+
+    def stop_sample():
+        if sample and (len(files) >= 96 or time.monotonic() >= sample_deadline):
+            coverage.update(limitReached=True, enumerationComplete=False)
+            return True
+        return False
+
     def traversal_error(_error):
         coverage['unreadable']+=1
     for directory,dirs,names in os.walk(project,followlinks=False,onerror=traversal_error):
+        if stop_sample():
+            break
         if time.monotonic()>=deadline:return _app(reason='USAGE_DEADLINE')
         parent=Path(directory)
         kept=[]
@@ -146,6 +157,8 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         with ExitStack() as handles:
             binding = None
             for name in sorted(names):
+                if stop_sample():
+                    break
                 path = parent / name
                 suffix = path.suffix.lower()
                 if suffix in {'.vue','.svelte','.astro'}:
@@ -183,6 +196,8 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                 files.append({'path': relative, 'text': source, 'configKeys': keys})
                 identities.append((relative, digest(raw)))
                 coverage['scanned'] += 1
+        if coverage.get('enumerationComplete') is False:
+            break
     helper=Path(__file__).with_name('migration_usage.cjs');helper_digest=digest(helper.read_bytes())
     node=shutil.which('node')
     if not node:return _app(reason='USAGE_NODE_UNAVAILABLE')
@@ -194,7 +209,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         return _app(reason='USAGE_NODE_UNAVAILABLE')
     try:
         profile = _buffer_profile(files, project) if buffer_check else None
-        payload = {'packages': packages, 'files': files}
+        payload = {'packages': packages, 'files': files, 'priority': priority or {}}
         if profile:
             payload['bufferProbe'] = profile
         full_payload = encoded(payload)
@@ -203,7 +218,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         env = {k:v for k,v in os.environ.items() if k.upper() not in {'NODE_OPTIONS','NODE_PATH','NODE_V8_COVERAGE'}}
         node_digest = _node_digest(node)
         root_identity = project.stat()
-        context = digest(encoded([str(project), root_identity.st_dev, root_identity.st_ino, packages,
+        context = digest(encoded([str(project), root_identity.st_dev, root_identity.st_ino, packages, priority,
                                   str(parser), expected, _PARSER_VERSION, str(helper), helper_digest,
                                   str(node), node_digest, digest(encoded(env))]))
         keys, hits, missing = syntax_cache.select(files, identities, context)
@@ -215,7 +230,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         def parse(batch):
             nonlocal parser_started
             parser_started = True
-            payload = full_payload if len(batch) == len(files) else encoded({'packages': packages, 'files': batch})
+            payload = full_payload if len(batch) == len(files) else encoded({'packages': packages, 'files': batch, 'priority': priority or {}})
             return _parse_files(payload, state, node, helper, parser, env, deadline, type_check=bool(profile))
 
         parsed = None
@@ -230,7 +245,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                     raise
         else:
             parsed = syntax_cache.empty(_PARSER_VERSION, context)
-        combined = syntax_cache.combine(files, hits, parsed) if parsed is not None else None
+        combined = syntax_cache.combine(files, hits, parsed, prioritized=bool(priority)) if parsed is not None else None
         if combined is None:
             # A partial parse can hit the transport cap before earlier cached
             # files would have filled the observation limits in full order.

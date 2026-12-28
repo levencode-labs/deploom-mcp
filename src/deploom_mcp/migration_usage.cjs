@@ -6,7 +6,7 @@ const input=process.argv[3];
 if(fs.statSync(input).size>2*1024*1024)throw Error('USAGE_INPUT_TOO_LARGE');
 const payload=JSON.parse(fs.readFileSync(input,'utf8'));
 if(!Array.isArray(payload.files)||payload.files.length>256||!Array.isArray(payload.packages))throw Error('INVALID_USAGE_INPUT');
-const targets=new Set(payload.packages),observations=[];
+const targets=new Set(payload.packages),observations=[],prioritized=new Set();
 const esmSourceOptions={languageVersion:ts.ScriptTarget.Latest,impliedNodeFormat:ts.ModuleKind.ESNext,
  setExternalModuleIndicator:ts.getSetExternalModuleIndicator({moduleDetection:ts.ModuleDetectionKind.Auto})};
 const counts=new Map();
@@ -209,14 +209,25 @@ for(const file of payload.files){
   return !!imported&&imported===localSymbol(expression);
  }
  function add(node,packageName,form,extra={}){
-  const count=counts.get(packageName)||0;
-  if(count>=observationLimits.perPackage||observations.length>=observationLimits.total||file.path.length>512||extra.specifier?.length>240){
-   omittedObservations++;return;
+  if(file.path.length>512||extra.specifier?.length>240){omittedObservations++;return;}
+  const priority=payload.priority?.[packageName];
+  const important=Array.isArray(priority)&&priority.some(({specifier,symbols,config})=>config
+   ?form===config[0]&&extra.value===config[1]
+   :!extra.typeOnly&&extra.specifier===specifier&&(!symbols.length||extra.knownImportedSymbols?.some(name=>symbols.includes(name))));
+  const packageFull=(counts.get(packageName)||0)>=observationLimits.perPackage;
+  if(packageFull||observations.length>=observationLimits.total){
+   omittedObservations++;
+   const replace=important?observations.findLastIndex(row=>!prioritized.has(row)&&(!packageFull||row.package===packageName)):-1;
+   if(replace===-1)return;
+   const [removed]=observations.splice(replace,1);
+   counts.set(removed.package,counts.get(removed.package)-1);
   }
-  counts.set(packageName,count+1);
+  counts.set(packageName,(counts.get(packageName)||0)+1);
   const position=source.getLineAndCharacterOfPosition(node.getStart(source));
-  observations.push({path:file.path,line:position.line+1,column:position.character+1,package:packageName,form,
-   authority:'OBSERVED_SYNTAX_ONLY',semanticApplicability:'UNKNOWN',...extra});
+  const observation={path:file.path,line:position.line+1,column:position.character+1,package:packageName,form,
+   authority:'OBSERVED_SYNTAX_ONLY',semanticApplicability:'UNKNOWN',...extra};
+  observations.push(observation);
+  if(important)prioritized.add(observation);
  }
  for(const [packageName,keys] of Object.entries(file.configKeys||{})){
   add(source,packageName,'CONFIG_FILE');
@@ -236,11 +247,13 @@ for(const file of payload.files){
     const part=nameOf(property.name);
     if(part.includes('.'))continue;
     const path=[...prefix,part],key=path.join('.');
-    if(seen.has(part)||(packageName==='typescript'&&key==='extends')||(jest&&part==='__proto__'))dynamicConfigs++;
+    if(seen.has(part)||((packageName==='typescript'||packageName==='react')&&key==='extends')||(jest&&part==='__proto__'))dynamicConfigs++;
     seen.add(part);
     if(keys.includes(key)){
      if(jest&&key==='testEnvironment')observeEnvironment(property,property.initializer,shape);
-     else add(property,packageName,'CONFIG_KEY',{key,configShape:shape});
+     else if(packageName==='react'&&key==='compilerOptions.jsx'){
+      if(literal(property.initializer)==='react')add(property,packageName,'REACT_JSX_MODE',{key,value:'react',configShape:shape});
+     }else add(property,packageName,'CONFIG_KEY',{key,configShape:shape});
     }
     if(keys.some(selector=>selector.startsWith(key+'.'))){
      if(ts.isObjectLiteralExpression(property.initializer))visitConfig(property.initializer,shape,path);

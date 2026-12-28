@@ -140,7 +140,7 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
                 context.update(heldInputs=held_inputs[:16], heldInputCount=len(held_inputs))
             if context and "peerReview" in request:
                 raise GoalContractError("PEER_REVIEW_UNSUPPORTED_HELD_INPUTS")
-        elif any(manifest.get("overrides") not in (None, {}) for manifest in manifests.values()):
+        elif trial is None and any(manifest.get("overrides") not in (None, {}) for manifest in manifests.values()):
             raise GoalContractError("NATIVE_INTENT_OVERRIDES_UNSUPPORTED")
         declared_specs = {(entry["owner"], entry["section"], entry["name"]): entry["declaredSpec"]
                           for entry in declarations}
@@ -201,9 +201,16 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
             raise GoalContractError("NATIVE_INTENT_REQUIRES_UPGRADE")
         if trial is not None:
             # Host-only callback. Never save a patch or grant consent from a trial.
-            if (not standalone or len(inputs) != 2 or any(adding for _, adding in targets.values())
+            if standalone and ".npmrc" in inputs:
+                # The isolated resolver only reproduces a registry and exact save formatting.
+                for raw in inputs[".npmrc"].decode("utf-8-sig").splitlines():
+                    if raw.strip() and not raw.strip().startswith(("#", ";")) and raw.partition("=")[0].strip() not in {
+                            "registry", "save-prefix", "save-exact"}:
+                        raise GoalContractError("TRIAL_NPMRC_UNSUPPORTED")
+            if (standalone and set(inputs) - {"package.json", "package-lock.json", ".npmrc"}
+                    or any(adding for _, adding in targets.values())
                     or request.keys() & {"peerConsent", "peerReview", "migrationCard", "migrationEvidenceMode"}):
-                raise GoalContractError("TRIAL_REQUIRES_STANDALONE_UPDATE")
+                raise GoalContractError("TRIAL_REQUIRES_BOUND_UPDATES")
             return trial(digest, inputs, declarations, changes, registry)
         if root_peer_checker is None:
             raise GoalContractError("WORKSPACE_PLANNING_CORE_UNAVAILABLE")

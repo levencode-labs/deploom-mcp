@@ -201,7 +201,8 @@ is a lock calculation only. The second command reads an existing lock as
 untrusted evidence and never invokes npm. No mode issues a patch, returns
 consent or changes the application. Neither route proves a build or policy.
 
-Only standalone inputs with no project .npmrc and supported registry artifacts
+Standalone trials accept only registry and supported save settings in a root
+.npmrc. An empty save-prefix requires save-exact=true. Only registry artifacts
 with SHA-512 integrity qualify. A missing cache entry, unsupported source,
 stale snapshot or incomplete result yields UNPROVEN. The report distinguishes
 missing old slots from the new peer check and Core's separate held-graph
@@ -211,6 +212,66 @@ lock can at most reach REVIEW_ONLY. Only NEXT_NATIVE_CHECKS exits zero.
 Reproduce the candidate in the approved verification copy, compare its
 canonical lock digest, check npm ls --all --package-lock-only, then use the
 ordinary approval, installation and project validation workflow.
+
+### Compare exact alternatives before installation
+
+```text
+deploom-workspace replan PROJECT REQUEST --cache ABSOLUTE_CACHE --option react=19.1.1 --option react-dom=19.1.1 --budget 4
+deploom-workspace migration-help PROJECT PAIRS.json --diagnostics logs/types.txt --phase typecheck
+```
+
+Use a standalone v3 NATIVE_INTENT targeted upgrade with explicit root owners,
+sections and exact stable versions. The first attempt keeps the request.
+Use --exclude REQUEST_SHA256 to omit that exact request on a retry. The
+budget is 1–8 trials, default 4. Supply at most 32 extra versions across up
+to 12 declared packages. An existing target stays within approvedLines.
+An additional package is optional and requires permission to expand scope.
+No discovery, installation, OSV audit or build is performed by replan.
+
+Z3 prioritizes fewer known or unknown baseline peer problems, then fewer
+revised and added targets and major changes. Changed consumers need fresh
+checks. Each attempted request goes through offline npm trial checks when
+its inputs qualify. Among reviewable outcomes preference goes to preserving
+the request, fewer additions, major changes and changed lock slots. A budget
+limit can hide better choices. Review the returned request, save it separately
+and repeat verify-trial with --review-lock-drift and the same patch review
+option if applicable. Never treat a preferred digest as install permission.
+
+With --review-patch-bindings, an unchanged consumer can be reviewed for
+a compatible ordinary dependency on a direct stable patch update within
+one nonzero major and minor, alongside reviewed peers. Inspect all
+ordinaryPatchBindings. No approval carries over to another review digest.
+
+For migration-help use a JSON array such as
+`[{"package":"react-dom","from_version":"18.3.1","to_version":"19.0.0","owner":"."}]`.
+Supply up to eight transitions. These are proposed versions, not observed
+installations. The React 18→19 and Vite 6→7 checks use local evidence.
+A partial scan cannot establish absence. Diagnostics are optional. Supply
+a project-relative path together with install, lint, build, typecheck or
+test as the phase. Compare the same baseline first. Review any suggested
+migration manually. The helper does not run guides, codemods or log text.
+
+### npm workspace trials
+
+Use the same v3 request with exact selectors for each declaring member
+and one shared root lock. Review affectedOwners, target slots, virtual
+peer evidence and workspaceStages. For supported inputs, verify-trial
+offers a separate approval for offline npm tree checks and a clean install.
+Workspace verification covers native checks only. Missing integrity or
+unsupported links can stop the trial even when npm alone can install.
+
+For a separate diagnostic replay, use trial-lock with --cache and a JSON
+request like the following on an npm workspace without existing overrides.
+
+```json
+{"schemaVersion":1,"goalKind":"SCOPED_NPM_OVERRIDES","registry":"https://registry.npmjs.org","overrides":{"parent":{"child":"1.2.3"}}}
+```
+
+The scope allows one shared child across up to 32 parents. The replay can
+retry a mismatched pin with a targeted lock update. It always stays on HOLD,
+including after all requested bindings match. Inspect every stage for
+unrelated changes and remaining peer errors. A legacy replay is diagnostic
+only and never approves an installation.
 
 ### Verify a freshly resolved trial (local host only)
 
@@ -330,8 +391,7 @@ with matching member names and locations for npm workspaces. Only direct
 npm links to discovered members are supported. Membership, manifest edges,
 member-local installations and both locks must agree. Nested workspaces,
 shadow directories and workspace targets are unsupported. An unversioned
-workspace can be a consumer. This does not extend verify-trial to workspace
-installs. No install or application command is run. Workspace comparisons
+workspace can be a consumer. The comparison runs no install or application command. Workspace comparisons
 return null for directChanges and never propose a minimum.
 The zero-based index for the fewest direct changes covers only supplied
 candidates that removed the finding, retained the same set of declarations

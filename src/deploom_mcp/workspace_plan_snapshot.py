@@ -32,7 +32,7 @@ def _project_registry(inputs, *, native_intent=False):
     native_flags = {"package-lock", "ignore-scripts", "min-release-age", "allow-git"}
     if native_intent:
         # Manifest intent binds these settings in the inventory. It runs no npm command.
-        allowed_keys |= native_flags
+        allowed_keys |= native_flags | {"save-prefix"}
     options = {}
     try:
         for raw in inputs.get(".npmrc", b"").decode("utf-8-sig").splitlines():
@@ -44,6 +44,8 @@ def _project_registry(inputs, *, native_intent=False):
                     or key in fixed_flags and value != fixed_flags[key]):
                 raise ValueError
             options[key] = value
+        if "save-prefix" in options and (options.get("save-exact") != "true" or options["save-prefix"] not in ("", '""')):
+            raise ValueError
         if "save-exact" in options and options["save-exact"] not in {"true", "false"}:
             raise ValueError
         if (any(key in options and options[key] not in {"true", "false"}
