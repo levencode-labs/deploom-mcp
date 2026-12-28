@@ -161,7 +161,7 @@ def _validate_edits_request(request: dict) -> None:
         raise GoalContractError("INVALID_WORKSPACE_EDITS_STRATEGY")
 
 
-def _plan_native_intent(project: Path, request: dict, *, trial=None) -> dict:
+def _plan_native_intent(project: Path, request: dict, *, trial=None, prepare_trial=None) -> dict:
     from deploom_mcp.distribution import resolve_core_dir
     from deploom_mcp.workspace_native_intent import prepare_native_intent
 
@@ -178,6 +178,7 @@ def _plan_native_intent(project: Path, request: dict, *, trial=None) -> dict:
             root_peer_checker=getattr(workspace_npm_lock_delta, "forced_root_peer_conflicts", None),
             lock_edges=getattr(workspace_npm_lock_delta, "_edges", None),
             peer_evidence=getattr(workspace_npm_lock_delta, "_peer_range_evidence", None), trial=trial,
+            prepare_trial=prepare_trial,
         )
     except ManifestBlocker as exc:
         return {"ok": False, "error": {"code": exc.code, **exc.location}, "executionReady": False}
@@ -398,11 +399,17 @@ def main() -> int:
     search.add_argument("--option", action="append", default=[], metavar="PACKAGE=VERSION",
                         help="additional version of a target or optional upgrade of another root declaration")
     search.add_argument("--review-patch-bindings", action="store_true")
+    search.add_argument("--discover-related", action="store_true", help="look for related root upgrades in the local npm cache")
     search.add_argument("--exclude", action="append", default=[], metavar="REQUEST_SHA256")
     search.add_argument("--budget", type=int, default=4, choices=range(1, 9))
     help_plan = commands.add_parser("migration-help", help="inspect local source and optional diagnostic evidence")
     help_plan.add_argument("project", type=Path)
     help_plan.add_argument("transitions", type=Path, help="JSON list of exact package/from_version/to_version pairs")
+    help_plan.add_argument("--continuation", help="continue a previous bounded source inspection")
+    less = commands.add_parser("verify-less-edits", help="compare selected style edits using a pinned Less compiler")
+    less.add_argument("--before", required=True, type=Path)
+    less.add_argument("--after", required=True, type=Path)
+    less.add_argument("--path", required=True, action="append", help="relative Less file, repeat for each file")
     help_plan.add_argument("--diagnostics", help="project-relative UTF-8 file")
     help_plan.add_argument("--phase", choices=("install", "lint", "build", "typecheck", "test"))
     from deploom_mcp import trial_advisory
@@ -421,10 +428,18 @@ def main() -> int:
     mode = trial.add_mutually_exclusive_group(required=True)
     mode.add_argument("--cache", type=Path, help="dedicated trusted offline npm cache")
     mode.add_argument("--candidate-lock", type=Path, help="review an existing lock as unverified evidence")
+    gaps = commands.add_parser("artifact-gaps", help="list missing npm artifact fields without network access")
+    gaps.add_argument("project", type=Path)
+    gaps.add_argument("--offset", type=int, default=0)
     verify = commands.add_parser("verify-trial", help="review a live trial, then verify only its approved digest")
     verify.add_argument("project", type=Path)
     verify.add_argument("request", type=Path)
     verify.add_argument("--cache", required=True, type=Path)
+    for command in (search, verify):
+        command.add_argument("--artifact-snapshot", type=Path, help="external trusted registry evidence for missing fields")
+        command.add_argument("--artifact-sha256", help="independently pinned SHA-256 of that snapshot")
+    verify.add_argument("--review-overrides", action="store_true", help="review a direct parent peer bound to $target")
+    verify.add_argument("--review-related-lock", action="store_true", help="review related transitive changes and deduplication")
     verify.add_argument("--install", action="store_true", help="authorize isolated offline npm ci")
     verify.add_argument("--advisory", help="require removal of this exact npm OSV identifier")
     verify.add_argument("--package", help="actual package name for the advisory")
@@ -454,6 +469,12 @@ def main() -> int:
     add_workspace_path_parser(commands)
     add_experience_parser(commands)
     args = parser.parse_args()
+    if args.operation == "verify-less-edits":
+        from deploom_mcp.migration_semantics import compare_less_edits
+
+        result = compare_less_edits(args.before.absolute(), args.after.absolute(), args.path)
+        print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+        return {"EQUIVALENT": 0, "DIFFERENT": 1}.get(result["status"], 2)
     if args.operation == "compare-advisory":
         return trial_advisory.command(args)
     if args.operation == "native-manager":
@@ -469,7 +490,8 @@ def main() -> int:
         from deploom_mcp.workspace_replan import replan
 
         result = replan(project, args.request, args.cache, args.option, args.exclude, args.budget,
-                        review_patch_bindings=args.review_patch_bindings)
+                        review_patch_bindings=args.review_patch_bindings, discover_related=args.discover_related,
+                        artifact_snapshot=args.artifact_snapshot, artifact_sha256=args.artifact_sha256)
         print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
         return 0 if result["status"] == "REVIEW_REQUIRED" else 1
     if args.operation == "migration-help":
@@ -482,7 +504,7 @@ def main() -> int:
         try:
             raw = _read_bytes(args.transitions.absolute(), 64 * 1024)
             transitions = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_pairs)
-            result = describe_requested_migrations(project, transitions)
+            result = describe_requested_migrations(project, transitions, continuation=args.continuation)
             if args.diagnostics is not None and result["ok"]:
                 result["diagnosis"] = diagnose_local_upgrade_failures(
                     project, args.phase, args.diagnostics, transitions=transitions)
@@ -493,6 +515,12 @@ def main() -> int:
         return 0 if result["ok"] else 1
     if args.operation == "review-lint-config":
         return preview_command(project, args)
+    if args.operation == "artifact-gaps":
+        from deploom_mcp.trial_artifacts import artifact_gaps
+
+        result = artifact_gaps(project, args.offset)
+        print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+        return 0 if result["status"] == "OBSERVED" else 1
     if args.operation == "verify-trial":
         from deploom_mcp.workspace_trial import trial_lock
 

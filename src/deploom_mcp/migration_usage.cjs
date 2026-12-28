@@ -6,7 +6,7 @@ const input=process.argv[3];
 if(fs.statSync(input).size>2*1024*1024)throw Error('USAGE_INPUT_TOO_LARGE');
 const payload=JSON.parse(fs.readFileSync(input,'utf8'));
 if(!Array.isArray(payload.files)||payload.files.length>256||!Array.isArray(payload.packages))throw Error('INVALID_USAGE_INPUT');
-const targets=new Set(payload.packages),observations=[],prioritized=new Set();
+const targets=new Set(payload.packages),observations=[],prioritized=new Map();
 const esmSourceOptions={languageVersion:ts.ScriptTarget.Latest,impliedNodeFormat:ts.ModuleKind.ESNext,
  setExternalModuleIndicator:ts.getSetExternalModuleIndicator({moduleDetection:ts.ModuleDetectionKind.Auto})};
 const counts=new Map();
@@ -214,12 +214,16 @@ for(const file of payload.files){
   const important=Array.isArray(priority)&&priority.some(({specifier,symbols,config})=>config
    ?form===config[0]&&extra.value===config[1]
    :!extra.typeOnly&&extra.specifier===specifier&&(!symbols.length||extra.knownImportedSymbols?.some(name=>symbols.includes(name))));
+  const preference=important?(payload.directed&&form==='API_CALL'?2:1):0;
   const packageFull=(counts.get(packageName)||0)>=observationLimits.perPackage;
   if(packageFull||observations.length>=observationLimits.total){
    omittedObservations++;
-   const replace=important?observations.findLastIndex(row=>!prioritized.has(row)&&(!packageFull||row.package===packageName)):-1;
+   let replace=-1;
+   for(let rank=0;rank<preference&&replace<0;rank++)
+    replace=observations.findLastIndex(row=>prioritized.get(row)===rank&&(!packageFull||row.package===packageName));
    if(replace===-1)return;
    const [removed]=observations.splice(replace,1);
+   prioritized.delete(removed);
    counts.set(removed.package,counts.get(removed.package)-1);
   }
   counts.set(packageName,(counts.get(packageName)||0)+1);
@@ -227,7 +231,7 @@ for(const file of payload.files){
   const observation={path:file.path,line:position.line+1,column:position.character+1,package:packageName,form,
    authority:'OBSERVED_SYNTAX_ONLY',semanticApplicability:'UNKNOWN',...extra};
   observations.push(observation);
-  if(important)prioritized.add(observation);
+  prioritized.set(observation,preference);
  }
  for(const [packageName,keys] of Object.entries(file.configKeys||{})){
   add(source,packageName,'CONFIG_FILE');
@@ -548,5 +552,16 @@ if(payload.bufferProbe){
  catch{bufferResult={reason:'TYPE_CHECK_INCOMPLETE'};}
 }
 const cpu=process.cpuUsage();
-process.stdout.write(JSON.stringify({bufferResult,parserVersion:ts.version,nodeVersion:process.versions.node,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,unresolvedAliases,
- sourceEvaluationPerformed:false,projectImportsResolved:false}));
+const result={bufferResult,parserVersion:ts.version,nodeVersion:process.versions.node,observationLimits,parserReportedCpuSeconds:(cpu.user+cpu.system)/1000000,observations,parseErrors,dynamicLoads,aliasLoads,dynamicConfigs,omittedObservations,omittedSymbols,unresolvedAliases,
+ sourceEvaluationPerformed:false,projectImportsResolved:false};
+let output=JSON.stringify(result);
+if(payload.directed){
+ // Preserve a valid partial result when the process transport would cut off the JSON.
+ while(Buffer.byteLength(output)>65536&&observations.length){
+  const rank=Math.min(...observations.map(row=>prioritized.get(row)));
+  observations.splice(observations.findLastIndex(row=>prioritized.get(row)===rank),1);
+  result.omittedObservations++;
+  output=JSON.stringify(result);
+ }
+}
+process.stdout.write(output);

@@ -251,6 +251,68 @@ a project-relative path together with install, lint, build, typecheck or
 test as the phase. Compare the same baseline first. Review any suggested
 migration manually. The helper does not run guides, codemods or log text.
 
+### Inspect incomplete locks and related changes
+
+Run `deploom-workspace artifact-gaps PROJECT` and pass each nextOffset
+to `--offset` until null. Compare lockSha256 across pages. This local v3
+inventory lists up to 64 missing-field rows per page, including workspace
+dependencies. It does not validate present fields or acquire archives.
+
+For a standalone verify-trial or replan only, supply absolute
+`--artifact-snapshot FILE --artifact-sha256 HEX` with a dedicated offline
+npm cache. Use an independently verified digest from your operator.
+Keep this file outside the project and cache. The operator must bind the
+registry and original lock bytes, verify package identity and obtain
+dist.integrity from the authorized registry independently of the cache.
+The exact format is shown below with placeholder digests.
+
+```json
+{"schemaVersion":1,"registry":"https://registry.npmjs.org/","lockSha256":"<64 lowercase hex>","artifacts":{"https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz":"sha512-<base64>"}}
+```
+
+Include precisely the missing artifacts. The verifier checks the SHA-512
+of each local archive, including on approval. Partial conflicts, missing
+alias identities and unsupported sources stop recovery. Limits are 8 MiB
+for the snapshot, 64 MiB per archive and 1 GiB total. Only disposable npm
+inputs can receive restored fields. Check advisory and metadata drift
+separately. Never promote a recovered lock to a trusted project change.
+
+For a standalone offline verify-trial, two optional reviews may be combined.
+
+- `--review-overrides` checks one unchanged direct parent consuming a
+  direct peer via `{"parent":{"peer":"$peer"}}`. Review the original pin,
+  candidate pin and peer range. npm receives the original rule.
+- `--review-related-lock` checks up to 256 changed positions and 128
+  retained bindings. Review every relatedLock entry. Exact nested copies
+  can collapse into the same root artifact. An unchanged consumer can
+  accept a compatible stable increase of a transitive provider at the
+  same position. Direct target peers can cross majors. Core's HOLD stays
+  visible. This separate review only allows an isolated installation
+  after the exact reviewDigest is approved. No override or link is edited.
+
+For `replan --discover-related` keep an isolated offline npm cache with
+registry metadata. Check each original and suggested goal separately.
+Missing or capped cache entries limit discovery. A suggested combination
+still needs its own verify-trial and explicit approval.
+
+### Continue source discovery and check Less edits
+
+Use `migration-help PROJECT TRANSITIONS --continuation TOKEN` with
+projectImpact.coverage.files.continuation, the same source and local state
+within 15 minutes. A literal prefilter prioritizes candidates for up to 96
+syntax analyses per page. Check omitted files, deferred candidates and
+limits on every page. Dynamic imports and indirect references may escape
+detection. Start again if the token is stale.
+
+Use `verify-less-edits --before OLD --after NEW --path src/a.less` with
+one --path per file. Configure trusted absolute DEPLOOM_MCP_LESS_NODE
+and DEPLOOM_MCP_LESS_BUNDLE outside both snapshots. The compiler bundle
+must match Less 4.9.1 SHA-256
+`950efe0275207b146aaa805eb4c5bb66373b774f1c6adbb8b549ab8c8211b340`.
+Only supported isolated declarations are compared. Exit 0 means matching
+supported values, 1 means a difference and 2 means insufficient evidence.
+Review other edits and test rendering separately.
+
 ### npm workspace trials
 
 Use the same v3 request with exact selectors for each declaring member

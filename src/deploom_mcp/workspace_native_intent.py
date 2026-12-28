@@ -56,7 +56,7 @@ def _baseline_version(record, name, declared, target, registry):
 
 
 def prepare_native_intent(project, request, resolution_slots, *, render, save, root_peer_checker=None,
-                          lock_edges=None, peer_evidence=None, trial=None):
+                          lock_edges=None, peer_evidence=None, trial=None, prepare_trial=None):
     goal = {key: value for key, value in request.items()
             if key not in {"responseMode", "migrationCard", "compactEdits", "editsStrategy", "migrationEvidenceMode",
                            "peerReview", "reviewInventoryDigest", "peerConsent"}}
@@ -122,8 +122,13 @@ def prepare_native_intent(project, request, resolution_slots, *, render, save, r
                            ("dependencies", "devDependencies", "optionalDependencies")) > 1):
                 raise ManifestBlocker("NATIVE_INTENT_AMBIGUOUS_ROOT_TARGET", package=name[:214])
         context = {}
+        baseline_manifest = manifests["package.json"]
+        if trial is not None and prepare_trial is not None:
+            if not standalone:
+                raise GoalContractError("TRIAL_STANDALONE_REQUIRED")
+            packages, baseline_manifest = prepare_trial(inputs, packages, baseline_manifest, names, registry)
         if standalone:
-            overrides = classify_overrides(manifests["package.json"], names)
+            overrides = classify_overrides(baseline_manifest, names)
             if overrides and overrides["status"] == "BLOCKED":
                 raise ManifestBlocker("NATIVE_INTENT_OVERRIDES_UNSUPPORTED", overrideReview=overrides)
             if overrides:

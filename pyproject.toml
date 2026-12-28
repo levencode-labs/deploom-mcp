@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deploom-mcp"
-version = "0.2.48"
+version = "0.2.49"
 description = "Dependency planning and host-authorized verified goal execution for supported DepLoom profiles."
 readme = "README.md"
 license = "Apache-2.0"
@@ -34,4 +34,4 @@ deploom-install-skill = "deploom_mcp.distribution:install_skill_main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-deploom_mcp = ["py.typed", "migration_usage.cjs", "lint_config.cjs", "eslint_rules.cjs", "standalone_audit_guard.cjs", "records-seed.json", "records-public.hex", "knowledge-reference-catalog.json"]
+deploom_mcp = ["py.typed", "migration_usage.cjs", "migration_semantics.cjs", "lint_config.cjs", "eslint_rules.cjs", "standalone_audit_guard.cjs", "records-seed.json", "records-public.hex", "knowledge-reference-catalog.json"]

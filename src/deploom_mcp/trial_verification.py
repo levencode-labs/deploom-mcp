@@ -183,6 +183,16 @@ def _coverage(baseline, candidate):
             "missingFiles": missing[:16]}
 
 
+def _related_slots(review, phase):
+    pinned = {"node_modules/" + change["name"] for change in review["changes"]}
+    for edge in review["relatedLock"]["bindings"]:
+        if phase == "baseline":
+            pinned.update((edge["previousSlot"], edge["fromSlot"]))
+        else:
+            pinned.update((edge["slot"], edge["toSlot"]))
+    return pinned
+
+
 def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, cache, held, budget, result, *, workspace=None):
     """Use a fresh source copy and separate npm configs for each side of a lint comparison."""
     state = root / ("state-" + phase)
@@ -193,6 +203,8 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
         _require(_read_bytes(folder / name, _LIMIT) == raw, "TRIAL_SOURCE_PREIMAGE_CHANGED")
     _require(not (folder / "node_modules").exists() and not (folder / "node_modules").is_symlink()
              and ((folder / ".npmrc").exists() == (".npmrc" in inputs)), "TRIAL_CLEAN_COPY_REQUIRED")
+    if phase == "baseline" and "artifactEvidence" in review:
+        (folder / "package-lock.json").write_bytes(json.dumps(lock).encode())
     if phase == "candidate":
         manifests = workspace["manifests"] if workspace else {"package.json": manifest}
         for name, data in {**manifests, "package-lock.json": lock}.items():
@@ -236,6 +248,8 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
         tree_scope = {"members": workspace["members"], "target_slots": workspace["targetSlots"]} if workspace else {}
         bindings = review["bindings"] + [{"slot": row["slot"], "peer": row["dependency"]}
                                          for row in review.get("ordinaryPatchBindings", [])]
+        if "relatedLock" in review:
+            tree_scope["target_slots"] = _related_slots(review, phase)
         return _physical(folder, lock, review["changes"], bindings, review["nodeHost"], **tree_scope)
 
     physical = inspect_tree()
@@ -290,18 +304,27 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
     return checked
 
 
-def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, registry, held, changes, workspace=None):
+def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, registry, held, changes, workspace=None, effective=None):
     result = {"schemaVersion": 1, "authority": "ISOLATED_CHECKS_ONLY", "trial": trial,
               "applyAuthorized": False, "executionReady": False, "fullAcceptance": False,
               "security": "NOT_EVALUATED", "installation": "NOT_RUN", "operations": [],
               "compilation": "NOT_RUN", "coverage": "NOT_RUN"}
     # A single clean installation can take over four minutes on Windows.
     advisory = getattr(options, "advisory", None) is not None
-    budget = _Budget(900 if options.lint else 600 if advisory else 300)
+    budget = _Budget(900 if options.lint or effective is not None else 600 if advisory else 300)
     try:
         drift = None
+        if effective is not None:
+            _require(not (advisory or getattr(options, "review_lock_drift", False)),
+                     "TRIAL_RECOVERY_REQUIRES_SEPARATE_DRIFT_AND_ADVISORY_CHECKS")
         reviewed = trial
         permitted = _permitted(trial)
+        if (not workspace and not permitted and getattr(options, "review_related_lock", False)
+                and trial.get("lockCheck", {}).get("code") in ("LOCK_UNRELATED_NODE_DELTA", "HELD_LOCK_PROVIDER_CHANGED")):
+            from deploom_mcp.trial_related import review_related
+
+            trial["relatedLock"] = review_related(effective or _json(inputs["package-lock.json"]), proposed, changes, trial)
+            permitted = True
         if (not workspace and not permitted and trial.get("lockCheck", {}).get("code") == "LOCK_UNRELATED_NODE_DELTA"
                 and trial.get("nextAction") == "REVIEW_LOCK_DELTA" and trial["source"] == "OFFLINE_NPM"):
             result["nextAction"] = "REPEAT_WITH_REVIEW_LOCK_DRIFT"
@@ -350,6 +373,9 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
             review.update(checkProfile="offline-workspace-trial-v1", npmFlags=workspace_flags(review["npmFlags"]),
                           workspaceMembers=workspace["members"], targetSlots=workspace["targetSlots"],
                           affectedOwners=trial["affectedOwners"])
+        for field in ("artifactEvidence", "overrideReview", "relatedLock"):
+            if field in trial:
+                review[field] = trial[field]
         ordinary = reviewed["peerChanges"].get("scopeReview", {}).get("ordinaryPatchBindings", [])
         if ordinary:
             _require(getattr(options, "review_patch_bindings", False), "TRIAL_PATCH_BINDING_REVIEW_REQUIRED")
@@ -397,7 +423,7 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
                 if options.lint:
                     result["coverage"]["phase"] = "baseline"
                 baseline = _run_copy(root, "baseline", project, review, inputs, _json(inputs["package.json"]),
-                                     _json(inputs["package-lock.json"]), registry, cache, held, budget, result)
+                                     effective or _json(inputs["package-lock.json"]), registry, cache, held, budget, result)
                 result["phase"] = "comparison"
             if advisory:
                 report = review_result(root, _json(inputs["package-lock.json"]), proposed, review, result, records)
@@ -431,5 +457,8 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
         elif result.get("phase") == "candidate":
             result["nextAction"] = "CHECK_CANDIDATE_BEFORE_COMPARING"
         return {**result, "status": "STOPPED", "reason": exc.code}
-    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
-        return {**result, "status": "STOPPED", "reason": "TRIAL_VERIFICATION_UNPROVEN"}
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        reason = "TRIAL_VERIFICATION_UNPROVEN"
+        if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) or str(exc).startswith("SOURCE_MATERIALIZATION_TIMEOUT:"):
+            reason = "TRIAL_VERIFICATION_TIMEOUT"
+        return {**result, "status": "STOPPED", "reason": reason}

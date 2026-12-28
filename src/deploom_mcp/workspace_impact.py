@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from semantic_version import Version
 
+from deploom_mcp.goal_contract import GoalContractError
 from deploom_mcp.goal_execution_registry import configured_state_root
 from deploom_mcp.host_evidence_policy import external_network_evidence_disabled, mirror_knowledge_only
 from deploom_mcp.knowledge_contract_v2 import PKG, VERSION
@@ -241,7 +242,7 @@ def _transition_evidence(project, state, transitions, integrities, registry, mod
 
 
 def build_project_impact(project: Path, targets: list[dict], owners: list[str], inventory_digest: str | None,
-                         *, registry=None, evidence_mode="CACHE_ONLY", owners_complete=True) -> dict:
+                         *, registry=None, evidence_mode="CACHE_ONLY", owners_complete=True, continuation=None) -> dict:
     # Bound response and parsing work independently of the size of the solver assignment.
     transitions = defaultdict(set)
     integrities = defaultdict(set)
@@ -287,9 +288,12 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
     deadline = time.monotonic() + (30 if requested else 10 if buffer_check else 5)
     coverage = inspect_usage(project, packages, state, deadline=deadline, source_identity=inventory_digest,
                              buffer_check=buffer_check, priority=priority, sample=requested,
+                             continuation=continuation, scan_context=[targets, owners, owners_complete] if requested else None,
                              config_keys=[(pattern, package, keys) for package, (pattern, keys) in _CONFIGS.items()
                                           if package in packages and (package != "react" or any(
                                               key[0] == package and profile for key, profile in profiles.items()))])
+    if continuation is not None and coverage["localCoverage"] is None:
+        raise GoalContractError(coverage["reason"])
     if not owners_complete:
         # Without all member boundaries a lexical prefix can assign another member's code to the root.
         coverage = {**coverage, "status": "UNKNOWN", "reason": "WORKSPACE_OWNERSHIP_UNPROVEN"}
@@ -329,8 +333,12 @@ def build_project_impact(project: Path, targets: list[dict], owners: list[str], 
         matching_owner = [row for row in current if row["workspace"] in declarations]
         profile = profiles[package, before, after]
         if profile and len(matching_owner) > 12:
-            ranked = sorted(range(len(matching_owner)), key=lambda index: not any(
-                change.matches(matching_owner[index]) for change in profile.changes))
+            def rank(index):
+                row = matching_owner[index]
+                matches = any(change.matches(row) for change in profile.changes)
+                return (not matches, requested and matches and row["form"] != "API_CALL")
+
+            ranked = sorted(range(len(matching_owner)), key=rank)
             matching_rows = [matching_owner[index] for index in sorted(ranked[:12])]
         else:
             matching_rows = matching_owner[:12]

@@ -380,7 +380,7 @@ def _card_with_impact(project, targets, owners, inventory_digest, **context):
     return {**_describe_migrations(project, targets, profiled), "projectImpact": impact}
 
 
-def describe_requested_migrations(project: Path, transitions: list[dict]) -> dict:
+def describe_requested_migrations(project: Path, transitions: list[dict], *, continuation=None) -> dict:
     """Inspect candidate transitions supplied by the caller, independent of lockfile support."""
     result = {"authority": "RECOMMENDATION_ONLY", "selection": "REQUESTED_NOT_LOCK_VERIFIED"}
     try:
@@ -419,8 +419,11 @@ def describe_requested_migrations(project: Path, transitions: list[dict]) -> dic
     except (OSError, ValueError, RuntimeError):
         return {**result, "ok": False, "error": {"code": "MIGRATION_WORKSPACE_UNAVAILABLE"}}
 
-    card = _card_with_impact(project, targets, sorted(owners), None,
-                             owners_complete=workspace_discovery == "COMPLETE_IN_DECLARED_NPM_SCOPE")
+    try:
+        card = _card_with_impact(project, targets, sorted(owners), None, continuation=continuation,
+                                 owners_complete=workspace_discovery == "COMPLETE_IN_DECLARED_NPM_SCOPE")
+    except GoalContractError as error:
+        return {**result, "ok": False, "error": {"code": error.code}}
     return {**card, **result, "ok": True, "ownerDiscovery": workspace_discovery}
 
 

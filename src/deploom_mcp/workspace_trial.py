@@ -390,6 +390,26 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
         report["requestDigest"] = canonical_digest(request)
 
         captured = {}
+        snapshot = getattr(verification, "artifact_snapshot", None)
+        pin = getattr(verification, "artifact_sha256", None)
+        references = getattr(verification, "review_overrides", False)
+        extended = snapshot is not None or pin is not None or references or getattr(verification, "review_related_lock", False)
+        if extended and (overrides or candidate is not None or before is not None):
+            raise GoalContractError("TRIAL_STANDALONE_REQUIRED")
+
+        def prepare(inputs, packages, manifest, targets, registry):
+            if snapshot is not None or pin is not None:
+                from deploom_mcp.trial_artifacts import recover
+
+                effective, report["artifactEvidence"] = recover(
+                    project.resolve(), cache, snapshot, pin, inputs["package-lock.json"], registry.rstrip("/") + "/")
+                captured["effective"] = effective
+                packages = effective["packages"]
+            if references:
+                from deploom_mcp.trial_related import peer_reference
+
+                manifest, report["overrideReview"] = peer_reference(manifest, packages, targets)
+            return packages, manifest
 
         def evaluate(digest, inputs, declarations, changes, registry, *, rules=None):
             raw = inputs["package-lock.json"]
@@ -401,6 +421,8 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
                                           report, captured, request, rules=rules)
             held = {d["name"]: d["declaredSpec"] for d in declarations if "heldKind" in d}
             url = registry.rstrip("/") + "/"
+            if "effective" in captured:
+                raw = json.dumps(captured["effective"]).encode()
             original = _lock(raw, registry=url, held=held)
             manifest = json.loads(inputs["package.json"].decode("utf-8-sig"))
             if candidate is not None:
@@ -414,8 +436,20 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
                 if verification is not None and before is None:
                     captured.update(inputs=inputs, manifest=manifest, proposed=proposed, registry=url,
                                     held=held, changes=changes)
+            if extended:
+                integrity = {}
+                for lock in (original, proposed):
+                    for row in lock["packages"].values():
+                        url = row.get("resolved")
+                        if url and integrity.setdefault(url, row.get("integrity")) != row.get("integrity"):
+                            raise GoalContractError("TRIAL_ARTIFACT_INTEGRITY_CHANGED")
+            rules = manifest.get("overrides", {})
+            if references:
+                from deploom_mcp.trial_related import check_reference
+
+                rules = check_reference(original["packages"], proposed["packages"], rules, report["overrideReview"])
             return {"candidateDigest": canonical_digest(proposed),
-                    **_compare(original, proposed, changes, manifest.get("overrides", {}),
+                    **_compare(original, proposed, changes, rules,
                                review_patch=getattr(verification, "review_patch_bindings", False))}
 
         if overrides:
@@ -423,8 +457,11 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
 
             outcome = scoped_override_trial(project, request, evaluate)
         else:
-            outcome = _plan_native_intent(project, request, trial=evaluate)
+            outcome = _plan_native_intent(project, request, trial=evaluate, **({"prepare_trial": prepare} if extended else {}))
         if "error" in outcome:
+            for field in ("overrideReview", "package"):
+                if field in outcome["error"]:
+                    report[field] = outcome["error"][field]
             raise GoalContractError(outcome["error"]["code"])
         if (observe_npm_workspace(project, allow_root_only=True, native_intent=True)["inventoryDigest"]
                 != report["inventoryDigest"] or _read_bytes(request_path.absolute(), 1024 * 1024) != request_raw):
