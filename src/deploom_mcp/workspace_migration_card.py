@@ -130,10 +130,24 @@ def _eslint_recipe(project: Path, ignore_text: str | None) -> dict | None:
             "applicability": "RECIPIENT_PROBE_REQUIRED", "parts": candidates}
 
 
+def _package_boundary(project: Path, directory: Path) -> bool:
+    # Legacy cards can run without an inventory. Never cross a nested or unreadable manifest.
+    try:
+        _read_bytes(directory / "package.json", 256 * 1024, root=project)
+    except FileNotFoundError:
+        return False
+    except (OSError, GoalContractError):
+        return True
+    return True
+
+
 def _eslint_test_configs(project: Path, directory: Path) -> tuple[list[dict], bool]:
     observations = []
     incomplete = False
     for subdirectory in ("test", "tests"):
+        if _package_boundary(project, directory / subdirectory):
+            incomplete = True
+            continue
         for filename in _LEGACY_CONFIGS:
             path = directory / subdirectory / filename
             try:
@@ -288,6 +302,9 @@ def _strip_card(project: Path, owner: str, section: str) -> dict:
     observations = []
     incomplete = False
     for directory in (project / owner, project / owner / "src"):
+        if directory != project / owner and _package_boundary(project, directory):
+            incomplete = True
+            continue
         try:
             with bound_directory(project, directory) as binding:
                 target = directory if os.name == "nt" else binding.fd

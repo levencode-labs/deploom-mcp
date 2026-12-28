@@ -125,6 +125,22 @@ class MigrationProfileTests(unittest.TestCase):
         self.assertEqual(row["migrationPlan"]["repairs"], [])
         self.assertEqual(row["availableCodemods"], [])
 
+    def test_legacy_cards_do_not_read_another_package_as_root_code(self):
+        for folder in ("src", "tests"):
+            self.write(folder + "/package.json", json.dumps({"name": folder}))
+        self.write("src/main.cjs", "const strip = require('strip-json-comments');")
+        self.write("tests/.eslintrc.json", '{"env":{"mocha":true}}')
+        self.write(".eslintrc.json", "{}")
+        self.write("root.cjs", "const strip = require('strip-json-comments');")
+        for patterns in (["src", "tests"], ["src", "tests", "examples/**"]):
+            self.write("package.json", json.dumps({"workspaces": patterns}))
+            result = describe_requested_migrations(self.project, [
+                query("strip-json-comments", "3.1.1", "5.0.0"), query("eslint", "8.57.1", "9.0.0")])
+            strip, eslint = result["transitions"]
+            self.assertEqual([o["path"] for o in strip["observations"]], ["root.cjs"])
+            self.assertEqual(strip["localObservation"], "PARTIAL")
+            self.assertEqual(eslint["nestedTestConfigObservations"], [])
+
     def test_requested_input_validation_rejects_versions_and_unsafe_owners(self):
         for row in (query("react", "^18", "19.0.0"), query("react", "18.2.0", "18.2.0"),
                     query("react", "18.2.0", "19.0.0", owner="../outside")):
