@@ -139,12 +139,16 @@ def _assignments(domains, original, baseline, risks, candidate_risks=()):
             model = solver.model()
             indices = {k: model[x].as_long() for k, x in variables.items()}
         solver.add(z3.Or(*(x != indices[k] for k, x in variables.items())))
-        assignment = {k: domains[k][i] for k, i in indices.items()}
-        warnings = [r for k, i, consumer, r in risks if indices[k] == i and
-                    (not consumer or not assignment[consumer] or Version(assignment[consumer]) == baseline[consumer])]
-        target_warnings = [r for consumer, i, peer, j, r in candidate_risks
-                           if indices[consumer] == i and (not peer or indices[peer] == j)]
-        yield assignment, warnings, target_warnings
+        yield _proposal(domains, indices, baseline, risks, candidate_risks)
+
+
+def _proposal(domains, indices, baseline, risks, candidate_risks):
+    assignment = {k: domains[k][i] for k, i in indices.items()}
+    warnings = [r for k, i, consumer, r in risks if indices[k] == i and
+                (not consumer or not assignment[consumer] or Version(assignment[consumer]) == baseline[consumer])]
+    target_warnings = [r for consumer, i, peer, j, r in candidate_risks
+                       if indices[consumer] == i and (not peer or indices[peer] == j)]
+    return assignment, warnings, target_warnings
 
 
 def _candidate(request, assignment, original, sections):
@@ -239,6 +243,27 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
                     if assignment[name]:
                         yield assignment, warnings, target_warnings
 
+            # Extend only a measured failing combination, retaining every earlier companion.
+            # The caller appends new attempts as we yield, so a second parent can follow.
+            for attempt in attempts:
+                if any(a["status"] == "REVIEW_REQUIRED" for a in attempts):
+                    return
+                chain = attempt.get("conflictChain")
+                if not chain or attempt["changedTargets"] or attempt["reason"] != "TRIAL_NPM_ERESOLVE":
+                    continue
+                extras = {r["selector"]["name"]: r["exactTarget"] for r in attempt["request"]["scope"]
+                          if r["selector"]["name"] not in original}
+                versions = discovery.parent_options(chain, packages, original, domains | extras, len(choices))
+                for version in versions:
+                    parent = chain["requirements"][0]["from"]
+                    additions = [k + "=" + v for k, v in {**extras, parent: version}.items()]
+                    _, extended, fields, installed = _domains(request, additions, packages)
+                    sections.update(fields)
+                    baseline.update(installed)
+                    indices = {k: len(v) - 1 for k, v in extended.items()}
+                    yield _proposal(extended, indices, installed, _peer_risks(packages, extended),
+                                    discovery.peer_risks(extended))
+
         options = SimpleNamespace(install=False, approved_review=None, tsconfig=None, lint=None,
                                   advisory=None, review_lock_drift=artifact_snapshot is None, review_patch_bindings=review_patch_bindings,
                                   artifact_snapshot=artifact_snapshot, artifact_sha256=artifact_sha256)
@@ -250,6 +275,8 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
             for assignment, warnings, target_warnings in proposals():
                 proposal = _candidate(request, assignment, original, sections)
                 digest = canonical_digest(proposal)
+                if digest in skipped or any(a["requestDigest"] == digest for a in attempts):
+                    continue
                 if digest in exclude:
                     skipped.append(digest)
                     continue
@@ -261,7 +288,7 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
                 revised = [name for name in original if original[name]["exactTarget"] != assignment[name]]
                 attempts.append({"request": proposal, "requestDigest": digest, "additionalTargets": added,
                                  "changedTargets": revised, "originalGoal": not (added or revised),
-                                 "majorChanges": sum(bool(v) and Version(v).major != baseline[k]
+                                 "majorChanges": sum(bool(v) and Version(v).major != baseline[k].major
                                                      for k, v in assignment.items()),
                                  "baselinePeerRisks": warnings[:16], "riskCount": len(warnings), **trial})
                 if discovery is not None:

@@ -310,7 +310,7 @@ only a reason code. On an offline metadata miss, `cacheMiss.name` can
 identify the package. Check the registry and the cached response variant.
 
 With `--discover-related`, if the original search yields no reviewable
-option, DepLoom can extend it once within the same budget. A compound
+option, DepLoom can extend it within the same budget. A compound
 dependency and peer conflict on the original goal can suggest a newer
 direct provider in its current major. The original owner edge must match
 the lock, every subsequent edge must match cached registry metadata,
@@ -318,6 +318,31 @@ and the conflicting peer must be an original target.
 Look for `NPM_CONFLICT_PROVIDER` and compare additionalTargets. The
 diagnosis grants no permissions. Every trial runs offline with scripts
 disabled. Only a separate, explicitly approved verification can install.
+
+When npm rejects a target through a direct parent and one transitive
+adapter, inspect `discovery.parentSearches`. Discovery checks the exact
+root declaration, both lock bindings and cached records, including
+artifact identity. It scans up to 128 newer stable parent releases in
+ascending order. `retainedPin` counts versions still requiring the same
+adapter. `incompatible` counts rejected peer ranges. Ranges for a
+replacement adapter and ambiguous metadata count as `unknown`.
+A retained pin also counts as unknown if the parent's own binding to
+the peer changes. npm may install a second provider under that parent.
+`NO_CACHED_PIN_REPAIR` covers only adapter pins on this cached path.
+It says nothing about alternative placements or runtime compatibility.
+`INCOMPLETE` or a limit means the scan cannot rule out other options.
+Missing proof of the original path is reported in discovery.issues.
+
+`NPM_CONFLICT_PARENT` suggests up to two parent upgrades that drop
+the adapter or pin a different version without a known rejection of
+the requested peer. Check `replacementPin` (null for removal), including
+major versions. A new trial retains the failing request's original
+goals and companions and can expose the next parent. Compare actual
+attempts with the suggested versions. Exclusions and the shared budget
+can prevent a trial. Prefer fewer changed goals, fewer additional roots,
+fewer major upgrades and then fewer changed lock slots among reviewable
+attempts. These are proxies for disruption. Inspect affected source code
+before accepting an upgrade.
 
 ### Continue source discovery and check Less edits
 
