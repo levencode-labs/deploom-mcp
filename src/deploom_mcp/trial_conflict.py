@@ -96,16 +96,19 @@ def explain(output, manifest):
                 or lines[found + 1] != "node_modules/" + name):
             return
         path = _path(lines, failed + 1, manifest)
-        if not path or path[-1]["name"] != name:
+        if not path:
             return
         result = {"source": "NPM_ERESOLVE", "authority": "DIAGNOSTIC_ONLY",
                   "found": {"name": name, "version": version}, "requirements": path}
         if version is None:
             provider = _path(lines[:failed], found + 2, manifest, start=1)
-            if provider and provider[-1]["name"] == name:
+            if provider and provider[-1]["name"] == name == path[-1]["name"]:
                 return {**result, "status": "PROVIDER_VERSION_UNKNOWN", "providerRequirements": provider}
             return
-        if _root(manifest, name) != version or _matches(path[-1]["range"], version) is not False:
+        if _root(manifest, name) != version:
+            return
+        direct = path[-1]["name"] == name
+        if direct and _matches(path[-1]["range"], version) is not False:
             return
         peers = [i for i, s in enumerate(lines) if s.startswith("Conflicting peer dependency: ")]
         if len(peers) == 1 and peers[0] > failed:
@@ -114,14 +117,17 @@ def explain(output, manifest):
             target = _root(manifest, peer)
             branch = _path(lines, i + 2, manifest, start=1)
             if (branch and len(branch) > len(path) and lines[i + 1] == "node_modules/" + peer
-                    and branch[:len(path)] == path and branch[len(path)]["fromVersion"] != version
-                    and _matches(path[-1]["range"], branch[len(path)]["fromVersion"]) is True
+                    and branch[:len(path)] == path
                     and branch[-1]["name"] == peer and branch[-1]["kind"] in ("peer", "peerOptional")
                     and target and re.fullmatch(_VERSION, target)
                     and _matches(branch[-1]["range"], target) is False
                     and _matches(branch[-1]["range"], proposed) is True):
-                result["peerConflict"] = {"name": peer, "requested": target, "npmCandidate": proposed,
-                                          "requirements": branch[len(path):]}
-        return result
+                if not direct and peer == name:
+                    # npm named an intermediate dependency in the fatal block.
+                    return {**result, "requirements": branch}
+                if direct and branch[len(path)]["fromVersion"] != version:
+                    result["peerConflict"] = {"name": peer, "requested": target, "npmCandidate": proposed,
+                                              "requirements": branch[len(path):]}
+        return result if direct else None
     except (ValueError, IndexError, TypeError, AttributeError, OverflowError):
         return

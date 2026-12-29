@@ -73,6 +73,30 @@ class ConflictTests(TestCase):
                        BRANCH.replace("plugin@", "different@")):
             self.assertNotIn("peerConflict", explain(PRIMARY + branch, self.manifest))
 
+    def test_intermediate_dependency_rejoins_the_found_peer(self):
+        text = log("""code ERESOLVE
+Found: lint@2.0.0
+node_modules/lint
+  lint@"2.0.0" from the root project
+Could not resolve dependency:
+@org/adapter@"1.1.1" from other@1.0.0
+node_modules/other
+  other@"1.0.0" from the root project
+Conflicting peer dependency: lint@1.9.0
+node_modules/lint
+  peer lint@"^1" from @org/adapter@1.1.1
+  node_modules/@org/adapter
+    @org/adapter@"1.1.1" from other@1.0.0
+    node_modules/other
+      other@"1.0.0" from the root project""")
+        chain = explain(text, self.manifest)
+        self.assertEqual([e["name"] for e in chain["requirements"]], ["@org/adapter", "lint"])
+        self.assertNotIn("peerConflict", chain)
+        for bad in (text.replace("^1", "^2"), text.replace("adapter@1.1.1", "adapter@1.1.2"),
+                    text.replace('adapter@"1.1.1"', 'adapter@"^1"', 1),
+                    text.replace("lint@1.9.0", "lint@2.1.0"), text.split("Conflicting peer")[0]):
+            self.assertIsNone(explain(bad, self.manifest))
+
     def test_unknown_provider_is_not_a_proven_range_conflict(self):
         text = log("""code ERESOLVE
 Found: renderer@undefined
