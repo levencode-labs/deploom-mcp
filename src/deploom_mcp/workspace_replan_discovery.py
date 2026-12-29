@@ -72,8 +72,9 @@ def _packument(cache, registry, name):
     stable = sorted((v for v in versions if _STABLE.fullmatch(v)), key=Version)
     fields = ("name", "version", "dist", "deprecated", "dependencies", "optionalDependencies", "peerDependencies",
               "peerDependenciesMeta")
-    return digest, {v: {k: versions[v][k] for k in fields if k in versions[v]} for v in stable
-                    if isinstance(versions[v], dict)}
+    # Keep malformed stable entries visible so a scan cannot mistake them for absent releases.
+    return digest, {v: {k: versions[v][k] for k in fields if k in versions[v]}
+                    if isinstance(versions[v], dict) else None for v in stable}
 
 
 def _direct_names(packages):
@@ -98,6 +99,18 @@ def _matches(spec, version):
     return None
 
 
+def _edge_matches(record, edge):
+    name, kind = edge["name"], edge["kind"]
+    if not record or name in record.get("optionalDependencies", {}):
+        return False
+    if kind == "dependency":
+        return record.get("dependencies", {}).get(name) == edge["range"]
+    meta = record.get("peerDependenciesMeta", {})
+    return (name not in record.get("dependencies", {}) and record.get("peerDependencies", {}).get(name) == edge["range"]
+            and isinstance(meta, dict) and isinstance(meta.get(name, {}), dict)
+            and meta.get(name, {}).get("optional", False) is (kind == "peerOptional"))
+
+
 class RelatedDiscovery:
     def __init__(self, cache, registry, packages):
         self.cache = cache / "_cacache"
@@ -107,6 +120,7 @@ class RelatedDiscovery:
         self.records = {}
         self.issues = []
         self.evidence = []
+        self.parent_searches = {}
         self.limited = False
 
         from workspace_npm_lock_delta import _edges
@@ -247,18 +261,11 @@ class RelatedDiscovery:
         return choices
 
     def _confirms_edge(self, edge):
-        name, kind = edge["name"], edge["kind"]
+        kind = edge["kind"]
         if not _STABLE.fullmatch(edge["fromVersion"]) or kind not in ("dependency", "peer", "peerOptional"):
             return False
         record = self.record(edge["from"], edge["fromVersion"])
-        if not record or name in record.get("optionalDependencies", {}):
-            return False
-        if kind == "dependency":
-            return record.get("dependencies", {}).get(name) == edge["range"]
-        meta = record.get("peerDependenciesMeta", {})
-        return (name not in record.get("dependencies", {}) and record.get("peerDependencies", {}).get(name) == edge["range"]
-                and isinstance(meta, dict) and isinstance(meta.get(name, {}), dict)
-                and meta.get(name, {}).get("optional", False) is (kind == "peerOptional"))
+        return _edge_matches(record, edge)
 
     def conflict_provider(self, chain, packages, domains, original, choice_count):
         """One same-line direct provider, corroborated by the lock and cached metadata."""
@@ -291,6 +298,117 @@ class RelatedDiscovery:
                               "relatedName": parent, "relatedVersion": edge["fromVersion"],
                               "range": edge["range"], "changesOriginalTarget": False})
         return name, version
+
+    def parent_options(self, chain, packages, original, domains, choice_count):
+        """Trace one locked root -> adapter -> rejected goal. Only npm may validate a repair."""
+        from workspace_npm_lock_delta import _edges
+
+        path = chain.get("requirements", ())
+        if len(path) != 2 or path[0]["kind"] != "dependency" or path[1]["kind"] not in ("peer", "peerOptional"):
+            return ()
+        edge, conflict = path
+        parent, child, peer = edge["from"], edge["name"], conflict["name"]
+        target = chain["found"]["version"]
+        if (parent not in self.direct or parent in domains or child in self.direct or child in domains
+                or peer not in original or peer not in self.direct or original[peer]["exactTarget"] != target
+                or str(self.direct[peer][0]) == target or chain["found"]["name"] != peer
+                or _matches(conflict["range"], target) is not False):
+            return ()
+        current, declaration = self.direct[parent]
+        locked = conflict["fromVersion"]
+        if (str(current) != declaration or declaration != edge["fromVersion"] or conflict["from"] != child
+                or not _STABLE.fullmatch(locked)):
+            return ()
+        key = (parent, child, peer, target, locked, edge["range"], conflict["range"], conflict["kind"])
+        if key in self.parent_searches:
+            if len(domains) >= 12:
+                self.limited = True
+                return ()
+            return self.parent_searches[key]["candidates"]
+
+        for item, section, provider in ((edge, "dependencies", locked),
+                                        (conflict, "peerDependencies", str(self.direct[peer][0]))):
+            slot = "node_modules/" + item["from"]
+            row = packages.get(slot, {})
+            expected = (item["range"], ("node_modules/" + item["name"], provider))
+            if (row.get("link") or row.get("optional") or row.get("name", item["from"]) != item["from"]
+                    or row.get("version") != item["fromVersion"] or not _edge_matches(row, item)
+                    or _edges(packages, slot).get((section, item["name"])) != expected):
+                self.issue("PARENT_LOCK_UNCONFIRMED", parent, relatedName=child)
+                return ()
+            record = self.record(item["from"], item["fromVersion"])
+            if (not record or not _edge_matches(record, item)
+                    or row.get("integrity") != record["dist"]["integrity"]
+                    or row.get("resolved") != record["dist"]["tarball"]):
+                self.issue("PARENT_METADATA_UNCONFIRMED", parent, relatedName=item["from"])
+                return ()
+
+        def placement(row):
+            meta = row.get("peerDependenciesMeta", {})
+            return (row.get("peerDependencies", {}).get(peer),
+                    meta.get(peer) if isinstance(meta, dict) else meta,
+                    row.get("dependencies", {}).get(peer), row.get("optionalDependencies", {}).get(peer))
+
+        current_binding = placement(self.record(parent, declaration))
+        candidates = []
+        scan = self.parent_searches[key] = {
+            "parent": parent, "current": declaration, "dependency": child, "locked": locked,
+            "peer": peer, "target": target, "rejectedRange": conflict["range"],
+            "examined": 0, "retainedPin": 0, "incompatible": 0, "unknown": 0,
+            "candidates": candidates, "limited": False,
+        }
+        for version in self.versions(parent):
+            if Version(version) <= current:
+                continue
+            if (scan["examined"] >= _LIMITS["eligibleVersionsPerEdge"]
+                    or len(candidates) >= _LIMITS["choicesPerEdge"]):
+                self.limited = scan["limited"] = True
+                break
+            scan["examined"] += 1
+            scan["lastExamined"] = version
+            row = self.record(parent, version)
+            if (not row or child in row.get("optionalDependencies", {}) or child in row.get("peerDependencies", {})):
+                scan["unknown"] += 1
+                continue
+            pin = row.get("dependencies", {}).get(child)
+            if pin == locked:
+                scan["retainedPin"] += 1
+                # npm can nest a second provider when the parent drops its own peer.
+                if placement(row) != current_binding:
+                    scan["unknown"] += 1
+                continue
+            direct_peer = row.get("peerDependencies", {}).get(peer)
+            if direct_peer is not None and peer not in row.get("dependencies", {}):
+                compatible = _matches(direct_peer, target)
+                if compatible is not True:
+                    scan["unknown" if compatible is None else "incompatible"] += 1
+                    continue
+            if pin is not None:
+                adapter = self.record(child, pin) if _STABLE.fullmatch(pin) else None
+                if (not adapter or peer in adapter.get("dependencies", {})
+                        or peer in adapter.get("optionalDependencies", {})):
+                    scan["unknown"] += 1
+                    continue
+                spec = adapter.get("peerDependencies", {}).get(peer)
+                compatible = True if spec is None else _matches(spec, target)
+                if compatible is not True:
+                    scan["unknown" if compatible is None else "incompatible"] += 1
+                    continue
+            if (len(domains) >= 12 or choice_count + len(self.evidence) >= 32
+                    or len(self.evidence) >= _LIMITS["newChoices"]):
+                self.limited = scan["limited"] = True
+                break
+            candidates.append(version)
+            self.evidence.append({"kind": "NPM_CONFLICT_PARENT", "name": parent, "version": version,
+                                  "relatedName": child, "relatedVersion": locked, "replacementPin": pin,
+                                  "peer": peer, "target": target, "changesOriginalTarget": False})
+        if candidates:
+            scan["status"] = "TRIAL_CANDIDATES"
+        elif scan["unknown"] or scan["limited"]:
+            scan["status"] = "INCOMPLETE"
+        else:
+            scan["status"] = "NO_CACHED_PIN_REPAIR"
+        return candidates
 
     def peer_risks(self, domains):
         count = 0
@@ -334,9 +452,10 @@ class RelatedDiscovery:
 
     def report(self):
         status = ("OPTIONS_FOUND" if self.evidence else
-                  "INCOMPLETE" if self.issues or self.limited else "NO_RELATED_OPTIONS")
+                  "INCOMPLETE" if self.issues or self.limited or self.parent_searches else "NO_RELATED_OPTIONS")
         return {"source": "LOCAL_NPM_CACHE", "status": status, "limits": dict(_LIMITS),
-                "limited": self.limited, "options": self.evidence, "issues": self.issues}
+                "limited": self.limited, "options": self.evidence, "issues": self.issues,
+                **({"parentSearches": list(self.parent_searches.values())} if self.parent_searches else {})}
 
 
 def _direct_edges(row, direct):

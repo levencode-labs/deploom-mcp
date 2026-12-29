@@ -103,6 +103,14 @@ the root owner, the rejected range and the found version. Trace any
 peerConflict separately as an alternative considered by npm. Compare
 attempts, including NPM_CONFLICT_PROVIDER additions. Treat these paths as
 diagnostics only. Never infer a unique cause or permission to apply.
+For NPM_CONFLICT_PARENT compare discovery.parentSearches with actual
+attempts, including earlier companion upgrades. Report whether newer
+parent versions retain the incompatible pin or need missing evidence.
+NO_CACHED_PIN_REPAIR only covers this cached path. Check for nested
+providers when a parent drops a peer requirement. Avoid forcing
+a transitive override. If every examined version retains the pin, ask
+the parent maintainer about a compatible adapter or assess replacement.
+Prefer fewer extra roots and major changes, then check actual code impact.
 For PROVIDER_VERSION_UNKNOWN check both paths and obtain provider evidence
 before claiming an incompatibility. If cacheMiss names missing metadata,
 check the operator's offline cache

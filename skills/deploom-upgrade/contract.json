@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "name": "deploom-upgrade",
-  "contractVersion": "2.0.47",
+  "contractVersion": "2.0.48",
   "files": {
-    "SKILL.md": "976f354a82a34c5e8780fdaaae724bf2d4707d903cbb379299e2d18b504ae394",
+    "SKILL.md": "72f61a43128475071ac3a1789eaa024c9eaa06cbc001e2073de22b57c0d9bd48",
     "examples/blocked-upgrade.md": "b921b3ffd59d054ca69bddb7bc317450cc9c40d836cb1d44f5de86c9b974bfe4",
     "examples/plan-only.md": "ccfaad2b5e5f00678ff019e5988bb32e95ac2b82b6050a8786ab87295ca6883b",
     "examples/yellow-exclude-react.md": "379ccdd540513232fc5a2f396b2d9d3ee9cb4a420d7d27912ecd10c95b0da16b",
@@ -14,8 +14,8 @@
     "references/knowledge-inspection.md": "a9a21bde355e0d997fc85ad5a1413e739f23f0df0dc9a7bb781611eb72a9794e",
     "references/npm-workspaces.md": "d47af69bdbb64f19c708f80063262aecf2214aa28074948d4f474ae4e0a9c564",
     "references/preflight.md": "d806e1cf6732ceef3b0ea604f8893f381d31b616577d0a44eaf21d26f6d097a9",
-    "references/verification-policy.md": "cf453c5fd781ef6a942b8169cc98a01486db04b5c6eb0cef2342a4dff99eb4d2",
+    "references/verification-policy.md": "aea1a10de808c4c2149c1106223fa775f9809cfed6f8be1ff777baf1ce152806",
     "scripts/validate_evidence.py": "c830e7fb2ee5dc7b3bd156fd46193cb583e49b60bb39af96ccdd439894730ccb"
   },
-  "bundleSha256": "e8773e3481d251d2ea55b07a64fc36bb86da520956240b54073cf0cddf2e83c2"
+  "bundleSha256": "80716b07c87630091852915fe7cccb1cc9d8fa73a18c832df1102e8b5d9c4756"
 }
