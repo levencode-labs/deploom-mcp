@@ -295,6 +295,30 @@ registry metadata. Check each original and suggested goal separately.
 Missing or capped cache entries limit discovery. A suggested combination
 still needs its own verify-trial and explicit approval.
 
+### Read a failed standalone npm trial
+
+On ERESOLVE, inspect `conflictChain` on the trial or each replan attempt.
+Read `requirements` from the exact root owner to the range rejecting
+`found`. An optional `peerConflict` continues that path through a different
+provider considered by npm and shows the incompatible requested peer.
+For PROVIDER_VERSION_UNKNOWN, npm printed an undefined version. Compare
+providerRequirements and requirements, then check provider metadata.
+This does not prove a range mismatch. The npm candidate was considered only. Ordinary dependencies may coexist
+at different locations. This one reported path cannot establish that the
+whole graph is unsatisfiable. Unsupported or ambiguous output may give
+only a reason code. On an offline metadata miss, `cacheMiss.name` can
+identify the package. Check the registry and the cached response variant.
+
+With `--discover-related`, if the original search yields no reviewable
+option, DepLoom can extend it once within the same budget. A compound
+dependency and peer conflict on the original goal can suggest a newer
+direct provider in its current major. The original owner edge must match
+the lock, every subsequent edge must match cached registry metadata,
+and the conflicting peer must be an original target.
+Look for `NPM_CONFLICT_PROVIDER` and compare additionalTargets. The
+diagnosis grants no permissions. Every trial runs offline with scripts
+disabled. Only a separate, explicitly approved verification can install.
+
 ### Continue source discovery and check Less edits
 
 Use `migration-help PROJECT TRANSITIONS --continuation TOKEN` with

@@ -332,7 +332,7 @@ def _compare(original, proposed, changes, overrides, *, review_patch=False):
             "changedSlots": sum(before.get(p) != after.get(p) for p in (before.keys() | after.keys()) - {""})}
 
 
-def _offline(project, cache, manifest, raw, registry, held, before):
+def _offline(project, cache, manifest, raw, registry, held, before, captured=None):
     from workspace_npm_preflight import _workspace_npm_command, npm_package_version
 
     temp = Path(tempfile.gettempdir()).resolve()
@@ -353,7 +353,7 @@ def _offline(project, cache, manifest, raw, registry, held, before):
     _check_specs(manifest, held)
     with tempfile.TemporaryDirectory(prefix="deploom-trial-") as folder:
         result = _resolve(Path(folder) / "candidate", json.dumps(manifest).encode(), raw, cache,
-                          command, registry=registry, held=held, before=before)
+                          command, registry=registry, held=held, before=before, captured=captured)
     return result, npm
 
 
@@ -432,7 +432,7 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
             else:
                 for item in changes:
                     manifest[item["section"]][item["name"]] = item["toVersion"]
-                proposed, report["npm"] = _offline(project.resolve(), cache, manifest, raw, url, held, before)
+                proposed, report["npm"] = _offline(project.resolve(), cache, manifest, raw, url, held, before, captured)
                 if verification is not None and before is None:
                     captured.update(inputs=inputs, manifest=manifest, proposed=proposed, registry=url,
                                     held=held, changes=changes)
@@ -458,14 +458,21 @@ def trial_lock(project, request_path, *, cache=None, candidate=None, before=None
             outcome = scoped_override_trial(project, request, evaluate)
         else:
             outcome = _plan_native_intent(project, request, trial=evaluate, **({"prepare_trial": prepare} if extended else {}))
+        if "error" not in outcome or captured.keys() & {"conflictChain", "cacheMiss"}:
+            if (observe_npm_workspace(project, allow_root_only=True, native_intent=True)["inventoryDigest"]
+                    != report["inventoryDigest"] or _read_bytes(request_path.absolute(), 1024 * 1024) != request_raw):
+                raise GoalContractError("TRIAL_INPUT_CHANGED")
         if "error" in outcome:
+            if "conflictChain" in captured and outcome["error"]["code"] == "TRIAL_NPM_ERESOLVE":
+                chain = captured["conflictChain"]
+                report.update(conflictChain=chain, nextAction="CHECK_PROVIDER_VERSION"
+                              if chain["found"]["version"] is None else "REVIEW_CONFLICT_CHAIN")
+            if "cacheMiss" in captured and outcome["error"]["code"] == "TRIAL_NPM_ENOTCACHED":
+                report.update(cacheMiss=captured["cacheMiss"], nextAction="CHECK_OFFLINE_METADATA")
             for field in ("overrideReview", "package"):
                 if field in outcome["error"]:
                     report[field] = outcome["error"][field]
             raise GoalContractError(outcome["error"]["code"])
-        if (observe_npm_workspace(project, allow_root_only=True, native_intent=True)["inventoryDigest"]
-                != report["inventoryDigest"] or _read_bytes(request_path.absolute(), 1024 * 1024) != request_raw):
-            raise GoalContractError("TRIAL_INPUT_CHANGED")
         if candidate is not None:
             if hashlib.sha256(_read_bytes(candidate.absolute(), _LIMIT)).hexdigest() != report["suppliedLockSha256"]:
                 raise GoalContractError("TRIAL_INPUT_CHANGED")

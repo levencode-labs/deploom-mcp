@@ -25,7 +25,7 @@ Deploom MCP связывает движок планирования завис�
 
 Если обновление React заблокировано, [проверьте ограничения](docs/WORKSPACE_GOAL_REQUEST.md#read-only-react-peer-review) перед согласованием дополнительных пакетов. Локально можно [повторить разрешение npm](docs/LOCK_DRIFT.md) и [сравнить охват ESLint, Stylelint или Vitest](docs/CHECK_COVERAGE.md). Диагностика не даёт разрешения на применение обновления.
 
-В MCP 0.2.49 входят Core 0.1.27 ревизии `acae4bf33827` и Skill 2.0.46. Отдельные инструкции описывают [разбор ошибок обновления](docs/FAILURE_DIAGNOSIS.md), [применимость рекомендаций из данных v4](docs/typed-knowledge.md) и [локальную диагностику](docs/diagnostics.md). [Скачать wheel и манифест релиза 0.2.49](https://github.com/levencode-labs/deploom-mcp/releases/tag/v0.2.49).
+В MCP 0.2.50 входят Core 0.1.27 ревизии `acae4bf33827` и Skill 2.0.47. Отдельные инструкции описывают [разбор ошибок обновления](docs/FAILURE_DIAGNOSIS.md), [применимость рекомендаций из данных v4](docs/typed-knowledge.md) и [локальную диагностику](docs/diagnostics.md). [Скачать wheel и манифест релиза 0.2.50](https://github.com/levencode-labs/deploom-mcp/releases/tag/v0.2.50).
 
 ## Возможности
 

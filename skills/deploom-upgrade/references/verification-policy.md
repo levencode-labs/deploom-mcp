@@ -98,6 +98,16 @@ support from this comparison. For a root dev target that also supplies a
 peer, review the unchanged peer range and both provider versions explicitly.
 A trial approval covers the disposable checks only.
 
+When a standalone trial or replan attempt has conflictChain, explain
+the root owner, the rejected range and the found version. Trace any
+peerConflict separately as an alternative considered by npm. Compare
+attempts, including NPM_CONFLICT_PROVIDER additions. Treat these paths as
+diagnostics only. Never infer a unique cause or permission to apply.
+For PROVIDER_VERSION_UNKNOWN check both paths and obtain provider evidence
+before claiming an incompatibility. If cacheMiss names missing metadata,
+check the operator's offline cache
+and registry response variant. Keep offline mode and strict peer checks.
+
 For incomplete npm locks, inspect artifact-gaps first. Get an independently
 pinned snapshot from the operator outside the project. Never trust a digest
 from a checkout or infer missing integrity from a cached file alone. Keep

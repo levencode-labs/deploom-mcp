@@ -175,6 +175,7 @@ def _evaluate(project, cache, path, request, inventory, options):
     delta = trial.get("lockCheck", {})
     return {"status": "REVIEW_REQUIRED" if checked else "BLOCKED_OR_UNPROVEN",
             "reason": result.get("reason"), "nextAction": "VERIFY_SEPARATELY" if checked else trial.get("nextAction"),
+            **{k: trial[k] for k in ("conflictChain", "cacheMiss") if k in trial},
             "lockCode": delta.get("code"), "held": delta.get("declaration"),
             "candidateDigest": trial.get("candidateDigest"), "changedSlots": trial.get("changedSlots"),
             "patchBindings": result.get("review", {}).get("ordinaryPatchBindings", []),
@@ -198,7 +199,7 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
         inventory, packages, inputs = snapshot()
         original, domains, sections, baseline = _domains(request, choices, packages)
         discovery = None
-        candidate_risks = []
+        found = []
         if discover_related:
             requested = _requested_registry(request, online_metadata=True)
             configured = os.environ.get("DEPLOOM_WORKSPACE_NPM_REGISTRY")
@@ -216,8 +217,28 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
             discovery = RelatedDiscovery(cache, registry, packages)
             found = discovery.discover(original, domains, len(choices))
             original, domains, sections, baseline = _domains(request, (*choices, *found), packages)
-            candidate_risks = list(discovery.peer_risks(domains))
-        risks = _peer_risks(packages, domains)
+
+        def proposals():
+            def ranked():
+                targets = list(discovery.peer_risks(domains)) if discovery else ()
+                return _assignments(domains, original, baseline, _peer_risks(packages, domains), targets)
+
+            yield from ranked()
+            if (not discovery or not attempts or not attempts[0]["originalGoal"]
+                    or any(a["status"] == "REVIEW_REQUIRED" for a in attempts)):
+                return
+            option = discovery.conflict_provider(attempts[0].get("conflictChain", {}), packages, domains, original,
+                                                 len(choices) + len(found))
+            if option:
+                name, version = option
+                _, extended, fields, installed = _domains(request, (*choices, *found, name + "=" + version), packages)
+                domains.update(extended)
+                sections.update(fields)
+                baseline.update(installed)
+                for assignment, warnings, target_warnings in ranked():
+                    if assignment[name]:
+                        yield assignment, warnings, target_warnings
+
         options = SimpleNamespace(install=False, approved_review=None, tsconfig=None, lint=None,
                                   advisory=None, review_lock_drift=artifact_snapshot is None, review_patch_bindings=review_patch_bindings,
                                   artifact_snapshot=artifact_snapshot, artifact_sha256=artifact_sha256)
@@ -226,7 +247,7 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
         parent = Path(tempfile.gettempdir()).resolve(strict=True)
         _require(not parent.is_relative_to(project.resolve(strict=True)), "REPLAN_UNSAFE_TEMP")
         with tempfile.TemporaryDirectory(prefix="deploom-search-", dir=parent) as tmp:
-            for assignment, warnings, target_warnings in _assignments(domains, original, baseline, risks, candidate_risks):
+            for assignment, warnings, target_warnings in proposals():
                 proposal = _candidate(request, assignment, original, sections)
                 digest = canonical_digest(proposal)
                 if digest in exclude:

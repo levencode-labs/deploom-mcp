@@ -241,7 +241,7 @@ def _npm_flags(folder, cache, registry, held):
     return argv
 
 
-def _resolve(folder, manifest, lock, cache, command, *, registry=_REGISTRY, held=None, before=None):
+def _resolve(folder, manifest, lock, cache, command, *, registry=_REGISTRY, held=None, before=None, captured=None):
     from verification_process_supervisor import run_supervised
 
     folder.mkdir()
@@ -257,6 +257,18 @@ def _resolve(folder, manifest, lock, cache, command, *, registry=_REGISTRY, held
         if held is not None:
             for reason in ("ENOTCACHED", "ETARGET", "ERESOLVE", "EBADENGINE"):
                 if re.search(rf"(?m)^npm (?:error|ERR!) code {reason}\b", proc.stdout or ""):
+                    if reason == "ENOTCACHED" and captured is not None:
+                        from deploom_mcp.trial_conflict import missing_metadata
+
+                        missing = missing_metadata(proc.stdout, registry)
+                        if missing:
+                            captured["cacheMiss"] = missing
+                    if reason == "ERESOLVE" and captured is not None:
+                        from deploom_mcp.trial_conflict import explain
+
+                        chain = explain(proc.stdout, json.loads(manifest))
+                        if chain:
+                            captured["conflictChain"] = chain
                     raise GoalContractError("TRIAL_NPM_" + reason)
         raise GoalContractError("LOCK_DRIFT_NPM_FAILED")
     if _read_bytes(folder / "package.json", 2 * 1024 * 1024) != manifest:
