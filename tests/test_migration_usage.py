@@ -11,6 +11,34 @@ class MissingParserTests(unittest.TestCase):
             result=inspect_usage(Path(temp),['vite'],Path(temp)/'state',deadline=time.monotonic()+5,source_identity='a'*64)
         self.assertEqual(result['status'],'UNKNOWN');self.assertEqual(result['unusedControls'],[])
 
+class InspectionOptionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_inspection_is_explicit_and_never_changes_planning_authority(self):
+        from deploom_mcp import workspace_edits as edits
+        request = dict(schemaVersion=3, goalKind="TARGETED_UPGRADE", responseMode="EDITS", editsStrategy="NATIVE_INTENT")
+        blocked = dict(ok=False, error={"code": "HELD_LOCK_PROVIDER_CHANGED"}, inventoryDigest="a"*64,
+                       executionReady=False, applyAuthorized=False)
+        with patch.object(edits, "_plan_native_intent", side_effect=lambda *args: blocked.copy()) as plan, \
+                patch.object(edits, "_replacement_impact", return_value={"status": "UNKNOWN"}) as inspect:
+            for invalid in [None, [], ["a"]*2, "a", ["../a"], [{}], ["a","b","c","d"]]:
+                result = await edits.plan_workspace_edits(".", dict(request, inspectPackages=invalid))
+                self.assertEqual(result["error"]["code"], "INVALID_INSPECT_PACKAGES")
+            plan.assert_not_called()
+            self.assertEqual(await edits.plan_workspace_edits(".", request), blocked)
+            inspect.assert_not_called()
+            deep = dict(request, inspectPackages=["@demo/kit"])
+            result = await edits.plan_workspace_edits(".", deep)
+            plan.assert_called_with(Path("."), request)
+            inspect.assert_called_once_with(Path("."), deep["inspectPackages"])
+            self.assertEqual(result, dict(blocked, replacementImpact={"status": "UNKNOWN"}))
+            plan.side_effect = lambda *args: {"ok": False, "error": {"code": "INVALID_REQUEST"}}
+            self.assertNotIn("replacementImpact", await edits.plan_workspace_edits(".", deep))
+            self.assertEqual(inspect.call_count, 1)
+            stripped = {"ok": False, "error": {"code": "NATIVE_INTENT_BASELINE_ARTIFACT_UNPROVEN"}}
+            plan.side_effect = lambda *args: stripped.copy()
+            self.assertEqual(await edits.plan_workspace_edits(".", deep),
+                             dict(stripped, replacementImpact={"status": "UNKNOWN"}))
+
+
 @unittest.skipUnless(HOST_PARSER.is_file(),'requires explicitly configured existing host TypeScript6.0.3; unavailable means production UNKNOWN')
 class ActualTypeScriptBoundaryTests(unittest.TestCase):
     def setUp(self):
@@ -18,6 +46,37 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
         self.sha=hashlib.sha256(HOST_PARSER.read_bytes()).hexdigest();self.env=patch.dict(os.environ,{'DEPLOOM_MCP_TYPESCRIPT_PATH':str(HOST_PARSER),'DEPLOOM_MCP_TYPESCRIPT_SHA256':self.sha});self.env.start();self.addCleanup(self.env.stop)
     def inspect(self):return inspect_usage(self.project,['strip-json-comments','vite'],self.state,deadline=time.monotonic()+15,source_identity='a'*64)
     def write(self,name,text):p=self.project/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text,encoding='utf-8')
+    def test_opt_in_jsx_follows_imports_excludes_shadowed_tags_and_values(self):
+        from deploom_mcp.workspace_edits import _replacement_impact
+        self.write("editor.tsx", """
+            import Box, { Editor as Write, type Hidden } from 'kit';
+            import * as UI from 'kit/sub';
+            const view = <Box><Write value="private" {...rest} /><UI.Tool open /></Box>;
+            const hidden = (Write) => <Write ignored />;
+            const wrong = <Hidden />;
+            const label = Box['private'];
+            import { "private" as Private } from "kit/sub?private";
+            const maybe = <Private />;
+        """)
+        def normal():
+            return inspect_usage(self.project, ["kit"], self.state, deadline=time.monotonic()+15,
+                                 source_identity=None, sample=True)
+        before = normal()
+        from deploom_mcp.migration_usage import syntax_cache
+        with patch.dict(os.environ, {"DEPLOOM_MCP_STATE_DIR": str(self.state)}), \
+                patch.object(syntax_cache, "select", side_effect=AssertionError), \
+                patch.object(syntax_cache, "remember", side_effect=AssertionError):
+            result = _replacement_impact(self.project, ["kit", "indirect"])
+        self.assertNotIn("private", json.dumps(result))
+        first, second = result["packages"]
+        self.assertEqual(second["filesObserved"], 0)
+        self.assertEqual(first["filesObserved"], 1)
+        self.assertEqual([(x["component"], x["props"], x["spread"]) for x in first["sites"]
+                          if x["form"] == "JSX_COMPONENT"],
+                         [("default", [], False), ("Editor", ["value"], True), ("Tool", ["open"], False)])
+        self.assertEqual(before["observations"], normal()["observations"])
+        self.assertFalse(any(x["form"] == "JSX_COMPONENT" for x in before["observations"]))
+
     def test_incremental_cache_reparses_changed_bindings_configs_and_paths(self):
         from deploom_mcp import migration_usage as usage
         self.write('a.cjs', "const v = require('vite'); v.build();")
@@ -27,6 +86,8 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
         batches = []
 
         def trace(args, **kwargs):
+            if os.name == "posix":
+                self.assertEqual(Path(args[-1]).stat().st_mode & 0o077, 0)
             inp = json.loads(Path(args[-1]).read_bytes())
             batches.append([row['path'] for row in inp['files']])
             return real(args, **kwargs)

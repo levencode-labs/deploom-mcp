@@ -48,7 +48,7 @@ def _buffer_profile(files, project):
 
 
 def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=None,buffer_check=False,priority=None,
-                  sample=False,continuation=None,scan_context=None):
+                  sample=False,continuation=None,scan_context=None,jsx=False):
     if continuation is not None and not sample:
         return _app(reason='USAGE_CONTINUATION_INVALID')
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE');project=Path(project);state=Path(state)
@@ -78,7 +78,7 @@ def inspect_usage(project,packages,state,*,deadline,source_identity,config_keys=
     try:
         with selected_root(project, _safe(project, directory=True)) as root_handle:
             return _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys,
-                            root_handle, buffer_check, priority, sample, continuation, scan_context)
+                            root_handle, buffer_check, priority, sample, continuation, scan_context, jsx)
     except (OSError, GoalContractError):
         return _app(reason='USAGE_ROOT_UNAVAILABLE')
 
@@ -97,7 +97,7 @@ def _parse_files(payload, state, node, helper, parser, env, deadline, *, type_ch
     try:
         _plain_under(input_path, state)
         state.mkdir(parents=True, exist_ok=True)
-        with input_path.open('xb') as stream:
+        with open(input_path, 'xb', opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
             created = True
             stream.write(payload)
         remaining = deadline - time.monotonic()
@@ -190,7 +190,7 @@ def _collect_all(project, config_keys, root_handle, deadline):
 
 
 def _inspect(project, packages, state, parser, expected, deadline, source_identity, config_keys, root_handle,
-             buffer_check, priority, sample, continuation, scan_context):
+             buffer_check, priority, sample, continuation, scan_context, jsx):
     result=_app(reason='LOCAL_INSPECTION_UNAVAILABLE')
     helper=Path(__file__).with_name('migration_usage.cjs');helper_digest=digest(helper.read_bytes())
     node=shutil.which('node')
@@ -220,6 +220,8 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             files, identities, coverage = _collect_all(project, config_keys, root_handle, deadline)
         profile = _buffer_profile(files, project) if buffer_check else None
         payload = {'packages': packages, 'files': files, 'priority': priority or {}}
+        if jsx:
+            payload['jsx'] = True
         if sample:
             payload['directed'] = True
         if profile:
@@ -227,7 +229,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
         full_payload = encoded(payload)
         if len(full_payload) > 2 * 1024 * 1024:
             return _app(reason='USAGE_PARSER_INCOMPLETE')
-        keys, hits, missing = syntax_cache.select(files, identities, context)
+        keys, hits, missing = ({}, {}, files) if jsx else syntax_cache.select(files, identities, context)
         if profile:
             # The type probe depends on the full profile, never reuse file-local hits.
             hits, missing = {}, files
@@ -273,7 +275,8 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
                         return _app(status='STALE', reason='USAGE_SOURCE_CHANGED')
         if time.monotonic() >= deadline:
             return _app(reason='USAGE_DEADLINE')
-        syntax_cache.remember(keys, parsed, context)
+        if not jsx:
+            syntax_cache.remember(keys, parsed, context)
         hashes = dict(identities)
         for row in parsed['observations']:
             row['beforeSha256'] = hashes[row['path']]
@@ -283,7 +286,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             for row in result['bufferProbe'].get('locations', []):
                 row['beforeSha256'] = hashes[row['path']]
         coverage.update({name: parsed[name] for name in _PARSER_COUNTS})
-        if next_receipt is not None:
+        if next_receipt is not None and not jsx:
             try:
                 coverage['continuation'] = discovery.save_receipt(state, next_receipt)
             except (OSError, GoalContractError):

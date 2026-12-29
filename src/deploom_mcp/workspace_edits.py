@@ -143,6 +143,48 @@ def _save_patch(project: Path, patch: bytes) -> dict:
     return {"path": stream.name, "sha256": hashlib.sha256(patch).hexdigest(), "format": "GIT_UNIDIFF_ZERO"}
 
 
+def _valid_inspection(packages) -> bool:
+    from deploom_mcp.knowledge_contract_v2 import PKG
+
+    return (isinstance(packages, list) and 1 <= len(packages) <= 3
+            and all(isinstance(p, str) and PKG.fullmatch(p) for p in packages)
+            and len(set(packages)) == len(packages))
+
+
+def _replacement_impact(project: Path, packages: list[str]) -> dict:
+    import time
+    from deploom_mcp.migration_usage import inspect_usage
+
+    scan = inspect_usage(project, packages, configured_state_root(), deadline=time.monotonic() + 25,
+                         source_identity=None, sample=True, jsx=True)
+    coverage = scan.get("localCoverage") or {}
+    report = {
+        "authority": "SYNTAX_ONLY", "status": scan["status"], "reason": scan["reason"],
+        "coverage": {key: coverage[key] for key in ("discoveryFiles", "scanned", "limitReached",
+                     "discoveryStopReason", "oversizedFiles", "unreadable", "unsupported", "deferredCandidates",
+                     "parseErrors", "omittedObservations", "omittedSymbols") if key in coverage},
+        "review": "Lower bounds only. Check wrapper callers, re-exports, spreads and package defaults. "
+                  "No direct match cannot rule out indirect use. Typecheck and test any replacement.",
+        "packages": [],
+    }
+    for package in packages:
+        rows = [row for row in scan.get("observations", []) if row["package"] == package]
+        sites = []
+        for row in sorted(rows, key=lambda x: x["form"] != "JSX_COMPONENT"):
+            site = {key: row[key] for key in ("path", "line", "form", "typeOnly", "props", "spread") if key in row}
+            # Never echo module query strings, computed property values or string-literal exports.
+            if row["form"] == "JSX_COMPONENT" and re.fullmatch(r"[\w$]+", row["component"]):
+                site["component"] = row["component"]
+            if row["form"] in {"DEFAULT_IMPORT", "MODULE_IMPORT", "MODULE_REEXPORT"}:
+                site["symbols"] = [s for s in row.get("knownImportedSymbols", []) if re.fullmatch(r"[\w$]+", s)]
+            if len(json.dumps([*sites, site])) > 3000:
+                break
+            sites.append(site)
+        report["packages"].append({"package": package, "filesObserved": len({r["path"] for r in rows}),
+                                   "sites": sites, "sitesOmitted": len(rows) - len(sites)})
+    return report
+
+
 def _validate_edits_request(request: dict) -> None:
     if (request.get("schemaVersion") != 3 or request.get("goalKind") != "TARGETED_UPGRADE"
             or request.get("responseMode") != "EDITS" or "preflight" in request):
@@ -196,6 +238,18 @@ async def plan_workspace_edits(project_path: str, request: dict) -> dict:
         _validate_edits_request(request)
     except GoalContractError as exc:
         return {"ok": False, "error": {"code": exc.code}}
+    if "inspectPackages" in request:
+        request = request.copy()
+        packages = request.pop("inspectPackages")
+        if not _valid_inspection(packages):
+            return {"ok": False, "error": {"code": "INVALID_INSPECT_PACKAGES"}}
+        result = await plan_workspace_edits(project_path, request)
+        # A stripped lock can block native planning before it returns an inventory digest.
+        if result.get("ok") or result.get("error", {}).get("code") in {
+            "HELD_LOCK_PROVIDER_CHANGED", "NATIVE_INTENT_BASELINE_ARTIFACT_UNPROVEN",
+        }:
+            result["replacementImpact"] = await asyncio.to_thread(_replacement_impact, Path(project_path), packages)
+        return result
     if "editsStrategy" in request:
         return await asyncio.to_thread(_plan_native_intent, Path(project_path), request)
 
@@ -399,6 +453,7 @@ def main() -> int:
     search.add_argument("--option", action="append", default=[], metavar="PACKAGE=VERSION",
                         help="additional version of a target or optional upgrade of another root declaration")
     search.add_argument("--review-patch-bindings", action="store_true")
+    search.add_argument("--inspect-package", action="append", help="inspect direct local source uses (up to 3 packages)")
     search.add_argument("--discover-related", action="store_true", help="look for related root upgrades in the local npm cache")
     search.add_argument("--exclude", action="append", default=[], metavar="REQUEST_SHA256")
     search.add_argument("--budget", type=int, default=4, choices=range(1, 9))
@@ -489,9 +544,13 @@ def main() -> int:
     if args.operation == "replan":
         from deploom_mcp.workspace_replan import replan
 
+        if args.inspect_package and not _valid_inspection(args.inspect_package):
+            parser.error("expected 1-3 distinct package names for --inspect-package")
         result = replan(project, args.request, args.cache, args.option, args.exclude, args.budget,
                         review_patch_bindings=args.review_patch_bindings, discover_related=args.discover_related,
                         artifact_snapshot=args.artifact_snapshot, artifact_sha256=args.artifact_sha256)
+        if args.inspect_package and result.get("attempts"):
+            result["replacementImpact"] = _replacement_impact(project, args.inspect_package)
         print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
         return 0 if result["status"] == "REVIEW_REQUIRED" else 1
     if args.operation == "migration-help":
