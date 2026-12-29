@@ -70,7 +70,8 @@ def _packument(cache, registry, name):
             or len(versions) > _LIMITS["versionsPerPackument"]):
         raise ValueError
     stable = sorted((v for v in versions if _STABLE.fullmatch(v)), key=Version)
-    fields = ("name", "version", "dist", "deprecated", "dependencies", "optionalDependencies", "peerDependencies")
+    fields = ("name", "version", "dist", "deprecated", "dependencies", "optionalDependencies", "peerDependencies",
+              "peerDependenciesMeta")
     return digest, {v: {k: versions[v][k] for k in fields if k in versions[v]} for v in stable
                     if isinstance(versions[v], dict)}
 
@@ -244,6 +245,52 @@ class RelatedDiscovery:
                           {"kind": "LOCK_PEER_PROVIDER", "relatedName": name, "relatedVersion": version, "range": spec,
                            **({"consumerName": consumer} if direct_slot and consumer in self.direct else {})}, depth)
         return choices
+
+    def _confirms_edge(self, edge):
+        name, kind = edge["name"], edge["kind"]
+        if not _STABLE.fullmatch(edge["fromVersion"]) or kind not in ("dependency", "peer", "peerOptional"):
+            return False
+        record = self.record(edge["from"], edge["fromVersion"])
+        if not record or name in record.get("optionalDependencies", {}):
+            return False
+        if kind == "dependency":
+            return record.get("dependencies", {}).get(name) == edge["range"]
+        meta = record.get("peerDependenciesMeta", {})
+        return (name not in record.get("dependencies", {}) and record.get("peerDependencies", {}).get(name) == edge["range"]
+                and isinstance(meta, dict) and isinstance(meta.get(name, {}), dict)
+                and meta.get(name, {}).get("optional", False) is (kind == "peerOptional"))
+
+    def conflict_provider(self, chain, packages, domains, original, choice_count):
+        """One same-line direct provider, corroborated by the lock and cached metadata."""
+        if not chain.get("peerConflict") or len(chain["requirements"]) != 1:
+            return
+        edge = chain["requirements"][0]
+        name, parent = edge["name"], edge["from"]
+        if edge["kind"] != "dependency" or name not in self.direct or name in domains or parent in domains:
+            return
+        row = packages.get("node_modules/" + parent, {})
+        peer = chain["peerConflict"]
+        if (peer["name"] not in original or original[peer["name"]]["exactTarget"] != peer["requested"]
+                or peer["name"] not in self.direct or str(self.direct[peer["name"]][0]) == peer["requested"]):
+            return
+        version = peer["requirements"][0]["fromVersion"]
+        baseline, declared = self.direct[name]
+        if (row.get("name", parent) != parent or row.get("link") or row.get("version") != edge["fromVersion"]
+                or row.get("dependencies", {}).get(name) != edge["range"] or name in row.get("optionalDependencies", {})
+                or chain["found"]["version"] != declared or declared != str(baseline)
+                or not _STABLE.fullmatch(version) or Version(version).major != baseline.major
+                or Version(version) <= baseline or _matches(edge["range"], version) is not True):
+            return
+        if len(domains) >= 12 or choice_count >= 32 or len(self.evidence) >= _LIMITS["newChoices"]:
+            self.limited = True
+            return
+        if not all(self._confirms_edge(item) for item in peer["requirements"]):
+            self.issue("CONFLICT_PROVIDER_UNAVAILABLE", name, version=version)
+            return
+        self.evidence.append({"kind": "NPM_CONFLICT_PROVIDER", "name": name, "version": version,
+                              "relatedName": parent, "relatedVersion": edge["fromVersion"],
+                              "range": edge["range"], "changesOriginalTarget": False})
+        return name, version
 
     def peer_risks(self, domains):
         count = 0
