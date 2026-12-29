@@ -1,6 +1,5 @@
 """Bounded local candidate discovery for explicit migration requests."""
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import groupby, islice
 import json
@@ -80,7 +79,7 @@ class Candidate:
     keys: dict
 
 
-def _inventory(project, root_handle, config_keys, deadline, start, end):
+def _inventory(project, root_handle, config_keys, deadline, start, end, classify):
     entries = []
     eligible = 0
     metadata_bytes = 0
@@ -130,7 +129,7 @@ def _inventory(project, root_handle, config_keys, deadline, start, end):
             blocked = not _valid_part(child.name) or linked
             descends = directory and not blocked and child.name not in EXCLUDED and len(parts) < _MAX_DEPTH
             if parts > start:
-                task = None
+                sha = None
                 if blocked:
                     kind = 'UNSAFE'
                 elif directory:
@@ -150,10 +149,10 @@ def _inventory(project, root_handle, config_keys, deadline, start, end):
                             if metadata_bytes + info.st_size > _MAX_DISCOVERY_BYTES:
                                 return stop('DISCOVERY_BYTE_BUDGET')
                             metadata_bytes += info.st_size
-                            kind, task = 'SOURCE', (info.st_size, keys, config)
+                            kind, sha = classify(path, binding, parts, info.st_size, keys, config)
                     else:
                         kind = 'IGNORED'
-                entries.append((parts, kind, task))
+                entries.append((parts, kind, sha))
             if descends:
                 try:
                     with bound_directory(parent, path, binding.fd) as child_binding:
@@ -170,35 +169,7 @@ def _inventory(project, root_handle, config_keys, deadline, start, end):
     return entries, stopped
 
 
-def _source_groups(entries):
-    tasks = ((index, parts, task[0]) for index, (parts, _kind, task) in enumerate(entries) if task is not None)
-    for folder, group in groupby(tasks, key=lambda row: row[1][:-1]):
-        while batch := list(islice(group, 32)):
-            yield folder, batch
-
-
-def _read_batch(project, root_handle, folder, batch, deadline):
-    parent = project.joinpath(*folder)
-    reads = []
-    try:
-        with bound_directory(project, parent, root_handle) as binding:
-            for index, parts, expected_size in batch:
-                if time.monotonic() >= deadline:
-                    break
-                try:
-                    raw = _read_bytes(parent / parts[-1], expected_size, parent_binding=binding)
-                except (OSError, GoalContractError):
-                    raw = None
-                reads.append((index, raw))
-    except (OSError, GoalContractError):
-        return [(index, None) for index, _, _ in batch]
-    return reads
-
-
 def _walk(project, root_handle, packages, priority, config_keys, deadline, *, start=(), end=()):
-    # Leave room for cold filesystem reads even if enumeration itself hits the wall budget.
-    inventory_deadline = deadline - min(8, max(0, deadline - time.monotonic()) / 3)
-    entries, stopped = _inventory(project, root_handle, config_keys, inventory_deadline, start, end)
     literal = _literal_pattern(packages, subpaths=True)
     symbols = {}
     for changes in priority.values():
@@ -206,56 +177,39 @@ def _walk(project, root_handle, packages, priority, config_keys, deadline, *, st
             if change['specifier']:
                 symbols.setdefault(change['specifier'], []).append(change['symbols'])
     preferred = _literal_pattern(symbols)
-    outcomes = {}
     candidates = []
     read_bytes = 0
-    cut = len(entries)
 
-    groups = _source_groups(entries)
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        while batches := list(islice(groups, 8)):
-            futures = [pool.submit(_read_batch, project, root_handle, folder, batch, deadline)
-                       for folder, batch in batches]
-            for (_, batch), future in zip(batches, futures, strict=True):
-                reads = future.result()
-                for index, raw in reads:
-                    if raw is None:
-                        outcomes[index] = ('UNREADABLE_SOURCE', None)
-                        continue
-                    read_bytes += len(raw)
-                    sha = digest(raw)
-                    try:
-                        source = raw.decode('utf-8-sig')
-                    except UnicodeDecodeError:
-                        outcomes[index] = ('INVALID_ENCODING', sha)
-                        continue
-                    # Check both spellings. Normalization can only admit extra candidates, never a finding.
-                    normalized = _ESCAPE.sub(_unescape, source) if '\\' in source else source
-                    matched = set(literal.findall(source)) if literal else set()
-                    if literal and normalized != source:
-                        matched.update(literal.findall(normalized))
-                    parts, _, (_, keys, config) = entries[index]
-                    if not (matched or config):
-                        outcomes[index] = ('PREFILTERED', sha)
-                        continue
-                    profile_specs = set(preferred.findall(source)) if preferred else set()
-                    if preferred and normalized != source:
-                        profile_specs.update(preferred.findall(normalized))
-                    important = bool(keys) or any(not group or any(symbol in normalized or symbol in source for symbol in group)
-                                              for specifier in profile_specs for group in symbols[specifier])
-                    candidates.append(Candidate('/'.join(parts), sha, len(raw), matched, important, keys))
-                    outcomes[index] = ('CANDIDATE', sha)
-                if len(reads) != len(batch):
-                    for remaining in futures:
-                        remaining.cancel()
-                    cut = batch[len(reads)][0]
-                    stopped = 'DISCOVERY_TIME_BUDGET'
-                    break
-            else:
-                continue
-            break
+    def classify(path, binding, parts, size, keys, config):
+        # Read while the parent is already bound. Reopening its entire ancestor chain
+        # for each group of files consumed most of the discovery budget on Windows.
+        nonlocal read_bytes
+        try:
+            raw = _read_bytes(path, size, parent_binding=binding)
+        except (OSError, GoalContractError):
+            return 'UNREADABLE_SOURCE', None
+        read_bytes += len(raw)
+        sha = digest(raw)
+        try:
+            source = raw.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            return 'INVALID_ENCODING', sha
+        # Check both spellings. Normalization can only admit extra candidates, never a finding.
+        normalized = _ESCAPE.sub(_unescape, source) if '\\' in source else source
+        matched = set(literal.findall(source)) if literal else set()
+        if literal and normalized != source:
+            matched.update(literal.findall(normalized))
+        if not (matched or config):
+            return 'PREFILTERED', sha
+        profile_specs = set(preferred.findall(source)) if preferred else set()
+        if preferred and normalized != source:
+            profile_specs.update(preferred.findall(normalized))
+        important = bool(keys) or any(not group or any(symbol in normalized or symbol in source for symbol in group)
+                                  for specifier in profile_specs for group in symbols[specifier])
+        candidates.append(Candidate('/'.join(parts), sha, len(raw), matched, important, keys))
+        return 'CANDIDATE', sha
 
-    visited = [(parts, *outcomes.get(index, (kind, None))) for index, (parts, kind, _) in enumerate(entries[:cut])]
+    visited, stopped = _inventory(project, root_handle, config_keys, deadline, start, end, classify)
     counts = Counter(kind for _, kind, _ in visited)
     unreadable = sum(counts[kind] for kind in ('UNREADABLE_DIRECTORY', 'UNREADABLE_ENTRY', 'UNREADABLE_SOURCE', 'INVALID_ENCODING'))
     discovered = sum(counts[kind] for kind in ('PREFILTERED', 'CANDIDATE', 'INVALID_ENCODING'))

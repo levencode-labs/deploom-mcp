@@ -19,7 +19,8 @@ function targetOf(specifier){
 }
 function literal(node){return node&&(ts.isStringLiteral(node)||ts.isNoSubstitutionTemplateLiteral(node))?node.text:null;}
 function importedNames(bindings){
- const names=bindings?.elements?.filter(element=>!element.isTypeOnly&&!element.dotDotDotToken)
+ const names=bindings?.elements?.filter(element=>!element.isTypeOnly&&!element.dotDotDotToken
+  &&(!payload.jsx||ts.isIdentifier(element.propertyName||element.name)))
   .map(element=>(element.propertyName||element.name).text).filter(name=>typeof name==='string')||[];
  const selected=names.filter(name=>name.length<=80).slice(0,12);
  omittedSymbols+=names.length-selected.length;
@@ -322,7 +323,8 @@ for(const file of payload.files){
     if(namespace&&ts.isNamedImports(namespace))for(const element of namespace.elements){
      if(!element.isTypeOnly){
       const symbol=localSymbol(element.name);
-      if(symbol)namedBindings.set(symbol,{packageName,specifier,name:(element.propertyName||element.name).text});
+      if(symbol&&(!payload.jsx||ts.isIdentifier(element.propertyName||element.name)))
+       namedBindings.set(symbol,{packageName,specifier,name:(element.propertyName||element.name).text});
      }
     }
    }
@@ -337,6 +339,25 @@ for(const file of payload.files){
  }
  let localReexport=false;
  function visit(node){
+  if(payload.jsx&&(ts.isJsxSelfClosingElement(node)||ts.isJsxOpeningElement(node))){
+   const tag=node.tagName;
+   const member=ts.isPropertyAccessExpression(tag);
+   const id=member?tag.expression:tag;
+   if(ts.isIdentifier(id)&&(member||!(/^[a-z]/).test(id.text))){
+    const symbol=localSymbol(id);
+    const binding=!assigned.has(symbol)&&(moduleBindings.get(symbol)||(!member&&namedBindings.get(symbol)));
+    if(binding){
+     const component=member?tag.name.text:binding.name||'default';
+     const attrs=node.attributes.properties;
+     const keys=attrs.filter(ts.isJsxAttribute).map(a=>nameOf(a.name));
+     const props=keys.filter(k=>k&&k.length<=80).slice(0,20);
+     omittedSymbols+=keys.length-props.length;
+     if(component.length<=80)add(node,binding.packageName,'JSX_COMPONENT',
+      {specifier:binding.specifier,component,props,spread:attrs.some(ts.isJsxSpreadAttribute)});
+     else omittedSymbols++;
+    }
+   }
+  }
   if(targets.has('react-dom')&&ts.isIdentifier(node)
      &&(isLocalExportReference(node)||ts.isExportAssignment(node.parent))){
    const symbol=localSymbol(node),binding=namedBindings.get(symbol)||moduleBindings.get(symbol);

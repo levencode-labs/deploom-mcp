@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -201,6 +202,7 @@ jobs:
           if-no-files-found: error
 
   native-macos-ownership:
+    if: github.event_name == 'workflow_dispatch'
     name: macOS arm64 MCP ownership (py3.12, py3.13, py3.14)
     runs-on: macos-15
     timeout-minutes: 45

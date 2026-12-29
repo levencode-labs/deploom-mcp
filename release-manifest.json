@@ -173,13 +173,13 @@
     "revision": "acae4bf3382777e6b04407efe50aa0fe9a37f60e",
     "version": "0.1.27"
   },
-  "mcpVersion": "0.2.51",
+  "mcpVersion": "0.2.52",
   "schemaSha256": "86ea293498c42a79662127c95133e08d63728704a82c34d780f6515c6f876712",
   "schemaVersion": 1,
   "skill": {
-    "bundleSha256": "80716b07c87630091852915fe7cccb1cc9d8fa73a18c832df1102e8b5d9c4756",
-    "contractVersion": "2.0.48"
+    "bundleSha256": "85a2abacc4e8e4455b2a4552e9014e019176f21106bae5be2cc272b2e6e5f4fb",
+    "contractVersion": "2.0.49"
   },
-  "skillManifestSha256": "fa7bc92201d0bb948f86a270961b83e7f9087a78dadc903486dd960d21449d0c",
+  "skillManifestSha256": "530d0314fb96ff49f648c24474a3f68cebd039b97faa46d44312ba17f0ef3e0a",
   "workspaceSchemaSha256": "be1fe2103d42243a57aa969daf284dc9180e4839bbaf417b934cecb55301b8b3"
 }

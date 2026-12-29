@@ -542,6 +542,19 @@ Supported literal shapes are deliberately narrow. The trial requires exact root 
   postcss-scss and stylelint-scss. It scopes syntax and function checks to SCSS. Existing overrides, a legacy
   stylelint-a11y plugin or missing SCSS coverage require separate investigation. No adapter is generated.
 
+For a blocked replacement, optionally set `"inspectPackages": ["editor", "@demo/picker"]`
+in v3 targeted EDITS, including NATIVE_INTENT. Use one to three distinct npm
+names. The equivalent offline replan option is repeatable `--inspect-package editor`.
+Omit by default. Only enable with permission to read local project sources and
+return relative paths and identifiers to the caller. The local scan has a
+25-second budget and samples JS/TS files. It does not execute project code.
+`replacementImpact` accompanies plans, held-provider conflicts, missing baseline artifact proof or evaluated
+replan attempts. It never grants consent or changes the requested targets.
+Read component sites and explicit JSX prop names as lower bounds. No prop
+values or source bodies are included. Check wrappers, spreads, package defaults
+and indirect consumers separately, even with zero matches. UNKNOWN can include
+useful partial observations. Review coverage and omissions before estimating effort.
+
 Set `migrationCard: true` for local project observations and suggested checks
 under `migrationCard.projectImpact`. This includes a local signed-cache lookup.
 For exact npm transitions, check `transitions[].repairReview` if present.

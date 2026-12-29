@@ -123,6 +123,9 @@ the original lock untouched. For verify-trial review every changed override,
 consumer, coalesced copy and held provider before agreeing to a new digest.
 Preserve the Core hold in the report. Never infer permission to apply.
 
+For an authorized local source review, repeat --inspect-package NAME on
+replan for up to three packages. Check JSX props, spreads, re-exports and
+indirect uses. A match does not establish runtime use or safe removal.
 When replan supports --discover-related, distinguish newly suggested roots
 and changed lines from the original goal. Report failures of the original
 even if an alternative installs. For migration-help check deferred candidates,

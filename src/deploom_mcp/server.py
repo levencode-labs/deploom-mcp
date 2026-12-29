@@ -1067,6 +1067,8 @@ def get_upgrade_plan(
         "For one local manifest patch and a short answer, set responseMode=EDITS on v3 "
         "TARGETED_UPGRADE and omit preflight. The patch is bound to the observed inventory. "
         "Optional compactEdits=true in EDITS returns a smaller response when a manifest patch is available. "
+        "Optional inspectPackages (1-3 distinct npm names) in EDITS reads local sources for replacement impact "
+        "only when authorized. Omit for routine plans. "
         "Optional migrationCard=true in EDITS includes project impact and signed local migration knowledge. "
         "migrationEvidenceMode defaults to CACHE_ONLY. ON_DEMAND can consult bounded official sources for a verified public npm route. "
         "For an explicitly authorized new companion in an existing dependency section, "
