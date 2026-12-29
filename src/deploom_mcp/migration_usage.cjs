@@ -20,7 +20,7 @@ function targetOf(specifier){
 function literal(node){return node&&(ts.isStringLiteral(node)||ts.isNoSubstitutionTemplateLiteral(node))?node.text:null;}
 function importedNames(bindings){
  const names=bindings?.elements?.filter(element=>!element.isTypeOnly&&!element.dotDotDotToken
-  &&(!payload.jsx||!element.propertyName||ts.isIdentifier(element.propertyName)))
+  &&(!payload.jsx||ts.isIdentifier(element.propertyName||element.name)))
   .map(element=>(element.propertyName||element.name).text).filter(name=>typeof name==='string')||[];
  const selected=names.filter(name=>name.length<=80).slice(0,12);
  omittedSymbols+=names.length-selected.length;
@@ -323,7 +323,7 @@ for(const file of payload.files){
     if(namespace&&ts.isNamedImports(namespace))for(const element of namespace.elements){
      if(!element.isTypeOnly){
       const symbol=localSymbol(element.name);
-      if(symbol&&(!payload.jsx||!element.propertyName||ts.isIdentifier(element.propertyName)))
+      if(symbol&&(!payload.jsx||ts.isIdentifier(element.propertyName||element.name)))
        namedBindings.set(symbol,{packageName,specifier,name:(element.propertyName||element.name).text});
      }
     }

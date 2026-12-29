@@ -57,6 +57,7 @@ class ActualTypeScriptBoundaryTests(unittest.TestCase):
             const label = Box['private'];
             import { "private" as Private } from "kit/sub?private";
             const maybe = <Private />;
+            export { "private123" } from "kit";
         """)
         def normal():
             return inspect_usage(self.project, ["kit"], self.state, deadline=time.monotonic()+15,
