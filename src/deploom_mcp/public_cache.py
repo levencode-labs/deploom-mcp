@@ -41,6 +41,22 @@ class ReleaseRedirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+_KNOWLEDGE_RESOURCE = re.compile(
+    r"https://levencode-labs\.github\.io/deploom-npm/v[234]/"
+    r"(?:(?:index|freshness)\.(?:json|sig)|shards/[0-9a-f]{2}/[0-9a-f]{64}\.json)"
+)
+
+
+def _pages_retry_delay(url, error):
+    """Only repeat the same direct public read. Decline long or ambiguous Retry-After."""
+    if error.code != 503 or not _KNOWLEDGE_RESOURCE.fullmatch(url) or error.geturl() != url:
+        return None
+    delay = (error.headers or {}).get("Retry-After")
+    if delay is None:
+        return 0.5
+    return int(delay) if delay in ("0", "1", "2") else None
+
+
 def get(url, limit, etag=None):
     headers = {"If-None-Match": etag} if etag else {}
     request = Request(url, headers=headers)
@@ -55,7 +71,17 @@ def get(url, limit, etag=None):
             exc.close()
             if exc.code == 304 and etag:
                 return None, etag
-            if attempt or not _expired_release_redirect(url, exc) or time.monotonic() >= deadline:
+            if attempt:
+                raise
+            delay = _pages_retry_delay(url, exc)
+            if delay is not None:
+                if time.monotonic() + delay >= deadline:
+                    raise
+                time.sleep(delay)
+                if time.monotonic() >= deadline:
+                    raise
+                continue
+            if not _expired_release_redirect(url, exc) or time.monotonic() >= deadline:
                 raise
             # A cached GitHub redirect can outlive its asset JWT. Revalidate
             # the original publisher resource once, not the expired signed
