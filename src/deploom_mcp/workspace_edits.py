@@ -162,7 +162,7 @@ def _replacement_impact(project: Path, packages: list[str]) -> dict:
         "authority": "SYNTAX_ONLY", "status": scan["status"], "reason": scan["reason"],
         "coverage": {key: coverage[key] for key in ("discoveryFiles", "scanned", "limitReached",
                      "discoveryStopReason", "oversizedFiles", "unreadable", "unsupported", "deferredCandidates",
-                     "parseErrors", "omittedObservations", "omittedSymbols") if key in coverage},
+                     "parseErrors", "omittedObservations", "omittedSymbols", "aliasLoads") if key in coverage},
         "review": "Lower bounds only. Check wrapper callers, re-exports, spreads and package defaults. "
                   "No direct match cannot rule out indirect use. Typecheck and test any replacement.",
         "packages": [],
@@ -175,10 +175,12 @@ def _replacement_impact(project: Path, packages: list[str]) -> dict:
             # Never echo module query strings, computed property values or string-literal exports.
             if row["form"] == "JSX_COMPONENT" and re.fullmatch(r"[\w$]+", row["component"]):
                 site["component"] = row["component"]
+                if row.get("via"):
+                    site["via"] = row["via"]
             if row["form"] in {"DEFAULT_IMPORT", "MODULE_IMPORT", "MODULE_REEXPORT"}:
                 site["symbols"] = [s for s in row.get("knownImportedSymbols", []) if re.fullmatch(r"[\w$]+", s)]
             if len(json.dumps([*sites, site])) > 3000:
-                break
+                continue
             sites.append(site)
         report["packages"].append({"package": package, "filesObserved": len({r["path"] for r in rows}),
                                    "sites": sites, "sitesOmitted": len(rows) - len(sites)})

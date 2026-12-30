@@ -573,7 +573,12 @@ return relative paths and identifiers to the caller. The local scan has a
 `replacementImpact` accompanies plans, held-provider conflicts, missing baseline artifact proof or evaluated
 replan attempts. It never grants consent or changes the requested targets.
 Read component sites and explicit JSX prop names as lower bounds. No prop
-values or source bodies are included. Check wrappers, spreads, package defaults
+values or source bodies are included. A JSX site can include a `via` list
+of up to four local named re-exports, from package to caller, with relative
+path, line and kind. Only sampled files and unambiguous relative names are
+considered. No tsconfig resolution, module loading or runtime use is inferred.
+Direct observations retain priority. The scanner omits unresolved paths,
+cycles and star-only exports. Check wrappers, spreads, package defaults
 and indirect consumers separately, even with zero matches. UNKNOWN can include
 useful partial observations. Review coverage and omissions before estimating effort.
 
