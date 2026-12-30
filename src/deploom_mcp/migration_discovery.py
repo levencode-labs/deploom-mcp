@@ -77,6 +77,7 @@ class Candidate:
     packages: set
     important: bool
     keys: dict
+    module_names: tuple = ()
 
 
 def _inventory(project, root_handle, config_keys, deadline, start, end, classify):
@@ -169,7 +170,16 @@ def _inventory(project, root_handle, config_keys, deadline, start, end, classify
     return entries, stopped
 
 
-def _walk(project, root_handle, packages, priority, config_keys, deadline, *, start=(), end=()):
+def _module_names(path):
+    # A sampled file cannot claim a shorthand that also matches a prefiltered,
+    # unreadable or deferred sibling. These are syntax hints, never runtime resolution.
+    stem, dot, ext = path.rpartition('.')
+    if not dot or '.' + ext.lower() not in SUFFIXES:
+        return ()
+    return (path, stem, stem[:-6]) if stem.endswith('/index') else (path, stem)
+
+
+def _walk(project, root_handle, packages, priority, config_keys, deadline, *, start=(), end=(), jsx=False):
     literal = _literal_pattern(packages, subpaths=True)
     symbols = {}
     for changes in priority.values():
@@ -199,7 +209,9 @@ def _walk(project, root_handle, packages, priority, config_keys, deadline, *, st
         matched = set(literal.findall(source)) if literal else set()
         if literal and normalized != source:
             matched.update(literal.findall(normalized))
-        if not (matched or config):
+        # Only the opt-in JSX path needs files which refer exclusively to local modules.
+        relative = jsx and ("'." in normalized or '".' in normalized)
+        if not (matched or config or relative):
             return 'PREFILTERED', sha
         profile_specs = set(preferred.findall(source)) if preferred else set()
         if preferred and normalized != source:
@@ -222,6 +234,10 @@ def _walk(project, root_handle, packages, priority, config_keys, deadline, *, st
                     unsafeEntries=counts['UNSAFE'], prefilteredFiles=counts['PREFILTERED'],
                     candidateFiles=len(candidates), discoveryStopReason=stopped,
                     unreadableDirectories=counts['UNREADABLE_DIRECTORY'])
+    if jsx and not (start or stopped or end or counts['DIRECTORY_ENTRY_LIMIT'] or counts['UNREADABLE_DIRECTORY']):
+        names = Counter(name for parts, _, _ in visited for name in _module_names('/'.join(parts)))
+        for candidate in candidates:
+            candidate.module_names = tuple(name for name in _module_names(candidate.path) if names[name] == 1)
     frequency = Counter(package for candidate in candidates for package in candidate.packages)
     candidates.sort(key=lambda candidate: (
         not candidate.important, not candidate.packages,
@@ -300,12 +316,12 @@ def save_receipt(state, receipt):
     return token
 
 
-def collect(project, state, root_handle, packages, priority, config_keys, deadline, context, continuation):
+def collect(project, state, root_handle, packages, priority, config_keys, deadline, context, continuation, *, jsx=False):
     discovery_deadline = deadline - 5
     start, boundary, offset = (), (), 0
 
     def scan(**scope):
-        return _walk(project, root_handle, packages, priority, config_keys, discovery_deadline, **scope)
+        return _walk(project, root_handle, packages, priority, config_keys, discovery_deadline, jsx=jsx, **scope)
 
     if continuation is not None:
         receipt = _read_receipt(state, continuation, context)
@@ -339,6 +355,9 @@ def collect(project, state, root_handle, packages, priority, config_keys, deadli
     files, identities = [], []
     raw_bytes = 0
     payload_bytes = len(encoded({'files': [], 'packages': packages, 'priority': priority, 'directed': True}))
+    if jsx:
+        coverage['strategy'] = 'PACKAGE_AND_RELATIVE_IMPORT_CANDIDATES'
+        payload_bytes += len(b',"jsx":true')
     index = offset
     # Candidate rank is stable between pages. Read each selected file from its bound parent again.
     for parent, group in groupby(candidates[offset:], key=lambda row: (project / row.path).parent):
@@ -356,6 +375,8 @@ def collect(project, state, root_handle, packages, priority, config_keys, deadli
                 if digest(raw) != candidate.sha:
                     raise GoalContractError('USAGE_SOURCE_CHANGED')
                 row = {'path': candidate.path, 'text': raw.decode('utf-8-sig'), 'configKeys': candidate.keys}
+                if jsx:
+                    row['moduleNames'] = candidate.module_names
                 size = len(encoded(row)) + 1
                 if payload_bytes + size > _MAX_PAYLOAD_BYTES:
                     break

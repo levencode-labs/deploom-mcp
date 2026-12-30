@@ -214,7 +214,7 @@ def _inspect(project, packages, state, parser, expected, deadline, source_identi
             page_context = digest(encoded([root_id, toolchain, scan_context, packages, priority, selectors,
                                            digest(Path(discovery.__file__).read_bytes())]))
             files, identities, coverage, next_receipt = discovery.collect(
-                project, state, root_handle, packages, priority or {}, config_keys or (), deadline, page_context, continuation
+                project, state, root_handle, packages, priority or {}, config_keys or (), deadline, page_context, continuation, jsx=jsx
             )
         else:
             files, identities, coverage = _collect_all(project, config_keys, root_handle, deadline)

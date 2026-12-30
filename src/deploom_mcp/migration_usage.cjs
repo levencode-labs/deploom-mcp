@@ -10,7 +10,10 @@ const targets=new Set(payload.packages),observations=[],prioritized=new Map();
 const esmSourceOptions={languageVersion:ts.ScriptTarget.Latest,impliedNodeFormat:ts.ModuleKind.ESNext,
  setExternalModuleIndicator:ts.getSetExternalModuleIndicator({moduleDetection:ts.ModuleDetectionKind.Auto})};
 const counts=new Map();
-const observationLimits={perPackage:16,total:48};
+const directLimits={perPackage:16,total:48};
+// Only indirect JSX rows can use the extra four slots per inspected package.
+// Syntax cache and ordinary usage scans retain their original budgets.
+const observationLimits=payload.jsx?{perPackage:20,total:60}:directLimits;
 let parseErrors=0,dynamicLoads=0,aliasLoads=0,dynamicConfigs=0,omittedObservations=0,omittedSymbols=0,unresolvedAliases=0;
 function targetOf(specifier){
  const parts=specifier.split('/');
@@ -37,6 +40,68 @@ function propertyPath(node){
  }
  return null;
 }
+// Collect only lexical edges between already sampled files. A shorthand must
+// have one owner in the discovery inventory, even when a sibling was skipped.
+const paths=require('node:path').posix;
+const owners=new Map(),edges=new Map(),pending=[];
+if(payload.jsx)for(const file of payload.files){
+ for(const name of file.moduleNames||[])owners.set(name,owners.has(name)?null:file.path);
+}
+function reference(file,specifier,name){
+ if(!specifier||name.length>80||!specifier.match(/^[\w.@/-]{1,240}$/))return null;
+ const packageName=targetOf(specifier);
+ if(packageName)return {packageName,name};
+ if(!/^\.{1,2}\//.test(specifier))return null;
+ const relative=paths.join(paths.dirname(file.path),specifier);
+ const path=owners.get(relative);
+ return path?{path,name}:null;
+}
+function trace(edge,props){
+ const seen=new Set(),via=[];
+ while(edge?.path){
+  if(via.length>=4||seen.has(edge.path))return null;
+  seen.add(edge.path);
+  const link=edges.get(edge.path)?.get(edge.name);
+  if(!link)return null;
+  if(link.forwarded)props=props.filter(key=>link.forwarded.has(key));
+  via.push(link.step);
+  edge=link.next;
+ }
+ if(!edge?.packageName||!via.length)return null;
+ return {packageName:edge.packageName,component:edge.name,props,via:via.reverse()};
+}
+function attributes(node){
+ const attrs=node.attributes.properties;
+ const keys=attrs.filter(ts.isJsxAttribute).map(a=>nameOf(a.name));
+ const props=keys.filter(k=>k&&k.length<=80).slice(0,20);
+ omittedSymbols+=keys.length-props.length;
+ return {props,spread:attrs.some(ts.isJsxSpreadAttribute)};
+}
+function record(file,position,packageName,form,extra){
+  if(file.path.length>512||extra.specifier?.length>240){omittedObservations++;return;}
+  const priority=payload.priority?.[packageName];
+  const important=Array.isArray(priority)&&priority.some(({specifier,symbols,config})=>config
+   ?form===config[0]&&extra.value===config[1]
+   :!extra.typeOnly&&extra.specifier===specifier&&(!symbols.length||extra.knownImportedSymbols?.some(name=>symbols.includes(name))));
+  const preference=important?(payload.directed&&form==='API_CALL'?2:1):0;
+  const limits=extra.via?observationLimits:directLimits;
+  const packageFull=(counts.get(packageName)||0)>=limits.perPackage;
+  if(packageFull||observations.length>=limits.total){
+   omittedObservations++;
+   let replace=-1;
+   for(let rank=0;rank<preference&&replace<0;rank++)
+    replace=observations.findLastIndex(row=>prioritized.get(row)===rank&&(!packageFull||row.package===packageName));
+   if(replace===-1)return;
+   const [removed]=observations.splice(replace,1);
+   prioritized.delete(removed);
+   counts.set(removed.package,counts.get(removed.package)-1);
+  }
+  counts.set(packageName,(counts.get(packageName)||0)+1);
+  const observation={path:file.path,line:position.line+1,column:position.character+1,package:packageName,form,
+   authority:'OBSERVED_SYNTAX_ONLY',semanticApplicability:'UNKNOWN',...extra};
+  observations.push(observation);
+  prioritized.set(observation,preference);
+ }
 for(const file of payload.files){
  const ext=file.path.toLowerCase();
  const kind=ext.endsWith('.tsx')?ts.ScriptKind.TSX:ext.endsWith('.jsx')?ts.ScriptKind.JSX:/\.(?:[cm]?ts)$/.test(ext)?ts.ScriptKind.TS:ts.ScriptKind.JS;
@@ -210,29 +275,7 @@ for(const file of payload.files){
   return !!imported&&imported===localSymbol(expression);
  }
  function add(node,packageName,form,extra={}){
-  if(file.path.length>512||extra.specifier?.length>240){omittedObservations++;return;}
-  const priority=payload.priority?.[packageName];
-  const important=Array.isArray(priority)&&priority.some(({specifier,symbols,config})=>config
-   ?form===config[0]&&extra.value===config[1]
-   :!extra.typeOnly&&extra.specifier===specifier&&(!symbols.length||extra.knownImportedSymbols?.some(name=>symbols.includes(name))));
-  const preference=important?(payload.directed&&form==='API_CALL'?2:1):0;
-  const packageFull=(counts.get(packageName)||0)>=observationLimits.perPackage;
-  if(packageFull||observations.length>=observationLimits.total){
-   omittedObservations++;
-   let replace=-1;
-   for(let rank=0;rank<preference&&replace<0;rank++)
-    replace=observations.findLastIndex(row=>prioritized.get(row)===rank&&(!packageFull||row.package===packageName));
-   if(replace===-1)return;
-   const [removed]=observations.splice(replace,1);
-   prioritized.delete(removed);
-   counts.set(removed.package,counts.get(removed.package)-1);
-  }
-  counts.set(packageName,(counts.get(packageName)||0)+1);
-  const position=source.getLineAndCharacterOfPosition(node.getStart(source));
-  const observation={path:file.path,line:position.line+1,column:position.character+1,package:packageName,form,
-   authority:'OBSERVED_SYNTAX_ONLY',semanticApplicability:'UNKNOWN',...extra};
-  observations.push(observation);
-  prioritized.set(observation,preference);
+  record(file,source.getLineAndCharacterOfPosition(node.getStart(source)),packageName,form,extra);
  }
  for(const [packageName,keys] of Object.entries(file.configKeys||{})){
   add(source,packageName,'CONFIG_FILE');
@@ -337,6 +380,86 @@ for(const file of payload.files){
      viteConfigNames.set(element.name.text,localSymbol(element.name));
   }
  }
+ // A local name is usable only through its actual import declaration.
+ function importedReference(id){
+  const symbol=localSymbol(id);
+  if(!symbol||assigned.has(symbol)||symbol.declarations?.length!==1)return null;
+  const item=symbol.declarations[0];
+  if(!ts.isImportSpecifier(item)||item.isTypeOnly||item.parent.parent.isTypeOnly)return null;
+  const original=item.propertyName||item.name;
+  if(!ts.isIdentifier(original))return null;
+  const specifier=literal(item.parent.parent.parent.moduleSpecifier);
+  return reference(file,specifier,original.text);
+ }
+ if(payload.jsx&&file.path.length<=512){
+  const exports=new Map();
+  edges.set(file.path,exports);
+  function register(name,node,next,kind,forwarded){
+   const line=source.getLineAndCharacterOfPosition(node.getStart(source)).line+1;
+   const step={path:file.path,line,kind};
+   exports.set(name,exports.has(name)||!next?null:{next,step,forwarded});
+  }
+  for(const statement of source.statements){
+   if(!ts.isExportDeclaration(statement)||statement.isTypeOnly
+      ||!statement.exportClause||!ts.isNamedExports(statement.exportClause))continue;
+   for(const item of statement.exportClause.elements){
+    const original=item.propertyName||item.name;
+    if(item.isTypeOnly||!ts.isIdentifier(original)||!ts.isIdentifier(item.name))continue;
+    const edge=statement.moduleSpecifier
+     ?reference(file,literal(statement.moduleSpecifier),original.text)
+     :importedReference(original);
+    register(item.name.text,item,edge,'REEXPORT');
+   }
+  }
+  // Only a named, immutable export whose entire body is a single JSX return.
+  // Never infer prop flow through an expression, rename, default or spread.
+  function wrapper(name,fn){
+   if(!ts.isIdentifier(name)||fn.asteriskToken||fn.modifiers?.some(m=>m.kind===ts.SyntaxKind.AsyncKeyword)
+      ||fn.parameters.length>1||!fn.body||assigned.has(localSymbol(name)))return;
+   let body=fn.body;
+   if(ts.isBlock(body)){
+    if(body.statements.length!==1||!ts.isReturnStatement(body.statements[0]))return;
+    body=body.statements[0].expression;
+   }
+   if(!body)return;
+   body=ts.skipParentheses(body);
+   if(ts.isJsxElement(body)&&body.children.length===0)body=body.openingElement;
+   if(!(ts.isJsxSelfClosingElement(body)||ts.isJsxOpeningElement(body))
+      ||!ts.isIdentifier(body.tagName)||/^[a-z]/.test(body.tagName.text)
+      ||body.attributes.properties.some(ts.isJsxSpreadAttribute))return;
+   const next=importedReference(body.tagName);
+   if(!next)return;
+   const param=fn.parameters[0];
+   if(param&&(param.dotDotDotToken||param.initializer))return;
+   const binding=param?.name,forwarded=new Set(),seen=new Set();
+   for(const prop of body.attributes.properties){
+    if(!ts.isIdentifier(prop.name)||seen.has(prop.name.text))return;
+    const key=prop.name.text;
+    seen.add(key);
+    const value=prop.initializer?.expression;
+    if(!value||!binding||key==='ref'||key==='key'||key==='children')continue;
+    if(ts.isIdentifier(binding)&&ts.isPropertyAccessExpression(value)&&!value.questionDotToken
+       &&ts.isIdentifier(value.expression)&&value.name.text===key
+       &&localSymbol(value.expression)===localSymbol(binding))forwarded.add(key);
+    if(ts.isObjectBindingPattern(binding)&&ts.isIdentifier(value)&&value.text===key){
+     const match=binding.elements.find(e=>ts.isIdentifier(e.name)&&e.name.text===key);
+     if(match&&!match.dotDotDotToken&&!match.initializer&&!match.propertyName
+        &&localSymbol(match.name)===localSymbol(value))forwarded.add(key);
+    }
+   }
+   register(name.text,body,next,'WRAPPER',forwarded);
+  }
+  for(const statement of source.statements){
+   if(!statement.modifiers?.some(m=>m.kind===ts.SyntaxKind.ExportKeyword)
+      ||statement.modifiers.some(m=>m.kind===ts.SyntaxKind.DefaultKeyword))continue;
+   if(ts.isFunctionDeclaration(statement)&&statement.name)wrapper(statement.name,statement);
+   if(ts.isVariableStatement(statement)&&(statement.declarationList.flags&ts.NodeFlags.Const)){
+    for(const item of statement.declarationList.declarations){
+     if(item.initializer&&ts.isArrowFunction(item.initializer))wrapper(item.name,item.initializer);
+    }
+   }
+  }
+ }
  let localReexport=false;
  function visit(node){
   if(payload.jsx&&(ts.isJsxSelfClosingElement(node)||ts.isJsxOpeningElement(node))){
@@ -348,13 +471,14 @@ for(const file of payload.files){
     const binding=!assigned.has(symbol)&&(moduleBindings.get(symbol)||(!member&&namedBindings.get(symbol)));
     if(binding){
      const component=member?tag.name.text:binding.name||'default';
-     const attrs=node.attributes.properties;
-     const keys=attrs.filter(ts.isJsxAttribute).map(a=>nameOf(a.name));
-     const props=keys.filter(k=>k&&k.length<=80).slice(0,20);
-     omittedSymbols+=keys.length-props.length;
      if(component.length<=80)add(node,binding.packageName,'JSX_COMPONENT',
-      {specifier:binding.specifier,component,props,spread:attrs.some(ts.isJsxSpreadAttribute)});
+      {specifier:binding.specifier,component,...attributes(node)});
      else omittedSymbols++;
+    }else if(!member&&symbol?.declarations?.some(ts.isImportSpecifier)){
+     const edge=importedReference(id);
+     if(!edge?.path||pending.length>=256)aliasLoads++;
+     else pending.push({file,edge,position:source.getLineAndCharacterOfPosition(node.getStart(source)),
+                        attrs:attributes(node)});
     }
    }
   }
@@ -509,6 +633,15 @@ for(const file of payload.files){
  visit(source);
  if(localReexport)for(const row of observations)
   if(row.path===file.path&&row.specifier==='react-dom')row.localReexport=true;
+}
+// Direct observations consume their existing budget first. No additional
+// project reads, module resolution or code evaluation are allowed here.
+for(const {file,edge,position,attrs} of pending){
+ const result=trace(edge,attrs.props);
+ if(!result){aliasLoads++;continue;}
+ if(attrs.spread)aliasLoads++;
+ const {packageName,component,via,props}=result;
+ record(file,position,packageName,'JSX_COMPONENT',{component,via,props:attrs.spread?[]:props,spread:attrs.spread});
 }
 // Only the audited DOM + ES2022 declaration closure is data. No project module or plugin loading.
 function bufferProbe({lib,entry}){
