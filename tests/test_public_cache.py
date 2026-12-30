@@ -100,6 +100,57 @@ class PublicCacheTransportTests(unittest.TestCase):
         body = io.BytesIO(b"expired signed redirect")
         return HTTPError(url or self.redirected, code, reason, {}, body)
 
+    def test_one_transient_pages_retry_records_both_attempts(self):
+        for version in (2, 3, 4):
+            url = f'https://levencode-labs.github.io/deploom-npm/v{version}/shards/ab/' + 'a'*64 + '.json'
+            error = self.expired(url=url, code=503, reason='temporary')
+            opener = Mock()
+            response = self.reply()
+            response.status = 200
+            opener.open.side_effect = [error, response]
+            with self.subTest(version=version), patch.object(cache, 'build_opener', return_value=opener), \
+                    patch.object(cache.time, 'sleep'), cache.source_diagnostics.capture() as report:
+                self.assertEqual(cache.get(url, 100), (b'signed manifest', '"fresh"'))
+                self.assertEqual([x.args[0].full_url for x in opener.open.call_args_list], [url, url])
+                self.assertEqual([x['httpStatus'] for x in report['events']], [503, 200])
+                self.assertEqual(report['failureCounts']['HTTP_ERROR'], 1)
+                self.assertTrue(error.fp.closed and response.closed)
+
+    def test_pages_retry_rejects_untrusted_origins_long_delays_and_exhausted_budget(self):
+        url = 'https://levencode-labs.github.io/deploom-npm/v4/index.json'
+        for request, target, status, delay, elapsed in (
+            (url, url, 503, '120', 0), (url, url, 503, 'invalid', 0),
+            (url, url, 503, None, 45), (url, url, 403, None, 0),
+            (url, self.redirected, 503, None, 0), (self.url, self.url, 503, None, 0),
+            (url + '?x', url + '?x', 503, None, 0), (cache.POINTER, cache.POINTER, 503, None, 0),
+        ):
+            error = self.expired(url=target, code=status)
+            if delay:
+                error.headers['Retry-After'] = delay
+            opener = Mock()
+            opener.open.side_effect = [error, self.reply()]
+            with self.subTest(request=request, status=status, delay=delay, elapsed=elapsed), \
+                    patch.object(cache, 'build_opener', return_value=opener), \
+                    patch.object(cache.time, 'monotonic', side_effect=[0, 0, elapsed]), \
+                    patch.object(cache.time, 'sleep') as sleep, self.assertRaises(HTTPError):
+                cache.get(request, 32)
+            self.assertEqual(opener.open.call_count, 1)
+            sleep.assert_not_called()
+
+    def test_pages_retry_cannot_renew_deadline_or_relax_byte_limit(self):
+        url = 'https://levencode-labs.github.io/deploom-npm/v3/freshness.sig'
+        for elapsed, expected in ((45, HTTPError), (1, ValueError)):
+            error = self.expired(url=url, code=503)
+            error.headers['Retry-After'] = '1'
+            opener = Mock()
+            opener.open.side_effect = [error, self.reply(b'oversize')]
+            with self.subTest(elapsed=elapsed), patch.object(cache, 'build_opener', return_value=opener), \
+                    patch.object(cache.time, 'monotonic', side_effect=[0, 0, 0, elapsed, elapsed]), \
+                    patch.object(cache.time, 'sleep') as sleep, self.assertRaises(expected):
+                cache.get(url, 2)
+            sleep.assert_called_once_with(1)
+            self.assertEqual(opener.open.call_count, 1 if elapsed == 45 else 2)
+
     def test_expired_release_redirect_retries_original_resource_once(self):
         error = self.expired()
         opener = Mock()
