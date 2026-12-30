@@ -79,6 +79,22 @@ class SharedKnowledgeV2Tests(unittest.TestCase):
             raise ValueError("oversized")
         return raw, None
 
+    def test_persistent_pages_503_is_terminal_and_retains_previous_edition(self):
+        from urllib.error import HTTPError
+        from deploom_mcp import public_cache
+        self.assertTrue(v2.refresh(self.root, self.fetch))
+        before = v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1")
+        self.assertEqual(before["status"], "found")
+        with patch.object(public_cache, "build_opener") as factory, \
+                patch.object(public_cache.time, "sleep"), diagnostics.capture() as report:
+            opener = factory.return_value
+            opener.open.side_effect = [HTTPError(v2.BASE + "index.json", 503, "temporary", {}, None)
+                                       for _ in range(2)]
+            self.assertFalse(v2.refresh(self.root))
+            self.assertEqual(opener.open.call_count, 2)
+            self.assertEqual(report["failure"]["httpStatus"], 503)
+        self.assertEqual(v2.lookup(self.root, "react-dom", "18.2.0", "18.3.1"), before)
+
     def test_configured_mirror_preserves_external_and_offline_policy(self):
         def read(path, limit):
             return self.fetch(v2.BASE + path, limit)[0]
