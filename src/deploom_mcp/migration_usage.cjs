@@ -53,18 +53,19 @@ function reference(file,specifier,name){
  const path=owners.get(relative);
  return path?{path,name}:null;
 }
-function trace(edge){
+function trace(edge,props){
  const seen=new Set(),via=[];
  while(edge?.path){
   if(via.length>=4||seen.has(edge.path))return null;
   seen.add(edge.path);
   const link=edges.get(edge.path)?.get(edge.name);
   if(!link)return null;
+  if(link.forwarded)props=props.filter(key=>link.forwarded.has(key));
   via.push(link.step);
   edge=link.next;
  }
  if(!edge?.packageName||!via.length)return null;
- return {packageName:edge.packageName,component:edge.name,via:via.reverse()};
+ return {packageName:edge.packageName,component:edge.name,props,via:via.reverse()};
 }
 function attributes(node){
  const attrs=node.attributes.properties;
@@ -389,10 +390,10 @@ for(const file of payload.files){
  if(payload.jsx&&file.path.length<=512){
   const exports=new Map();
   edges.set(file.path,exports);
-  function register(name,node,next,kind){
+  function register(name,node,next,kind,forwarded){
    const line=source.getLineAndCharacterOfPosition(node.getStart(source)).line+1;
    const step={path:file.path,line,kind};
-   exports.set(name,exports.has(name)||!next?null:{next,step});
+   exports.set(name,exports.has(name)||!next?null:{next,step,forwarded});
   }
   for(const statement of source.statements){
    if(!ts.isExportDeclaration(statement)||statement.isTypeOnly
@@ -404,6 +405,54 @@ for(const file of payload.files){
      ?reference(file,literal(statement.moduleSpecifier),original.text)
      :importedReference(original);
     register(item.name.text,item,edge,'REEXPORT');
+   }
+  }
+  // Only a named, immutable export whose entire body is a single JSX return.
+  // Never infer prop flow through an expression, rename, default or spread.
+  function wrapper(name,fn){
+   if(!ts.isIdentifier(name)||fn.asteriskToken||fn.modifiers?.some(m=>m.kind===ts.SyntaxKind.AsyncKeyword)
+      ||fn.parameters.length>1||!fn.body||assigned.has(localSymbol(name)))return;
+   let body=fn.body;
+   if(ts.isBlock(body)){
+    if(body.statements.length!==1||!ts.isReturnStatement(body.statements[0]))return;
+    body=body.statements[0].expression;
+   }
+   if(!body)return;
+   body=ts.skipParentheses(body);
+   if(ts.isJsxElement(body)&&body.children.length===0)body=body.openingElement;
+   if(!(ts.isJsxSelfClosingElement(body)||ts.isJsxOpeningElement(body))
+      ||!ts.isIdentifier(body.tagName)||/^[a-z]/.test(body.tagName.text)
+      ||body.attributes.properties.some(ts.isJsxSpreadAttribute))return;
+   const next=importedReference(body.tagName);
+   if(!next)return;
+   const param=fn.parameters[0];
+   if(param&&(param.dotDotDotToken||param.initializer))return;
+   const binding=param?.name,forwarded=new Set(),seen=new Set();
+   for(const prop of body.attributes.properties){
+    if(!ts.isIdentifier(prop.name)||seen.has(prop.name.text))return;
+    const key=prop.name.text;
+    seen.add(key);
+    const value=prop.initializer?.expression;
+    if(!value||!binding||key==='ref'||key==='key'||key==='children')continue;
+    if(ts.isIdentifier(binding)&&ts.isPropertyAccessExpression(value)&&!value.questionDotToken
+       &&ts.isIdentifier(value.expression)&&value.name.text===key
+       &&localSymbol(value.expression)===localSymbol(binding))forwarded.add(key);
+    if(ts.isObjectBindingPattern(binding)&&ts.isIdentifier(value)&&value.text===key){
+     const match=binding.elements.find(e=>ts.isIdentifier(e.name)&&e.name.text===key);
+     if(match&&!match.dotDotDotToken&&!match.initializer&&!match.propertyName
+        &&localSymbol(match.name)===localSymbol(value))forwarded.add(key);
+    }
+   }
+   register(name.text,body,next,'WRAPPER',forwarded);
+  }
+  for(const statement of source.statements){
+   if(!statement.modifiers?.some(m=>m.kind===ts.SyntaxKind.ExportKeyword)
+      ||statement.modifiers.some(m=>m.kind===ts.SyntaxKind.DefaultKeyword))continue;
+   if(ts.isFunctionDeclaration(statement)&&statement.name)wrapper(statement.name,statement);
+   if(ts.isVariableStatement(statement)&&(statement.declarationList.flags&ts.NodeFlags.Const)){
+    for(const item of statement.declarationList.declarations){
+     if(item.initializer&&ts.isArrowFunction(item.initializer))wrapper(item.name,item.initializer);
+    }
    }
   }
  }
@@ -584,11 +633,11 @@ for(const file of payload.files){
 // Direct observations consume their existing budget first. No additional
 // project reads, module resolution or code evaluation are allowed here.
 for(const {file,edge,position,attrs} of pending){
- const result=trace(edge);
+ const result=trace(edge,attrs.props);
  if(!result){aliasLoads++;continue;}
  if(attrs.spread)aliasLoads++;
- const {packageName,component,via}=result;
- record(file,position,packageName,'JSX_COMPONENT',{component,via,...attrs});
+ const {packageName,component,via,props}=result;
+ record(file,position,packageName,'JSX_COMPONENT',{component,via,props:attrs.spread?[]:props,spread:attrs.spread});
 }
 // Only the audited DOM + ES2022 declaration closure is data. No project module or plugin loading.
 function bufferProbe({lib,entry}){

@@ -72,3 +72,43 @@ class LocalJsxTests(unittest.TestCase):
         report, sites = self.impact(files)
         self.assertEqual([(s['path'], s['spread']) for s in sites if 'via' in s], [('Near.tsx', True)])
         self.assertEqual(report['status'], 'UNKNOWN')
+
+    def test_trace_cart_via_simple_wrapper_without_inventing_forwarded_props(self):
+        report, sites = self.impact({
+            'Wrapper.tsx': """
+                import { Button as Inner } from 'kit';
+                export const Wrapped = ({ tone }) => <Inner tone={tone} label="private-value"/>;
+            """,
+            'ui.ts': "export { Wrapped as Save } from './Wrapper';",
+            'Cart.tsx': """
+                import { Save } from './ui';
+                const page = <Save tone="private-value" label="ignored" extra/>;
+                const item = Save => <Save nested/>;
+            """,
+        })
+        uses = [row for row in sites if row['form'] == 'JSX_COMPONENT']
+        self.assertEqual([(r['path'], r['component'], r['props']) for r in uses],
+                         [('Wrapper.tsx', 'Button', ['tone', 'label']), ('Cart.tsx', 'Button', ['tone'])])
+        self.assertEqual([x['kind'] for x in uses[1]['via']], ['WRAPPER', 'REEXPORT'])
+        self.assertNotIn('ignored', json.dumps(report))
+
+    def test_wrapper_rejects_spread_conditional_and_shadowed_target(self):
+        report, sites = self.impact({
+            'buttons.tsx': """
+                import { Button } from 'kit';
+                export function Good(p) { return <Button id={p.id} tone={p.value} />; }
+                export const Shadow = Button => <Button />;
+                export const Maybe = p => p && <Button/>;
+                export const Wild = p => <Button {...p} />;
+                export let Mutable = () => <Button />;
+                export const Dynamic = p => <Button disabled={compute(p)}/>;
+            """,
+            'Page.tsx': """
+                import { Good, Shadow, Maybe, Wild, Mutable, Dynamic } from './buttons';
+                const page = <><Good id="private-value" tone="blue"/><Shadow/><Maybe/><Wild/><Mutable/><Dynamic/></>;
+            """,
+        })
+        callers = [s for s in sites if s['path'] == 'Page.tsx']
+        self.assertEqual(len(callers), 2)
+        self.assertEqual([s['props'] for s in callers], [['id'], []])
+        self.assertEqual(report['status'], 'UNKNOWN')
