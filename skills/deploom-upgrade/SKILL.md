@@ -5,7 +5,7 @@ description: Plan and execute JavaScript and TypeScript dependency upgrades with
 
 # deploom-upgrade
 
-**Contract version: 2.0.50.** Canonical file hashes are in `contract.json`.
+**Contract version: 2.0.51.** Canonical file hashes are in `contract.json`.
 
 Use `get_upgrade_plan` for health/policy planning evidence. For an explicitly
 agreed functional-maintenance or finite coupled goal, use `get_goal_plan` and
@@ -71,7 +71,10 @@ A verified platform omission is not an installed package.
 - Omit `inspectPackages` by default. For a blocked replacement, if authorized to
   read local source and return paths and symbols, set it to 1-3 package names
   in v3 EDITS. Ask if permission is unclear. Treat `replacementImpact` as a
-  lower bound. Check wrappers and defaults even when direct imports are absent.
+  lower bound. Inspect each JSX site's optional `via` path through named
+  re-exports and simple wrappers. Prop names across wrappers only cover proven
+  same-name forwarding. Check defaults, spreads and unresolved paths manually.
+  Missing sites do not prove that the package is unused.
 - Set `migrationCard: true` when reviewing migration impact or exact-version
   knowledge. Read `projectImpact` for
   the selected owners, observed files and review-required change matches.
