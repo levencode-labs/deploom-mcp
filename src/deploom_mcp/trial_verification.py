@@ -193,7 +193,7 @@ def _related_slots(review, phase):
     return pinned
 
 
-def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, cache, held, budget, result, *, workspace=None):
+def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, cache, held, budget, result, *, workspace=None, captures=None):
     """Use a fresh source copy and separate npm configs for each side of a lint comparison."""
     state = root / ("state-" + phase)
     state.mkdir()
@@ -289,8 +289,8 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
             checked = set(_stylelint_rows(_json(proc.stdout.encode()), folder, proc.returncode, set()))
         result[phase + "LintExit"] = proc.returncode
         result[phase + "LintFiles"] = {"count": len(checked), "digest": canonical_digest(sorted(checked))}
-    if phase == "candidate" and review["tsconfig"]:
-        output = root / "emit"
+    if (phase == "candidate" or captures is not None) and review["tsconfig"]:
+        output = root / ("emit" if phase == "candidate" else "baseline-emit")
         output.mkdir()
         compiler = folder / "node_modules/typescript/lib/tsc.js"
         _require(compiler.is_file() and compiler.resolve() == compiler, "TRIAL_COMPILER_UNAVAILABLE")
@@ -298,9 +298,13 @@ def _run_copy(root, phase, project, review, inputs, manifest, lock, registry, ca
                                "-p", review["tsconfig"], "--composite", "false", "--incremental", "false",
                                "--noEmit", "false", "--noEmitOnError", "true", "--outDir", output])
         emitted = sum(p.is_file() and p.suffix in {".js", ".cjs", ".mjs", ".jsx"} for p in output.rglob("*"))
-        result["compilation"] = {"exit": proc.returncode, "emittedJavaScript": emitted,
-                                 "diagnostics": sorted(set(re.findall(r"\bTS[0-9]{4,6}\b", proc.stdout)))[:16]}
-        _require(proc.returncode == 0 and emitted, "TRIAL_COMPILE_FAILED")
+        field = "compilation" if phase == "candidate" else "baselineCompilation"
+        result[field] = {"exit": proc.returncode, "emittedJavaScript": emitted,
+                         "diagnostics": sorted(set(re.findall(r"\bTS[0-9]{4,6}\b", proc.stdout)))[:16]}
+        if captures is None:
+            _require(proc.returncode == 0 and emitted, "TRIAL_COMPILE_FAILED")
+        else:
+            captures[phase] = (proc.stdout, proc.returncode, folder)
     return checked
 
 
@@ -311,7 +315,8 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
               "compilation": "NOT_RUN", "coverage": "NOT_RUN"}
     # A single clean installation can take over four minutes on Windows.
     advisory = getattr(options, "advisory", None) is not None
-    budget = _Budget(900 if options.lint or effective is not None else 600 if advisory else 300)
+    compare_ts = getattr(options, "compare_typescript", False)
+    budget = _Budget(900 if options.lint or compare_ts or effective is not None else 600 if advisory else 300)
     try:
         drift = None
         if effective is not None:
@@ -346,6 +351,7 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
         if workspace:
             _require(not (options.lint or options.tsconfig or advisory or getattr(options, "repair_config", None)),
                      "TRIAL_WORKSPACE_SUPPORTS_NATIVE_CHECKS_ONLY")
+        _require(not compare_ts or options.tsconfig, "TRIAL_INVALID_TSCONFIG")
         if options.tsconfig is not None:
             path = Path(options.tsconfig)
             _require(re.fullmatch(r"[a-zA-Z0-9_./-]+\.json", options.tsconfig)
@@ -366,7 +372,9 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
                   "toolHashes": hashes, "npm": trial["npm"],
                   "lint": options.lint, "tsconfig": options.tsconfig, "scriptsEnabled": False,
                   "checkProfile": "offline-trial-v2",
-                  "cleanInstalls": 2 if options.lint or advisory else 1}
+                  "cleanInstalls": 2 if options.lint or advisory or compare_ts else 1}
+        if compare_ts:
+            review["compareTypescript"] = True
         if workspace:
             from deploom_mcp.workspace_joint_trial import workspace_flags
 
@@ -389,7 +397,7 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
             result["security"] = "UNPROVEN"
         if drift:
             review["lockDrift"] = drift
-        if options.lint or advisory:
+        if options.lint or advisory or compare_ts:
             review["checkOrder"] = ["candidate", "baseline"]
         if options.lint == "eslint":
             review["eslintObserverSha256"] = _file_sha(eslint_rules.HELPER)
@@ -416,15 +424,32 @@ def verify_trial(project, cache, trial, options, *, inputs, manifest, proposed, 
             if options.lint:
                 result["coverage"] = {"status": "COVERAGE_UNPROVEN", "phase": "candidate"}
             result["phase"] = "candidate"
+            captures = {}
+            extra = {"captures": captures} if compare_ts else {}
             candidate = _run_copy(root, "candidate", project, review, inputs, manifest, proposed,
-                                  registry, cache, held, budget, result, **({"workspace": workspace} if workspace else {}))
-            if options.lint or advisory:
+                                  registry, cache, held, budget, result, **extra,
+                                  **({"workspace": workspace} if workspace else {}))
+            if options.lint or advisory or compare_ts:
                 result["phase"] = "baseline"
                 if options.lint:
                     result["coverage"]["phase"] = "baseline"
                 baseline = _run_copy(root, "baseline", project, review, inputs, _json(inputs["package.json"]),
-                                     effective or _json(inputs["package-lock.json"]), registry, cache, held, budget, result)
+                                     effective or _json(inputs["package-lock.json"]), registry, cache, held, budget, result, **extra)
                 result["phase"] = "comparison"
+            if compare_ts:
+                from .typecheck_comparison import compare
+
+                _require(_snapshot(project, budget) == review["sourceKey"], "TRIAL_SOURCE_CHANGED")
+                try:
+                    comparison = compare(captures["baseline"], captures["candidate"], locations=True)
+                except ValueError:
+                    raise GoalContractError("TRIAL_INCOMPLETE_TYPESCRIPT_OUTPUT") from None
+                for field in ("compilation", "baselineCompilation"):
+                    run = result[field]
+                    _require(run["exit"] or run["emittedJavaScript"], "TRIAL_COMPILE_FAILED")
+                result["typecheckComparison"] = comparison
+                _require(not result["compilation"]["exit"], "TRIAL_COMPILE_FAILED")
+                _require(not result["baselineCompilation"]["exit"], "TRIAL_BASELINE_COMPILE_FAILED")
             if advisory:
                 report = review_result(root, _json(inputs["package-lock.json"]), proposed, review, result, records)
                 _require(review_target(project, options)[0] == review["advisory"], "ADVISORY_EDITION_CHANGED")

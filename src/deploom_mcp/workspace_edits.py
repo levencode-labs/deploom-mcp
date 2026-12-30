@@ -455,6 +455,9 @@ def main() -> int:
     search.add_argument("--review-patch-bindings", action="store_true")
     search.add_argument("--inspect-package", action="append", help="inspect direct local source uses (up to 3 packages)")
     search.add_argument("--discover-related", action="store_true", help="look for related root upgrades in the local npm cache")
+    search.add_argument("--compare-typescript", metavar="CONFIG", help="prepare reviewed paired TypeScript trials")
+    search.add_argument("--typecheck-result", type=Path, action="append", default=[],
+                        help="local verify-trial result for the same project and review, repeat for each option")
     search.add_argument("--exclude", action="append", default=[], metavar="REQUEST_SHA256")
     search.add_argument("--budget", type=int, default=4, choices=range(1, 9))
     help_plan = commands.add_parser("migration-help", help="inspect local source and optional diagnostic evidence")
@@ -504,7 +507,9 @@ def main() -> int:
     verify.add_argument("--approved-review", help="SHA-256 of the entire reviewed proposal")
     verify.add_argument("--review-lock-drift", action="store_true",
                         help="repeat offline controls and separately review bounded metadata changes")
-    verify.add_argument("--tsconfig", help="relative project config for a TypeScript emit check")
+    compiler = verify.add_mutually_exclusive_group()
+    compiler.add_argument("--tsconfig", help="relative project config for a TypeScript emit check")
+    compiler.add_argument("--compare-typescript", metavar="CONFIG", help="review two installs and compare TypeScript errors")
     add_options(commands, verify)
     verify.add_argument("--lint", choices=("eslint", "stylelint"), help="compare trusted baseline and candidate lint")
     for operation, help_text in (
@@ -546,9 +551,12 @@ def main() -> int:
 
         if args.inspect_package and not _valid_inspection(args.inspect_package):
             parser.error("expected 1-3 distinct package names for --inspect-package")
+        if args.typecheck_result and not args.compare_typescript:
+            parser.error("--typecheck-result requires --compare-typescript")
         result = replan(project, args.request, args.cache, args.option, args.exclude, args.budget,
                         review_patch_bindings=args.review_patch_bindings, discover_related=args.discover_related,
-                        artifact_snapshot=args.artifact_snapshot, artifact_sha256=args.artifact_sha256)
+                        artifact_snapshot=args.artifact_snapshot, artifact_sha256=args.artifact_sha256,
+                        compare_typescript=args.compare_typescript, typecheck_results=args.typecheck_result)
         if args.inspect_package and result.get("attempts"):
             result["replacementImpact"] = _replacement_impact(project, args.inspect_package)
         print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
@@ -589,6 +597,9 @@ def main() -> int:
             parser.error("--advisory, --package and --osv-dir must be supplied together")
         if args.install != (args.approved_review is not None):
             parser.error("--install and --approved-review must be supplied together")
+        if args.compare_typescript is not None:
+            args.tsconfig = args.compare_typescript
+            args.compare_typescript = True
         result = trial_lock(project, args.request, cache=args.cache, verification=args)
         print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
         return 0 if result["status"] == "REQUESTED_CHECKS_PASSED" else 1

@@ -425,6 +425,28 @@ must always be installed.
 The two tree digests cover installed lock rows after these exclusions, not
 every byte of unpacked code. No application edits are made.
 
+For optional paired compiler evidence use `--compare-typescript src/tsconfig.json`
+instead of `--tsconfig` on verify-trial. This changes the review digest. Inspect
+both clean installs and the two compiler invocations before approving. Review
+only trusted packages. The compiler runs first on the candidate and then the
+original in separate disposable trees. Both must emit successfully. A failure
+still stops acceptance. The report can contain relative paths, lines and
+columns for up to six examples per group. No raw compiler messages are returned.
+
+To compare versions, start with `replan` using the same flag, explicit allowed
+options and offline cache. Save each attempted request outside the project.
+Run verify-trial separately with matching flags, review each digest and after
+authorization save its full JSON result, including a stopped compile. Repeat
+replan with `--typecheck-result FILE` for each output. All reviewable attempts
+in this bounded search need matching reviews and a common baseline before the
+preference changes. Until then follow nextReview, not an assumed zero cost.
+The order minimizes remaining diagnostics, then added occurrences, affected
+files and groups, with the original scope/lock order breaking ties. This proxy
+does not measure hours or prove equal coverage. Caller-supplied results are
+unsigned advisory inputs. Check the original goal, scope and security separately.
+No ranking permits installation or application. For external captures see
+[paired logs](FAILURE_DIAGNOSIS.md).
+
 Optional `--tsconfig` requests a separate TypeScript emit to a temporary
 directory with noEmitOnError enabled and composite and incremental builds
 disabled. This is not a project build.

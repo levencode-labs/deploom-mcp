@@ -58,6 +58,31 @@ with `record_id` set to the reference's `recordId` and the fields from
 edition from a checked edition with no match. A duplicate row points to its
 first result via `duplicateOf`.
 
+## Optional paired TypeScript logs
+
+With permission to share the local directory, use the same tool in a separate mode.
+
+~~~json
+{"phase":"typecheck","typecheck_logs":{"directory":"/work/checks","baselineExit":0,"candidateExit":2}}
+~~~
+
+Save complete UTF-8 output from each matching `tsc --pretty false` invocation
+as baseline.log and candidate.log in that dedicated directory. Supply both
+absolute `baselineRoot` and `candidateRoot` in typecheck_logs to strip distinct
+checkout prefixes. These two strings are only used to normalize diagnostic text.
+No symptom or transitions in this mode. Limit 4 MiB and 10,000 diagnostics per
+file. Use plain English output with no timing, file list, wrappers or ANSI codes.
+Unknown formats and inconsistent exits stop comparison. The caller must ensure
+completeness, matching coverage and toolchain. Identical counts cannot prove this.
+
+Exact location, code and multiline message determine matches, including
+duplicates. Moves can look like removals and additions. Up to 12 ordered groups
+contain six example line numbers each in candidate.log. Review the underlying
+locations locally. The result omits filenames and raw diagnostics. Groups are
+heuristics. Fix upstream declarations or imports before downstream type errors
+and rerun after each change. For measured alternatives see
+[workspace trials](WORKSPACE_GOAL_REQUEST.md).
+
 The call reads the configured local knowledge snapshot when requested. It
 creates no files, performs no network calls, runs no project checks and
 changes no dependency, lockfile or plan. The response omits the input symptom
