@@ -10,7 +10,10 @@ const targets=new Set(payload.packages),observations=[],prioritized=new Map();
 const esmSourceOptions={languageVersion:ts.ScriptTarget.Latest,impliedNodeFormat:ts.ModuleKind.ESNext,
  setExternalModuleIndicator:ts.getSetExternalModuleIndicator({moduleDetection:ts.ModuleDetectionKind.Auto})};
 const counts=new Map();
-const observationLimits={perPackage:16,total:48};
+const directLimits={perPackage:16,total:48};
+// Only indirect JSX rows can use the extra four slots per inspected package.
+// Syntax cache and ordinary usage scans retain their original budgets.
+const observationLimits=payload.jsx?{perPackage:20,total:60}:directLimits;
 let parseErrors=0,dynamicLoads=0,aliasLoads=0,dynamicConfigs=0,omittedObservations=0,omittedSymbols=0,unresolvedAliases=0;
 function targetOf(specifier){
  const parts=specifier.split('/');
@@ -81,8 +84,9 @@ function record(file,position,packageName,form,extra){
    ?form===config[0]&&extra.value===config[1]
    :!extra.typeOnly&&extra.specifier===specifier&&(!symbols.length||extra.knownImportedSymbols?.some(name=>symbols.includes(name))));
   const preference=important?(payload.directed&&form==='API_CALL'?2:1):0;
-  const packageFull=(counts.get(packageName)||0)>=observationLimits.perPackage;
-  if(packageFull||observations.length>=observationLimits.total){
+  const limits=extra.via?observationLimits:directLimits;
+  const packageFull=(counts.get(packageName)||0)>=limits.perPackage;
+  if(packageFull||observations.length>=limits.total){
    omittedObservations++;
    let replace=-1;
    for(let rank=0;rank<preference&&replace<0;rank++)

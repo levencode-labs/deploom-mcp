@@ -112,3 +112,19 @@ class LocalJsxTests(unittest.TestCase):
         self.assertEqual(len(callers), 2)
         self.assertEqual([s['props'] for s in callers], [['id'], []])
         self.assertEqual(report['status'], 'UNKNOWN')
+
+    def test_saturated_direct_sample_keeps_its_sites_and_shows_bounded_callers(self):
+        files = {
+            'Direct.tsx': "import { View } from 'kit'; const x = <>" + '<View/>' * 16 + "</>;",
+            'Wrapper.tsx': "import { Icon } from 'kit'; export const Indicator = () => <Icon/>;",
+        }
+        _, before = self.impact(files)
+        self.assertEqual(len(before), 16)
+        files['Row.tsx'] = "import { Indicator } from './Wrapper'; const y = <>" + '<Indicator/>' * 6 + "</>;"
+        report, after = self.impact(files)
+        self.assertEqual([s for s in after if 'via' not in s], before)
+        indirect = [s for s in after if 'via' in s]
+        self.assertEqual([(s['path'], s['component']) for s in indirect], [('Row.tsx', 'Icon')] * 4)
+        self.assertLessEqual(len(json.dumps(after)), 3000)
+        self.assertGreater(report['coverage']['omittedObservations'], 0)
+        self.assertEqual(report['status'], 'UNKNOWN')

@@ -577,7 +577,10 @@ values or source bodies are included. A JSX site can include a `via` list
 of up to four local hops, from package to caller, with relative
 path, line and kind. Only sampled files and unambiguous relative names are
 considered. No tsconfig resolution, module loading or runtime use is inferred.
-Direct observations retain priority. The scanner omits unresolved paths,
+Direct observations retain priority. After the ordinary 16 observations
+per package fill up, up to four additional indirect sites per package can
+fit within the existing 3,000-character site list. Check omissions at both
+the parser and display levels. The scanner omits unresolved paths,
 cycles and star-only exports. A `REEXPORT` hop follows a named re-export.
 A `WRAPPER` hop follows a named exported function or constant arrow whose
 only return is a single imported JSX element. The caller lists only explicit

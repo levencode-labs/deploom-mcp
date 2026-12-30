@@ -170,7 +170,8 @@ def _replacement_impact(project: Path, packages: list[str]) -> dict:
     for package in packages:
         rows = [row for row in scan.get("observations", []) if row["package"] == package]
         sites = []
-        for row in sorted(rows, key=lambda x: x["form"] != "JSX_COMPONENT"):
+        # Never evict direct evidence to make room for a long indirect path.
+        for row in sorted(rows, key=lambda x: ("via" in x, x["form"] != "JSX_COMPONENT")):
             site = {key: row[key] for key in ("path", "line", "form", "typeOnly", "props", "spread") if key in row}
             # Never echo module query strings, computed property values or string-literal exports.
             if row["form"] == "JSX_COMPONENT" and re.fullmatch(r"[\w$]+", row["component"]):
