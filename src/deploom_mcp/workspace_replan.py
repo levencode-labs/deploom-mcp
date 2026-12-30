@@ -187,7 +187,8 @@ def _evaluate(project, cache, path, request, inventory, options):
 
 
 def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
-           review_patch_bindings=False, discover_related=False, artifact_snapshot=None, artifact_sha256=None):
+           review_patch_bindings=False, discover_related=False, artifact_snapshot=None, artifact_sha256=None,
+           compare_typescript=None, typecheck_results=()):
     result = {"schemaVersion": 1, "authority": "ALTERNATIVES_ONLY", "applyAuthorized": False,
               "executionReady": False, "fullAcceptance": False, "installation": "NOT_RUN",
               "security": "NOT_EVALUATED", "environment": "NOT_EVALUATED"}
@@ -264,7 +265,9 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
                     yield _proposal(extended, indices, installed, _peer_risks(packages, extended),
                                     discovery.peer_risks(extended))
 
-        options = SimpleNamespace(install=False, approved_review=None, tsconfig=None, lint=None,
+        _require(not typecheck_results or compare_typescript, "REPLAN_INVALID_TYPECHECK_EVIDENCE")
+        options = SimpleNamespace(install=False, approved_review=None, tsconfig=compare_typescript, lint=None,
+                                  compare_typescript=compare_typescript is not None,
                                   advisory=None, review_lock_drift=artifact_snapshot is None, review_patch_bindings=review_patch_bindings,
                                   artifact_snapshot=artifact_snapshot, artifact_sha256=artifact_sha256)
         attempts, skipped, exhausted = [], [], True
@@ -298,8 +301,13 @@ def replan(project, request_path, cache, choices, exclude=(), budget=4, *,
         _require(inventory == snapshot()[0] and raw == _read(request_path.absolute(), 1024 * 1024)[0],
                  "REPLAN_SNAPSHOT_CHANGED")
         candidates = [i for i in attempts if i["status"] == "REVIEW_REQUIRED"]
-        best = min(candidates, key=lambda a: (len(a["changedTargets"]), len(a["additionalTargets"]),
-                   a["majorChanges"], a["changedSlots"]), default=None)
+        candidates.sort(key=lambda a: (len(a["changedTargets"]), len(a["additionalTargets"]),
+                                       a["majorChanges"], a["changedSlots"]))
+        if compare_typescript is not None:
+            from .typecheck_comparison import prioritize
+
+            result["typecheckRanking"] = prioritize(candidates, typecheck_results)
+        best = candidates[0] if candidates else None
         return {**result, "status": "REVIEW_REQUIRED" if best else "NO_REVIEWABLE_OPTION",
                 "inventoryDigest": inventory, "attempts": attempts, "excluded": skipped,
                 "reviewPatchBindings": review_patch_bindings, "domainExhausted": exhausted,

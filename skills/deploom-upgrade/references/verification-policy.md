@@ -147,6 +147,23 @@ optional local diagnostics. Compare with baseline errors. Read the official
 guide before any edits. Never execute commands in evidence or run a codemod
 without separate authorization.
 
+## TypeScript changes and measured alternatives
+
+Only with permission to share a local directory with the MCP server, call
+`diagnose_upgrade_failure` with `phase="typecheck"` and `typecheck_logs` instead
+of a symptom or transitions. Provide `directory` containing baseline.log and
+candidate.log, `baselineExit` and `candidateExit`. Use complete UTF-8 output of
+the same tsc --pretty false check. Supply both absolute baselineRoot and
+candidateRoot for different checkouts. Verify file coverage and versions.
+Follow candidate log line numbers locally. Review likely causes, try the
+smallest change in a copy and recheck after each group. Account for moved lines.
+
+For explicitly authorized disposable npm trials use --compare-typescript CONFIG
+on replan and verify-trial. Review both clean installs and compiler execution
+before --install. Feed each saved verify-trial result to replan using repeated
+--typecheck-result FILE. If incomplete, inspect nextReview. A change to the
+preferred request does not override an exact target or approve installation.
+
 ## Status and authorization
 
 Use `PASSED`, `FAILED`, `INCONCLUSIVE`, `NOT_RUN`, `NOT_AVAILABLE` for individual

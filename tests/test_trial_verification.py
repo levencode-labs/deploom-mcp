@@ -149,6 +149,31 @@ class ApprovalTests(unittest.TestCase):
             del fx.rows[path]
         self.run_copy.assert_not_called()
 
+    def test_paired_compile_requires_new_review_and_preserves_failure(self):
+        self.options.tsconfig = "tsconfig.json"
+        (self.fx.project / "tsconfig.json").write_text("{}")
+        single = self.review()
+        self.options.compare_typescript = True
+        paired = self.approve()
+        self.assertNotEqual(single["reviewDigest"], paired["reviewDigest"])
+        self.assertEqual(paired["review"]["cleanInstalls"], 2)
+
+        def simulate(root, phase, *args, captures):
+            result = args[-1]
+            failed = phase == "candidate"
+            output = "x.ts(1,2): error TS2554: Expected 1 arguments, but got 0." if failed else ""
+            captures[phase] = output, int(failed), root / phase
+            result["compilation" if failed else "baselineCompilation"] = {
+                "exit": int(failed), "emittedJavaScript": int(not failed)}
+
+        self.run_copy.side_effect = simulate
+        result = self.review()
+        self.assertEqual(result["reason"], "TRIAL_COMPILE_FAILED")
+        self.assertEqual(result["typecheckComparison"]["added"], 1)
+        self.assertEqual(result["typecheckComparison"]["repairPlan"][0]["examples"],
+                         [{"file": "x.ts", "line": 1, "column": 2}])
+        self.assertFalse(result["applyAuthorized"])
+
     def test_reject_escape_before_install(self):
         self.options.tsconfig = "../external.json"
         self.assertEqual(self.review()["reason"], "TRIAL_INVALID_TSCONFIG")

@@ -1318,6 +1318,14 @@ _FailurePhase = Annotated[Any, WithJsonSchema({
     "type": "string", "enum": ["install", "build", "test", "lint", "typecheck"],
 })]
 _FailureSymptom = Annotated[Any, WithJsonSchema({"type": "string", "minLength": 1, "maxLength": 240})]
+_TypecheckLogs = Annotated[Any, WithJsonSchema({
+    "type": "object", "additionalProperties": False, "required": ["directory", "baselineExit", "candidateExit"],
+    "properties": {"directory": {"type": "string", "maxLength": 1024},
+                   "baselineRoot": {"type": "string", "maxLength": 1024},
+                   "candidateRoot": {"type": "string", "maxLength": 1024},
+                   "baselineExit": {"type": "integer", "enum": [0, 1, 2]},
+                   "candidateExit": {"type": "integer", "enum": [0, 1, 2]}},
+})]
 _FailureTransitions = Annotated[Any, WithJsonSchema({
     "type": "array", "maxItems": 8, "items": {
         "type": "object", "additionalProperties": False,
@@ -1333,7 +1341,10 @@ _FailureTransitions = Annotated[Any, WithJsonSchema({
     title="Check an upgrade failure against local migration knowledge",
     description=(
         "Provide phase and symptom (a diagnostic code or one sanitized line only, never raw logs, "
-        "paths or credentials). Optionally send up to eight exact transitions. Returns hypotheses, "
+        "paths or credentials in symptom). For typecheck only, instead of symptom and transitions, "
+        "use typecheck_logs with an authorized absolute local directory containing complete UTF-8 "
+        "baseline.log and candidate.log (tsc --pretty false) and both exit codes for grouped changes. "
+        "Optionally send up to eight exact transitions with symptom. Returns hypotheses, "
         "checks and possible plan adjustments with local evidence references. Does not grant approval, "
         "modify files, run checks or access the network."
     ),
@@ -1341,7 +1352,14 @@ _FailureTransitions = Annotated[Any, WithJsonSchema({
 )
 async def diagnose_upgrade_failure_tool(
     phase: _FailurePhase = None, symptom: _FailureSymptom = None, transitions: _FailureTransitions = None,
+    typecheck_logs: _TypecheckLogs = None,
 ) -> CallToolResult:
+    if typecheck_logs is not None:
+        from deploom_mcp.typecheck_comparison import local_comparison
+
+        if phase != "typecheck" or symptom is not None or transitions is not None:
+            return _result({"ok": False, "error": {"code": "INVALID_TYPECHECK_COMBINATION"}})
+        return _result(await asyncio.to_thread(local_comparison, typecheck_logs))
     from deploom_mcp.failure_diagnosis import diagnose_upgrade_failure
     from deploom_mcp.shared_records import directory
 
