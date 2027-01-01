@@ -228,3 +228,92 @@ packages: {}
         self.assertEqual(1, row["diagnostic"]["matchingOwnerCount"])
         self.assertFalse(row["diagnostic"]["targetInDeclaredRange"])
         self.assertNotIn("packages/consumer", json.dumps(row))
+
+    def test_nested_npm_copy_never_promotes_a_root_fact_to_signed_applicability(self):
+        from deploom_mcp.knowledge_lock_diagnostics import lock_hints
+        self.fx.publish()
+        recipient(self.project, "npm")
+        lock = self.project / "package-lock.json"
+        data = json.loads(lock.read_bytes())
+        data["packages"]["node_modules/tool/node_modules/react-dom"] = {"version": "17.0.2"}
+        lock.write_text(json.dumps(data))
+        row = self.lookup(query())
+        self.assertEqual("UNKNOWN", row["knowledge"][0]["applicability"]["status"])
+        gap = row["diagnostic"]
+        self.assertEqual("UNKNOWN", gap["status"])
+        self.assertEqual("NPM_ROOT_SLOT", gap["selectorBasis"])
+        self.assertEqual("18.2.0", gap["observedVersion"])
+        self.assertFalse(gap["targetInDeclaredRange"])
+        self.assertIn("root package.json dependencies.react-dom", gap["nextProjectCheck"])
+        self.assertNotIn("observedVersion", self.lookup(query(from_version="17.0.2"))["diagnostic"])
+        self.assertEqual({}, lock_hints(str(self.project), {"react-dom"}, npm_context="stale"))
+        data["packages"]["node_modules/react-dom"]["link"] = True
+        lock.write_text(json.dumps(data))
+        self.assertNotIn("observedVersion", self.lookup(query())["diagnostic"])
+
+    def test_dev_install_cannot_prove_or_override_a_peer_contract(self):
+        self.fx.publish()
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                recipient(self.project, profile)
+                manifest = self.project / "package.json"
+                root = json.loads(manifest.read_bytes())
+                source = root["dependencies"].pop("react-dom")
+                root["devDependencies"] = {"react-dom": source}
+                root["peerDependencies"] = {"react-dom": "^18.0.0"}
+                manifest.write_text(json.dumps(root))
+                if profile == "npm":
+                    lock = self.project / "package-lock.json"
+                    data = json.loads(lock.read_bytes())
+                    data["packages"][""] = root
+                    lock.write_text(json.dumps(data))
+                if profile == "pnpm":
+                    lock = self.project / "pnpm-lock.yaml"
+                    data = json.loads(lock.read_bytes())
+                    importer = data["importers"]["."]
+                    importer["devDependencies"] = {"react-dom": importer["dependencies"].pop("react-dom")}
+                    lock.write_text(json.dumps(data))
+                manager = PROFILES[profile][0]
+                gap = self.lookup(query(manager=manager))["diagnostic"]
+                self.assertEqual("devDependencies", gap["declarationSection"])
+                self.assertEqual("18.2.0", gap["observedVersion"])
+                self.assertFalse(gap["targetInDeclaredRange"])
+                self.assertNotIn("observedVersion", self.lookup(query(manager=manager, to_version="19.0.0"))["diagnostic"])
+                root["resolutions"] = {"react-dom": "18.2.0"}
+                manifest.write_text(json.dumps(root))
+                self.assertNotIn("observedVersion", self.lookup(query(manager=manager))["diagnostic"])
+
+    def test_root_pnpm_range_is_independent_of_a_member_with_the_same_version(self):
+        self.fx.publish()
+        recipient(self.project, "pnpm")
+        lock = self.project / "pnpm-lock.yaml"
+        data = json.loads(lock.read_bytes())
+        data["importers"]["packages/示例 space"] = {
+            "devDependencies": {"react-dom": {"specifier": "^18.0.0", "version": "18.2.0"}}}
+        lock.write_text(json.dumps(data))
+        row = self.lookup(query(manager="pnpm"))
+        gap = row["diagnostic"]
+        self.assertEqual("ROOT_MANIFEST", gap["declarationBasis"])
+        self.assertEqual("dependencies", gap["declarationSection"])
+        self.assertFalse(gap["targetInDeclaredRange"])
+        self.assertNotIn("space", gap["nextProjectCheck"])
+        data["importers"]["../escape"] = {}
+        lock.write_text(json.dumps(data))
+        self.assertNotIn("selectorBasis", self.lookup(query(manager="pnpm"))["diagnostic"])
+
+    def test_berry_archive_binding_is_exact_and_advisory_only(self):
+        from urllib.parse import quote
+        self.fx.publish()
+        recipient(self.project, "yarn-berry-pnp")
+        lock = self.project / "yarn.lock"
+        text = lock.read_text()
+        archive = "https://registry.npmjs.org/react-dom/-/react-dom-18.2.0.tgz"
+        locator = 'resolution: "react-dom@npm:18.2.0'
+        for url in (archive, archive + "?opaque-canary", archive.replace("18.2.0", "18.1.0"),
+                    archive.replace("registry.npmjs.org", "example.invalid")):
+            with self.subTest(url=url):
+                lock.write_text(text.replace(locator, locator + "::__archiveUrl=" + quote(url, safe="")))
+                gap = self.lookup(query(manager="yarn"))["diagnostic"]
+                self.assertEqual(url == archive, "observedVersion" in gap)
+                self.assertNotIn("opaque-canary", json.dumps(gap))
+                self.assertEqual("UNKNOWN", gap["status"])

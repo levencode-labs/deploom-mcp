@@ -9,6 +9,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from typing import NamedTuple
+from urllib.parse import quote, unquote
 
 from .goal_contract import canonical_digest
 from .knowledge_contract_v2 import VERSION
@@ -23,6 +25,14 @@ _LOCKS = {"package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "yarn.lock":
           "pnpm-lock.yaml": "pnpm", "bun.lock": None, "bun.lockb": None, "deno.lock": None}
 _LIMIT = 8 * 1024 * 1024
 _YAML_LIMIT = 1024 * 1024
+
+
+class _Hint(NamedTuple):
+    manager: str
+    digest: str
+    selectors: set
+    profile: dict
+    peer: str | None
 
 
 def _yaml(raw):
@@ -63,8 +73,38 @@ def _canonical(root):
 
 def _owner(name):
     return (isinstance(name, str) and 0 < len(name) <= 240 and
-            (name == "." or all(re.fullmatch(r"[a-zA-Z0-9_@.-]+", part) and part not in (".", "..")
+            (name == "." or all(re.fullmatch(r"[\w@. -]+", part) and part == part.strip()
+                                and part not in (".", "..")
                                 for part in name.split("/"))))
+
+
+def _root_spec(manifest, name):
+    """The dev install and published peer contract are separate questions."""
+    section, spec = _spec(manifest, name)
+    if section:
+        return section, spec
+    dev, peers = manifest.get("devDependencies"), manifest.get("peerDependencies")
+    if (isinstance(dev, dict) and isinstance(peers, dict) and name in dev and name in peers
+            and all(isinstance(d[name], str) and 0 < len(d[name]) <= 240 for d in (dev, peers))
+            and all(isinstance(manifest.get(k, {}), dict) and name not in manifest.get(k, {})
+                    for k in ("dependencies", "optionalDependencies"))):
+        return "devDependencies", dev[name]
+    return None, None
+
+
+def _berry_locator(resolution, name, version):
+    """Permit only the exact locator or one canonical public npm archive."""
+    expected = f"{name}@npm:{version}"
+    if resolution == expected:
+        return True
+    if not isinstance(resolution, str) or len(resolution) > 2048:
+        return False
+    locator, sep, encoded = resolution.partition("::__archiveUrl=")
+    if not sep or locator != expected:
+        return False
+    url = unquote(encoded)
+    return (quote(url, safe="") == encoded and
+            url == f"https://registry.npmjs.org/{name}/-/{name.rpartition('/')[2]}-{version}.tgz")
 
 
 def _pnpm(raw, manifest, needed):
@@ -95,7 +135,7 @@ def _pnpm(raw, manifest, needed):
                 if not isinstance(item, dict) or not isinstance(item.get("version"), str):
                     continue
                 spec = item.get("specifier")
-                if not isinstance(spec, str) or owner == "." and _spec(manifest, name) != (section, spec):
+                if not isinstance(spec, str) or owner == "." and _root_spec(manifest, name) != (section, spec):
                     continue
                 version = item["version"].partition("(")[0]
                 basis = "PNPM_IMPORTER"
@@ -137,7 +177,7 @@ def _yarn(raw, manifest, needed):
                     raise ValueError("Ambiguous Berry descriptor")
                 descriptors[selector] = item
     for name in needed:
-        section, spec = _spec(manifest, name)
+        section, spec = _root_spec(manifest, name)
         owners = [(".", section, spec)] if section else []
         if not classic:
             for key, item in descriptors.items():
@@ -160,24 +200,26 @@ def _yarn(raw, manifest, needed):
                 resolved = item.get("resolved")
                 if not registry_archive(resolved, name, version):
                     continue
-            elif item.get("resolution") != f"{name}@npm:{version}":
+            elif not _berry_locator(item.get("resolution"), name, version):
                 continue
             yield name, version, selector, section, "YARN_DESCRIPTOR", owner
 
 
 def _npm(raw, manifest, needed):
     lock = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_pairs)
-    if lock.get("lockfileVersion") not in (2, 3):
+    if type(lock.get("lockfileVersion")) is not int or lock["lockfileVersion"] not in (2, 3):
         return
     packages = lock["packages"]
     for name in needed:
-        section, spec = _spec(manifest, name)
+        section, spec = _root_spec(manifest, name)
         item = packages.get("node_modules/" + name)
-        if section and _spec(packages[""], name) == (section, spec) and npm_slot(item, name):
+        root = packages[""]
+        if (section and _root_spec(root, name) == (section, spec) and npm_slot(item, name)
+                and root.get("peerDependencies", {}).get(name) == manifest.get("peerDependencies", {}).get(name)):
             yield name, item["version"], spec, section, "NPM_ROOT_SLOT", "."
 
 
-def lock_hints(project, needed):
+def lock_hints(project, needed, *, npm_context=None):
     if not isinstance(project, str):
         return {}
     root = Path(project)
@@ -192,6 +234,12 @@ def lock_hints(project, needed):
             if declared and (not isinstance(declared, str) or declared.partition("@")[0] != manager):
                 return {}
             raw = _read_bytes(root / name, _LIMIT, root=root, root_handle=handle)
+            if npm_context is not None:
+                # Do not combine previously observed npm owners with a fresh root slot.
+                digest = canonical_digest({k: hashlib.sha256(v).hexdigest()
+                                           for k, v in (("package.json", manifest_raw), (name, raw))})
+                if manager != "npm" or digest != npm_context:
+                    return {}
             parser = {"npm": _npm, "yarn": _yarn, "pnpm": _pnpm}[manager]
             result, declarations = {}, {}
             observe_declarations(declarations, manifest, needed)
@@ -217,7 +265,9 @@ def lock_hints(project, needed):
             version = declared.partition("@")[2].partition("+")[0]
             if VERSION.fullmatch(version):
                 profile["managerVersion"] = version
-        return {package: (manager, digest, values, profile) for package, values in result.items()}
+        peers = manifest.get("peerDependencies", {})
+        return {package: _Hint(manager, digest, values, profile, peers.get(package))
+                for package, values in result.items()}
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return {}
 
@@ -225,12 +275,20 @@ def lock_hints(project, needed):
 def selector_check(query, observation):
     name = query["package"]
     hint = observation.get("_lockHints", {}).get(name)
-    if not hint or hint[0] != query["package_manager"]:
+    if not hint or hint.manager != query["package_manager"]:
         return None
     before, target = query["from_version"], query["to_version"]
-    matches = [row for row in hint[2] if row[0] == before]
+    matches = [row for row in hint.selectors if row[0] == before]
     if not matches:
         return None
+    # Scope the advice to the root when other issuers share its exact version.
+    # A member selector must never determine the root declaration section.
+    roots = [row for row in matches if row[4] == "."]
+    if roots:
+        matches = roots
+        if roots[0][2] == "devDependencies" and hint.peer is not None:
+            if not all(_matches(v, hint.peer) is True for v in (before, target)):
+                return None
     compatible = {_matches(target, spec) for _, spec, _, _, _ in matches}
     bases = {row[3] for row in matches}
     if len(bases) != 1 or len(compatible) != 1 or None in compatible:
@@ -242,10 +300,10 @@ def selector_check(query, observation):
     owners = {row[4] for row in matches}
     sections = {row[2] for row in matches}
     result = {"observedVersion": before, "targetInDeclaredRange": allowed, "selectorBasis": basis,
-              "matchingOwnerCount": len(owners), "lockSha256": hint[1]}
+              "matchingOwnerCount": len(owners), "lockSha256": hint.digest}
     # Berry workspace descriptors merge production and development dependencies.
     # Only root package.json and section-preserving pnpm importers establish a section.
-    owner = "the owning package.json"
+    owner = "the root package.json" if roots else "the owning package.json"
     if len(sections) == 1 and (owners == {"."} or basis.startswith("PNPM_")):
         section = sections.pop()
         result.update(declarationSection=section,
