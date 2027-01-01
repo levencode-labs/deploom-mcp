@@ -206,6 +206,8 @@ def compact_diagnostic(row, mode):
     action = "Verify lock-only update" if detail["targetInDeclaredRange"] else "Review excluded target"
     section = detail.get("declarationSection")
     scope = f" in package.json {section}" if section else ""
+    if section and detail.get("declarationBasis") == "ROOT_MANIFEST":
+        scope = f" in root package.json {section}"
     if detail.get("selectorBasis") == "PNPM_CATALOG":
         scope += " and pnpm-workspace.yaml"
     note, command = _CHECKS.get(mode, _CHECKS[row["package_manager"]])

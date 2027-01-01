@@ -140,10 +140,19 @@ def enrich(observation, project_path, predicates, *, syntax=None, selected_packa
     observed = _typed_observation(observation, project_path, predicates, syntax=syntax,
                                   selected_packages=selected_packages, packages=packages)
     # Isolate diagnostic-only hints from the signed applicability evaluator.
-    missing = set(packages) - observed.get("dependencies", {}).keys()
+    dependencies = observed.get("dependencies", {})
+    missing = set(packages) - dependencies.keys()
+    npm_context = None
+    if observed.get("manager") == "npm" and observed.get("contextDigest"):
+        # A nested version prevents a signed owner claim. A checked root slot
+        # can still answer the narrower question about the root declaration.
+        npm_context = observed["contextDigest"]
+        missing.update(name for name in packages if any(
+            row.get("reason") in {"LOCKED_DEPENDENCY_OWNER_AMBIGUOUS", "OWNING_LOCK_ENTRY_UNAVAILABLE"}
+            for row in dependencies.get(name, ())))
     if project_path and missing and observed.get("reason") != "PROJECT_INPUT_UNAVAILABLE_OR_CHANGED":
         from .knowledge_lock_diagnostics import lock_hints
-        return {**observed, "_lockHints": lock_hints(project_path, missing)}
+        return {**observed, "_lockHints": lock_hints(project_path, missing, npm_context=npm_context)}
     return observed
 
 

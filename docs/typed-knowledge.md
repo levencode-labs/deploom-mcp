@@ -98,9 +98,19 @@ and Yarn descriptors. The pnpm and Berry portions parsed as YAML are limited
 to 1 MiB. The client never follows a workspace path from the lock. A profile
 reported with `managerBasis=LOCAL_LOCK_SELECTOR_ONLY` has
 `typedContextStatus=UNAVAILABLE`. It cannot make a signed predicate true.
-`matchingOwnerCount` counts matching lock issuers. A section identified by
+When a root selector and workspace members resolve the same source version,
+the check uses the root declaration only. `matchingOwnerCount` counts the
+issuers within the reported scope. Review other workspaces separately. A section identified by
 `declarationBasis=LOCK_IMPORTER` comes from the pnpm importer and still
 requires checking its owning manifest.
+
+For npm, a nested copy at a different version still leaves signed ownership
+ambiguous. A separate root check can report the direct slot when the manifest
+and lock digests match the original observation. A dev dependency that also
+declares a peer can receive a dev range check only if that peer range admits
+both versions. This check says nothing about consumers of the published package.
+Yarn Berry archive locators must match the exact canonical npm tarball.
+None of these hints establishes that installation or execution succeeded.
 
 On a verified edition, the result row can carry a separate `diagnostic`
 alongside the signed card. A card can be contradicted or applicable while
