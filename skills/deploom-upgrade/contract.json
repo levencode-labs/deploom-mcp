@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "name": "deploom-upgrade",
-  "contractVersion": "2.0.51",
+  "contractVersion": "2.0.52",
   "files": {
-    "SKILL.md": "087d6e54b34851969032f5eca187f5bd5d035d048d79f9c76fd4520a0877abf0",
+    "SKILL.md": "3bbb2b866dc9adccdbf0663b4c8fee4e5ff4175ed9db455d911b7efe7e95593a",
     "examples/blocked-upgrade.md": "b921b3ffd59d054ca69bddb7bc317450cc9c40d836cb1d44f5de86c9b974bfe4",
     "examples/plan-only.md": "ccfaad2b5e5f00678ff019e5988bb32e95ac2b82b6050a8786ab87295ca6883b",
     "examples/yellow-exclude-react.md": "379ccdd540513232fc5a2f396b2d9d3ee9cb4a420d7d27912ecd10c95b0da16b",
@@ -17,5 +17,5 @@
     "references/verification-policy.md": "01975700704d3b99d488ca6229a7b329efadf2caea8363f906b5790c0aeea706",
     "scripts/validate_evidence.py": "c830e7fb2ee5dc7b3bd156fd46193cb583e49b60bb39af96ccdd439894730ccb"
   },
-  "bundleSha256": "f787ed1aa25c18fcec240cc519610bf12eb8dfcce914ba96b3e009cf212352a7"
+  "bundleSha256": "60a28f1a24546a70764e7013e31e7b24bd635ce80f3074cb9d73b4cda8aaa934"
 }

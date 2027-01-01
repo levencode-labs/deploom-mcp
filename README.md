@@ -29,7 +29,7 @@ With explicit `inspectPackages`, JSX sites can include paths through local named
 
 MCP 0.2.54 bundles Core 0.1.27 at revision `acae4bf33827` and Skill 2.0.51. See [upgrade failure diagnosis](docs/FAILURE_DIAGNOSIS.md) for troubleshooting, [typed applicability](docs/typed-knowledge.md) for the optional v4 knowledge edition and [diagnostics](docs/diagnostics.md) for local checks. Download the [published wheel and release manifest](https://github.com/levencode-labs/deploom-mcp/releases/tag/v0.2.54).
 
-The 0.2.55 candidate distinguishes root lock selectors from nested copies and workspace members. See [local checks](docs/typed-knowledge.md) for the limits of these hints.
+The 0.2.55 candidate includes Skill 2.0.52 and distinguishes root lock selectors from nested copies and workspace members. See [local checks](docs/typed-knowledge.md) for the limits of these hints.
 
 ## What you get
 

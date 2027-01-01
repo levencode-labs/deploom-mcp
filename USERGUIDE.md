@@ -4,7 +4,7 @@
 
 This guide describes a **local MCP client + released wheel** workflow. It does not require Deploom Desktop, a source checkout, or a separate Core installation. First use a public/synthetic project; decide separately whether your private project and its dependency inventory may contact the configured services.
 
-> **Release pinned in examples:** Deploom MCP **0.2.55**, including canonical Skill contract **2.0.51**. For newer releases, use the exact files and checksums from [GitHub Releases](https://github.com/levencode-labs/deploom-mcp/releases/latest) rather than mixing versions. Use these commands after the 0.2.55 wheel and its checksum manifest appear on the Releases page.
+> **Release pinned in examples:** Deploom MCP **0.2.55**, including canonical Skill contract **2.0.52**. For newer releases, use the exact files and checksums from [GitHub Releases](https://github.com/levencode-labs/deploom-mcp/releases/latest) rather than mixing versions. Use these commands after the 0.2.55 wheel and its checksum manifest appear on the Releases page.
 
 CLI 0.2.31 installs on Windows x64, Linux glibc x64/arm64 and macOS arm64. Host Python installation follows the wheel requirements below. Planning, lockfile review, installed-tree checks and project execution have separate evidence. The final-apply receipts cover specific native Windows standalone npm fixtures. Donor repair evidence requires checks on the recipient. Recovery covers owned preimages; external effects of package scripts require separate recovery.
 
@@ -150,7 +150,7 @@ For npm workspaces, inventory and joint plans have different scopes. A held depe
 
 When npm rejects an upgrade, open `conflictChain` on the corresponding `deploom-workspace replan` attempt. Follow `requirements` to the owner and `peerConflict` to the alternative considered by npm. For `PROVIDER_VERSION_UNKNOWN` check the provider version first. Add `--discover-related` to search a dedicated local cache for related upgrades. Verify each proposal separately. [Trial limitations](docs/WORKSPACE_GOAL_REQUEST.md#read-a-failed-standalone-npm-trial).
 
-The source checkout includes Skill **2.0.51**. The published wheel above still uses its own bundled Skill. With a scoped flat plan, compare `evaluatedTargetDeclarationCount` with `targetDeclarationCount` in `workspaceCoverage`. A root manifest can cover zero of many declarations. Reconcile all owners and peer providers before applying. If discovery is incomplete, inspect missing manifests locally.
+The source checkout includes Skill **2.0.52**. The published wheel above still uses its own bundled Skill. With a scoped flat plan, compare `evaluatedTargetDeclarationCount` with `targetDeclarationCount` in `workspaceCoverage`. A root manifest can cover zero of many declarations. Reconcile all owners and peer providers before applying. If discovery is incomplete, inspect missing manifests locally.
 
 `MALICIOUS_PACKAGE` takes precedence even with unknown severity. Follow `STOP_BEFORE_INSTALL`, verify the package identity and inspect its dependency path without running scripts. Remove or replace the affected version within the agreed scope and recheck the resolved tree.
 

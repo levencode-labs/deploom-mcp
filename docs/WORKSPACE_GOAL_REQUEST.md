@@ -572,6 +572,19 @@ return relative paths and identifiers to the caller. The local scan has a
 25-second budget and samples JS/TS files. It does not execute project code.
 `replacementImpact` accompanies plans, held-provider conflicts, missing baseline artifact proof or evaluated
 replan attempts. It never grants consent or changes the requested targets.
+For three inspected packages the site list can include additional syntax forms.
+
+| Package | Form | What to verify |
+| --- | --- | --- |
+| @tanstack/react-query | `POSITIONAL_ARRAY_KEY` | Check positional useQuery or fetchQuery calls before moving to v5. Keep the query key, function and options together. |
+| axios | `REPLACE_REQUEST_HEADERS` | Inspect an interceptor that assigns an object literal to headers. Check caller headers on both versions and the Axios 1 typecheck. |
+| @playwright/test | `PAGE_ACCESSIBILITY_SNAPSHOT` | Before moving to 1.57, identify which roles and names the assertion needs. A scoped ARIA snapshot cannot replace a full accessibility audit. |
+
+These observations carry no version, failure or applicability verdict. They cover
+direct imports and a few stable local bindings. Dynamic forms, indirect aliases
+and uninspected files can hide uses. Detected tsconfig aliases suppress these
+site forms. Check the owning lock and run the relevant assertions.
+
 Read component sites and explicit JSX prop names as lower bounds. No prop
 values or source bodies are included. A JSX site can include a `via` list
 of up to four local hops, from package to caller, with relative

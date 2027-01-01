@@ -43,7 +43,7 @@ function propertyPath(node){
 // Collect only lexical edges between already sampled files. A shorthand must
 // have one owner in the discovery inventory, even when a sibling was skipped.
 const paths=require('node:path').posix;
-const owners=new Map(),edges=new Map(),pending=[];
+const owners=new Map(),edges=new Map(),pending=[],reviewSites=[];
 if(payload.jsx)for(const file of payload.files){
  for(const name of file.moduleNames||[])owners.set(name,owners.has(name)?null:file.path);
 }
@@ -77,7 +77,7 @@ function attributes(node){
  omittedSymbols+=keys.length-props.length;
  return {props,spread:attrs.some(ts.isJsxSpreadAttribute)};
 }
-function record(file,position,packageName,form,extra){
+function record(file,position,packageName,form,extra,review=false){
   if(file.path.length>512||extra.specifier?.length>240){omittedObservations++;return;}
   const priority=payload.priority?.[packageName];
   const important=Array.isArray(priority)&&priority.some(({specifier,symbols,config})=>config
@@ -88,7 +88,9 @@ function record(file,position,packageName,form,extra){
   const packageFull=(counts.get(packageName)||0)>=limits.perPackage;
   if(packageFull||observations.length>=limits.total){
    omittedObservations++;
-   let replace=-1;
+   // In opt-in inspections, prefer a specific syntax site to a generic
+   // call of the same package. Preserve imports, JSX and all existing limits.
+   let replace=review?observations.findLastIndex(row=>row.package===packageName&&row.form==='API_CALL'):-1;
    for(let rank=0;rank<preference&&replace<0;rank++)
     replace=observations.findLastIndex(row=>prioritized.get(row)===rank&&(!packageFull||row.package===packageName));
    if(replace===-1)return;
@@ -460,8 +462,77 @@ for(const file of payload.files){
    }
   }
  }
+ // These patterns are lexical review sites only. Reuse this file's bound
+ // symbols and visit each callback body once as part of the ordinary walk.
+ const configs=new Set(),pages=new Set();
+ const queryPackage='@tanstack/react-query',playwrightPackage='@playwright/test';
+ const reviewEnabled=payload.jsx&&[queryPackage,playwrightPackage,'axios'].some(p=>targets.has(p));
+ function ref(node){
+  if(!node||!ts.isIdentifier(node))return;
+  const symbol=localSymbol(node);
+  if(symbol?.declarations?.length===1&&!assigned.has(symbol))return symbol;
+ }
+ function imported(node,pkg,name){
+  const symbol=ref(node);
+  if(!symbol)return false;
+  if(name==='default')return ts.isImportClause(symbol.declarations[0])&&moduleBindings.get(symbol)?.specifier===pkg;
+  const binding=namedBindings.get(symbol);
+  return binding?.specifier===pkg&&binding.name===name;
+ }
+ function prop(node,name){
+  return ts.isPropertyAccessExpression(node)&&!node.questionDotToken&&node.name.text===name;
+ }
+ function initializer(node){
+  const declaration=ref(node)?.declarations[0];
+  if(declaration&&ts.isVariableDeclaration(declaration)&&(declaration.parent.flags&ts.NodeFlags.Const)
+     &&declaration.end<=node.pos)return declaration.initializer;
+ }
+ function parameter(callback){
+  if(!callback||!(ts.isArrowFunction(callback)||ts.isFunctionExpression(callback)))return;
+  const first=callback.parameters[0];
+  if(first&&!first.dotDotDotToken&&!first.initializer)return first.name;
+ }
+ function reviewSite(node,pkg,form){
+  if(reviewSites.filter(site=>site.pkg===pkg).length>=8){omittedObservations++;return;}
+  reviewSites.push({file,position:source.getLineAndCharacterOfPosition(node.getStart(source)),pkg,form});
+ }
+ function review(node){
+  if(ts.isBinaryExpression(node)&&node.operatorToken.kind===ts.SyntaxKind.EqualsToken&&
+     prop(node.left,'headers')&&ts.isObjectLiteralExpression(node.right)&&configs.has(ref(node.left.expression)))
+   reviewSite(node,'axios','REPLACE_REQUEST_HEADERS');
+  if(!ts.isCallExpression(node)||node.questionDotToken)return;
+  const fn=node.expression,args=node.arguments;
+  if(targets.has(queryPackage)&&args.length>=2&&ts.isArrayLiteralExpression(args[0])){
+   const client=prop(fn,'fetchQuery')&&initializer(fn.expression);
+   if(imported(fn,queryPackage,'useQuery')||
+      (client&&ts.isNewExpression(client)&&imported(client.expression,queryPackage,'QueryClient')))
+    reviewSite(node,queryPackage,'POSITIONAL_ARRAY_KEY');
+  }
+  if(targets.has('axios')&&prop(fn,'use')&&prop(fn.expression,'request')&&prop(fn.expression.expression,'interceptors')){
+   const owner=fn.expression.expression.expression,init=initializer(owner);
+   if(imported(owner,'axios','default')||
+      (init&&ts.isCallExpression(init)&&!init.questionDotToken&&prop(init.expression,'create')&&
+       imported(init.expression.expression,'axios','default'))){
+    const symbol=ref(parameter(args[0]));
+    if(symbol)configs.add(symbol);
+   }
+  }
+  if(targets.has(playwrightPackage)&&imported(fn,playwrightPackage,'test')){
+   const binding=parameter(args.at(-1));
+   if(binding&&ts.isObjectBindingPattern(binding)){
+    for(const entry of binding.elements){
+     if(entry.dotDotDotToken||entry.initializer||(entry.propertyName||entry.name).text!=='page')continue;
+     const symbol=ref(entry.name);
+     if(symbol)pages.add(symbol);
+    }
+   }
+  }
+  if(prop(fn,'snapshot')&&prop(fn.expression,'accessibility')&&pages.has(ref(fn.expression.expression)))
+   reviewSite(node,playwrightPackage,'PAGE_ACCESSIBILITY_SNAPSHOT');
+ }
  let localReexport=false;
  function visit(node){
+  if(reviewEnabled)review(node);
   if(payload.jsx&&(ts.isJsxSelfClosingElement(node)||ts.isJsxOpeningElement(node))){
    const tag=node.tagName;
    const member=ts.isPropertyAccessExpression(tag);
@@ -634,6 +705,9 @@ for(const file of payload.files){
  if(localReexport)for(const row of observations)
   if(row.path===file.path&&row.specifier==='react-dom')row.localReexport=true;
 }
+// A sampled tsconfig can invalidate attribution even if it came after the code.
+if(!unresolvedAliases)for(const {file,position,pkg,form} of reviewSites)
+ record(file,position,pkg,form,{executionOrUseProven:false},true);
 // Direct observations consume their existing budget first. No additional
 // project reads, module resolution or code evaluation are allowed here.
 for(const {file,edge,position,attrs} of pending){
